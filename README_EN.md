@@ -2,13 +2,13 @@
 
 <img src="icon_girl.png" width="88" align="right" alt="MOCO">
 
-[中文](README.md) · [English](README_EN.md) · [繁體中文](USER_GUIDE_zh-Hant.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md) · [Full guide (ZH)](USER_GUIDE_zh.md) · [Full guide (EN)](USER_GUIDE_EN.md) · [Changelog](CHANGELOG.md)
+[中文](README.md) · [English](README_EN.md) · [繁體中文](使用說明_繁體.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md) · [Full guide (ZH)](使用说明.md) · [Full guide (EN)](USER_GUIDE_EN.md) · [Changelog](CHANGELOG.md)
 
 A white-haired chibi girl who sits in the corner of your Windows desktop and works with you: when you type, her hands tap along on her own little keyboard; when you talk, she understands, answers, and can reply in **your own voice**.
 
 Everything runs locally (the cloud LLM is optional). Only the edge-tts online voices need a network connection — everything else works offline.
 
-> **Just want to use it?** Grab `MOCOAI_安装程序_v1.1.1.exe` (95 MB) from [Releases](https://github.com/jiajingop/moco/releases), then click Next a few times.
+> **Just want to use it?** Download **[MOCOAI_v1.1.1.exe (111 MB)](https://github.com/jiajingop/moco/releases/download/1.1.1/MOCOAI_v1.1.1.exe)** and click Next a few times; older builds live in [Releases](https://github.com/jiajingop/moco/releases).
 > **Want to change the code?** See Quick start below and run from source.
 
 ---
@@ -40,7 +40,7 @@ Everything runs locally (the cloud LLM is optional). Only the edge-tts online vo
 
 | File | Size | Notes |
 |---|---|---|
-| `MOCOAI_安装程序_v1.1.1.exe` in [`Releases`](https://github.com/jiajingop/moco/releases) | 95 MB | Double-click → Next → a MOCO icon appears on the desktop |
+| [MOCOAI_v1.1.1.exe](https://github.com/jiajingop/moco/releases/download/1.1.1/MOCOAI_v1.1.1.exe) | 111 MB | Double-click → Next → a MOCO icon appears on the desktop |
 
 > 95 MB exceeds GitHub's 25 MB per-file web upload limit, so the installer lives in **Releases** rather than the repository itself.
 
@@ -68,7 +68,7 @@ pip install -r requirements.txt
 python pet.py --slot girl --pos right
 ```
 
-Or create `.venv` and double-click `run.bat`.
+Or create `.venv` and double-click `启动桌宠.bat`.
 
 Once running, **right-click the pet or the tray icon** for the menu. First launch takes about a second; logs go to `%TEMP%\pet_ask.log`.
 
@@ -145,8 +145,8 @@ MOCO-Desktop-Pet/
 ├─ assets_lib/          dropped-in characters, one folder each
 ├─ installer/           PyInstaller version resources, md → html converter
 ├─ config.example.json  settings template
-├─ USER_GUIDE_zh.md          full manual, Simplified Chinese
-├─ USER_GUIDE_zh-Hant.md     full manual, Traditional Chinese
+├─ 使用说明.md          full manual, Simplified Chinese
+├─ 使用說明_繁體.md     full manual, Traditional Chinese
 ├─ USER_GUIDE_JA.md     full manual, Japanese
 ├─ USER_GUIDE_KO.md     full manual, Korean
 ├─ USER_GUIDE_EN.md     full manual, English
