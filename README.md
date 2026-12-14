@@ -1,99 +1,229 @@
-# MOCO Desktop Pet
+# MOCO 桌面萌宠（v1.0）
 
-### 中 · EN · 日本語 · 한국어 — a Windows desktop pet that types with you
+<img src="icon_girl.png" width="88" align="right" alt="MOCO">
 
-A white-haired chibi girl sits in the corner of your Windows desktop and works alongside you: when you type, her hands tap on her own little keyboard; when you talk, she understands, answers, and can even reply in **your own cloned voice**.
+[中文](README.md) · [English](README_EN.md) · [English release notes](RELEASE_NOTES_EN.md) · [完整使用手册](USER_GUIDE_zh.md) · [Full guide (EN)](USER_GUIDE_EN.md) · [更新日志](CHANGELOG.md)
 
-Everything runs locally. The cloud LLM is optional — only the online voices need a network connection.
+一只会敲键盘的白发小女娃，坐在 Windows 桌面角落陪你干活：你打字，她双手跟着敲；你说话，她听得懂、会回答；她的嘴能对齐你给的立绘，声音可以是你的。
 
-## Download
+全部在本机跑（云端大模型为可选项），除了 edge-tts 在线音色需要联网，其它都能离线。
 
-**[⬇ MOCOAI_安装程序_v1.0.exe](https://github.com/jiajingop/moco/releases/tag/v1.0)** — 95 MB · Windows 10 / 11 x64
+> **只想用、不想配环境？** 去 [Releases](https://github.com/jiajingop/moco/releases) 下载 `MOCOAI_安装程序_v1.0.exe`（95 MB），双击下一步即可。
+> **想改代码？** 往下看「快速开始」，用源码跑。
 
-Double-click, click Next a few times, then launch from the desktop icon.
+---
 
-- Dependencies and model weights are **not** bundled; install what you need from right-click → Environment & model check
-- About 1 second from click to window
-- Does not auto-start after installing
+## 功能
 
-## Features
+- **立绘桌宠**：任意 PNG 拖到人物身上即可换上。程序自动抠底、找嘴、找键盘四角，双手会落在你自己的键盘上。
+- **口型对齐**：麦克风音量或 TTS 音频驱动嘴型；支持「闭嘴 + 张口」两张图，口型更准。
+- **打字联动**：真实键盘事件驱动双手敲键、头顶飘字、字母从键帽冒出；敲键声可选五种音色。
+- **语音对话**：edge-tts 五个在线音色 → faster-whisper 本地识别 → 本地 ollama / 自带 `ai_brain.py` / 云端 OpenAI 兼容接口，任选。
+- **声音克隆**：F5-TTS。现场录 12 秒，或拿一段现成录音复制音色；本地服务跑在 `11435`。
+- **聊天助手**：盯微信 / QQ 窗口，来新消息先拟一句（默认先问你，不自动发）。
+- **环境自检**：一屏看清缺哪个包、模型下到哪、torch 是不是 CUDA 版。
+- **四语言界面**：中文 / English / 日本語 / 한국어。右键一级菜单「语言 Language」直接切，默认中文，切完不用重启，下次右键就是新语言（一级、二级菜单与托盘提示一起变）。
 
-- **Four UI languages** — 中文 / English / 日本語 / 한국어. Switch from the top-level `Language` menu; Chinese by default; no restart needed (top-level and nested menus plus the tray tooltip all follow).
-- **Your own artwork** — drop any PNG onto her. The app removes the background, finds the mouth and the four keyboard corners, and puts her hands on your keyboard. A closed-mouth plus an open-mouth image gives much better lip sync.
-- **Lip sync** — driven by microphone level or TTS audio.
-- **Typing reactions** — real global key events drive her hands, float letters above her head, pop letters out of the keycaps. Five key-click sounds.
-- **Voice conversation** — five edge-tts online voices → local faster-whisper recognition → local ollama, the bundled `ai_brain.py`, or any OpenAI-compatible cloud endpoint.
-- **Voice cloning** — F5-TTS zero-shot: record 12 seconds on the spot, or clone from an existing recording. Local service on port 11435.
-- **Chat assistant** — watches a WeChat / QQ window and drafts a reply when a message arrives (asks first by default).
-- **Desktop thermometer** — a transparent mini thermometer pinned to her corner, with today's and tomorrow's range.
-- **Environment self-check** — one panel showing which package is missing, download progress for each model, and whether torch is the CUDA build.
+---
 
-## Requirements
+## 环境要求
 
-| Item | Requirement |
+| 项 | 要求 |
 |---|---|
-| OS | Windows 10 / 11 x64 |
-| Python (source build only) | 3.10 or 3.11 |
-| GPU | Optional — an NVIDIA card makes cloning and local LLMs much faster |
+| 系统 | Windows 10 / 11 x64 |
+| Python | 3.10 或 3.11（3.12+ 上 torch / f5-tts 轮子不全） |
+| 显卡 | 可选。有 NVIDIA 卡时声音克隆和本地大模型快很多；纯 CPU 也能跑，只是慢 |
 
-## Run from source
+---
 
-The source bundle is `MOCO_v1.0.zip` in this repository. Unzip it, then:
+## 直接下载安装包
+
+不想自己配 Python 环境的话，直接用打包好的安装程序：
+
+| 文件 | 大小 | 说明 |
+|---|---|---|
+| [`Releases`](https://github.com/jiajingop/moco/releases) 里的 `MOCOAI_安装程序_v1.0.exe` | 95 MB | 双击 → 一路下一步 → 桌面出现 MOCO 图标 |
+
+> 95 MB 超过 GitHub 网页上传单文件 25 MB 的限制，所以安装包放在 **Releases** 附件里，不进仓库本体。
+
+安装包和源码是同一份代码，只是把 Python 运行时和依赖一起封进去了：
+
+- 装完**不会自动启动**，双击桌面图标才开
+- 第一次启动约 1 秒出画面
+- 模型权重不在包里，第一次用右键 →「环境与模型 → 环境与模型检测」按需勾选下载
+- 安装目录里带 `USER_GUIDE_zh.html`（双击就看，不依赖 Markdown 软件）和 `打开日志.bat`
+
+> 改过代码想重新打包：`installer/version_info.txt` + `installer/佳佳桌宠.iss`，PyInstaller → Inno Setup 两步，成品自动落到 `installer/` 里配置的输出目录。
+
+---
+
+## 快速开始
 
 ```bat
+git clone https://github.com/jiajingop/moco.git
+cd moco
+
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
+
 python pet.py --slot girl --pos right
 ```
 
-Or double-click `启动桌宠.bat` (`run.bat` in the ASCII-name build).
+或者建好 `.venv` 后直接双击 `run.bat`。
 
-Right-click the pet or the tray icon for the menu. Logs: `%TEMP%\pet_ask.log`.
+启动后**右键人物或托盘图标**打开菜单。第一次启动约 1 秒出画面，日志在 `%TEMP%\pet_ask.log`。
 
-The repository ships **no character art** (`assets_girl/` is empty), so on first launch you see a built-in placeholder head — that is expected. Drop your own PNG onto her to replace it.
+### 换上你自己的立绘
 
-## Documentation
+仓库里**不含任何角色立绘**（`assets_girl/` 是空目录），第一次启动看到的是程序内置的矢量占位小圆头——这是正常的。
 
-Both manuals are included in the installer (`使用说明.html`, `USER_GUIDE_EN.html`) and inside `MOCO_v1.0.zip`:
+把你的图拖到人物身上就行。出图建议：
 
-- `使用说明.md` — full manual, Chinese
-- `USER_GUIDE_EN.md` — full manual, English
+> 竖版、PNG、Q 版三头身、坐在小木凳上、前面小书桌放白色键盘、双手轻搭键盘、背景纯色或透明、画面里只有一个人。
 
-## Optional components
+最好一次给两张：一张闭嘴、一张微张口——拖进去时第一张当闭嘴、第二张当张嘴，口型会准很多。程序会自动去背、量嘴的位置、找键盘四角，存进 `assets_lib/<图片名>/`，之后右键「形象与外观 → 换一个形象」随时切回。
 
-**Voice cloning (F5-TTS)**
+---
+
+## 可选组件
+
+### 1. 声音克隆（F5-TTS）
 
 ```bat
+:: 有 NVIDIA 卡（CUDA 12.8）
 pip install torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+
 pip install -r requirements-tts.txt
+
+:: 国内网络慢的话
 set HF_ENDPOINT=https://hf-mirror.com
+
 python clone_tts.py --serve --port 11435
 ```
 
-**Local LLM**
+首次启动会自动下 `F5TTS_v1_Base` 权重（约 1.3GB）到
+`%USERPROFILE%\.cache\huggingface\hub\models--SWivid--F5-TTS`。
+
+桌宠会自动连 `11435`；菜单「声音与口型 → 声音」里能看到引擎状态，点「现场录一段」造第一个音色。
+
+### 2. 语音识别 / 读屏 OCR
+
+```bat
+pip install -r requirements-ai.txt
+```
+
+whisper 模型（tiny / base / small）第一次用时自动下。
+
+### 3. 本地大模型
+
+装 [ollama](https://ollama.com/)，然后：
 
 ```bat
 ollama pull qwen2.5:1.5b
 ```
 
-The pet connects to `http://127.0.0.1:11434`. Without ollama it uses the bundled `ai_brain.py`.
+桌宠默认连 `http://127.0.0.1:11434`。不想装 ollama，也可以用它自带的 `ai_brain.py`（把任意 OpenAI 兼容接口代理到 11434）。
 
-## Configuration
+云端大脑在「AI 对话 → 大脑选哪个 → 云端大模型」里填 Key，支持智谱 GLM、硅基流动等 OpenAI 兼容服务。**没填 Key 时固定走本地**，不会出现"看着是云端、一打字就报错"。
 
-`config.example.json` → copy to `config_girl.json`. Common keys: `lang` (`zh`/`en`/`ja`/`ko`), `voice`, `ai_mode`, `ai_cloud_key`, `ai_cloud_model`, `ollama_model`, `scale`, `preload_local`.
+---
 
-## FAQ
+## 目录结构
 
-- **Nothing happens on double-click** — a previous instance is running (singleton lock); quit from the tray first.
-- **She ignores me** — check right-click → status line: the mic level must move while you speak.
-- **Long silence, only "I'm thinking"** — slow network or waiting on the cloud; try a local model.
-- **Cloned voice is silent** — the cloning service is not up; run `启动我的声音.bat`.
-- **Can I run two on one machine?** — No. Use `--allow-dup` only for debugging.
+```
+MOCO-Desktop-Pet/
+├─ pet.py               主程序（窗口 / 口型 / 打字联动 / 菜单 / 对话）
+├─ env_check.py         环境与模型检测面板
+├─ typing_watch.py      读前台输入框，飘你真正打出来的字
+├─ aud_mute.py          录音时静音系统
+├─ clone_tts.py         F5-TTS 克隆服务（11435）
+├─ asr_once.py          一次性语音识别
+├─ ai_brain.py          OpenAI 兼容小代理（11434）
+├─ chat_helper.py       聊天助手（微信/QQ 读屏）
+├─ download_model.py    模型下载
+├─ gen_voice_pack.py    离线语音包生成
+├─ assets_girl/         默认形象目录（放 character.png / mouth_open.png）
+├─ assets_lib/          拖进来的形象，一个形象一个文件夹
+├─ installer/           PyInstaller 版本资源、md → html 转换
+├─ config.example.json  配置模板
+├─ USER_GUIDE_zh.md          完整使用手册（右键菜单逐项解释）
+├─ USER_GUIDE_EN.md     完整使用手册（英文版，与中文版逐节对应）
+├─ README.md / README_EN.md
+├─ RELEASE_NOTES_EN.md  v1.0 release notes (English)
+└─ CHANGELOG.md         版本日志
+```
 
-## License
+运行时会生成：`config_girl.json`（本机配置，**含 Key，别提交**）、`voice_samples/`、`voices/`、`voice_out/`。
 
-MIT. Third-party: F5-TTS (MIT), faster-whisper (MIT), edge-tts (GPL-3.0), PySide6 (LGPL-3.0), ollama (MIT).
+---
 
-The repository contains no model weights and no character art.
-by naleng.com & naleng.cn
+## 配置
+
+```bat
+copy config.example.json config_girl.json
+```
+
+常用项：
+
+| 键 | 说明 |
+|---|---|
+| `voice` | 当前音色（`zh-CN-XiaoxiaoNeural` 之类，或克隆音色名） |
+| `ai_mode` | `local` / `cloud` |
+| `ai_cloud_key` / `ai_cloud_model` | 云端大脑的 Key 与模型名 |
+| `ollama_model` | ollama 里的模型名，如 `qwen2.5:1.5b` |
+| `scale` | 人物大小（1.0 = 100%） |
+| `preload_local` | 启动时是否预热本地模型，默认 `false` |
+
+完整字段见 `config.example.json` 与 `USER_GUIDE_zh.md` 第十节。
+
+---
+
+## 常见问题
+
+**双击没反应 / 停在启动界面**
+看 `%TEMP%\pet_ask.log` 和 `%TEMP%\pet_crash.log`。新版启动约 1 秒；超过 30 秒没画面，把这两个日志的最后几十行发出来。
+
+**在别的窗口打字就崩**
+确认配置里 `ime_letters` 是 `false`。为 `true` 时会跨进程读输入框的 UIA 树，部分软件下会原生崩溃（access violation），所以默认关。
+
+**`ResolutionImpossible`**
+`opencv-python` 新版要 `numpy>=2`，`f5-tts` 在 3.10 下要 `numpy<=1.26.4`。声音克隆那条链里不要装 opencv，或固定 `numpy==1.26.4`。
+
+**端口被占**
+`11434`（本地大脑）、`11435`（声音克隆）被占时，关掉占用进程或改端口。
+
+**一台电脑能开两个吗**
+不能。文件锁 + 窗口标题双重判断，只允许一只；想强开加 `--allow-dup`。
+
+---
+
+## 命令行参数
+
+```bat
+python pet.py [--slot girl|boy] [--pos left|right] [--allow-dup] [--preview 图片路径]
+```
+
+`--preview` 只做渲染预览，不开窗、不连服务，适合调试形象与嘴位。
+
+---
+
+## 许可证
+
+MIT，见 [LICENSE](LICENSE)。
+
+用到的第三方项目与协议：
+
+- [F5-TTS](https://github.com/SWivid/F5-TTS)（MIT）——声音克隆
+- [faster-whisper](https://github.com/SYSTRAN/faster-whisper)（MIT）——语音识别
+- [edge-tts](https://github.com/rany2/edge-tts)（GPL-3.0）——在线音色
+- [Qt for Python / PySide6](https://doc.qt.io/qtforpython/)（LGPL-3.0）
+- [ollama](https://github.com/ollama/ollama)（MIT）——本地大模型
+
+仓库里不含任何模型权重、不含角色立绘与离线语音包；这些请按上面的说明自行准备。
+
+---
+
+## 说明
+
+这个项目是从一台笔记本上的自用桌宠慢慢长出来的，代码风格以"能跑、好改"为主。欢迎提 issue 或 PR：换形象、加动作、接别的 TTS 都行。

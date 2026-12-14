@@ -1,0 +1,11 @@
+# 可选：声音克隆（F5-TTS）
+# 先按显卡装 torch（下面这条是 CUDA 12.8 版，CPU 机去掉 --index-url 那行换成官方默认）：
+#   pip install torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+# 再装：
+#   pip install -r requirements-tts.txt
+# 权重（约 1.3GB）第一次跑 clone_tts.py 会自动下到
+#   %USERPROFILE%\.cache\huggingface\hub\models--SWivid--F5-TTS
+# 国内网络慢就设：set HF_ENDPOINT=https://hf-mirror.com
+
+f5-tts==1.2.0
+torchdiffeq==0.2.5

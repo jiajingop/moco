@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MOCO Desktop Pet — Complete Guide</title><style>
+:root{color-scheme:light dark}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:36px 22px 90px;max-width:900px;background:#fbfbfd;color:#20242c;
+ font:15.5px/1.85 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+h1{font-size:27px;margin:0 0 6px;letter-spacing:.3px}
+h2{font-size:21px;margin:38px 0 12px;padding-bottom:8px;border-bottom:1px solid #e6e8ef}
+h3{font-size:17.5px;margin:26px 0 10px}
+h4{font-size:16px;margin:20px 0 8px}
+p{margin:12px 0}
+ul,ol{margin:12px 0;padding-left:26px}
+li{margin:6px 0}
+code{background:#eef0f6;padding:1.5px 6px;border-radius:5px;font:13.5px/1.6 Consolas,monospace;
+ color:#b8336a;word-break:break-all}
+pre{background:#171a21;color:#d8dee9;padding:16px 18px;border-radius:10px;overflow:auto;
+ font:13.5px/1.7 Consolas,monospace}
+pre code{background:none;color:inherit;padding:0;font-size:13.5px}
+blockquote{margin:14px 0;padding:8px 16px;border-left:3px solid #c8d0e0;background:#f2f4f9;color:#4a5262}
+hr{border:0;border-top:1px solid #e6e8ef;margin:30px 0}
+b,strong{color:#111}
+a{color:#2b6cd4;text-decoration:none}
+table{border-collapse:collapse;margin:14px 0;font-size:14px}
+th,td{border:1px solid #dfe3ec;padding:7px 11px;text-align:left}
+th{background:#f2f4f9}
+.top{position:fixed;right:18px;bottom:18px;background:#2b6cd4;color:#fff;border-radius:20px;
+ padding:8px 16px;font-size:13px;text-decoration:none;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+@media (prefers-color-scheme:dark){
+ body{background:#14161b;color:#d7dbe3}
+ h1,h2,h3,h4,b,strong{color:#fff}
+ h2,hr{border-color:#262a33}
+ code{background:#232733;color:#ff9ec4}
+ blockquote{background:#1b1f27;border-left-color:#3a4152;color:#a8b1c0}
+ th,td{border-color:#2a2f3a}
+ th{background:#1d222b}
+}
+</style></head><body>
+<h1>MOCO Desktop Pet — Complete Guide</h1>
+<p>A little girl who lives on your desktop: she reads text aloud, talks, taps along when you type, listens and answers, speaks in <b>your own voice</b>, and hangs a small transparent thermometer in the corner.</p>
+<ul>
+<li>Repo root: this folder</li>
+<li>Main program: <code>pet.py</code> (single file, one character only)</li>
+<li>Last updated: 2026-12-14</li>
+</ul>
+<p>Interface languages: <b>中文 / English / 日本語 / 한국어</b> — right-click → <code>Language</code>. See §4.10.</p>
+<hr>
+<h2>1. Five-minute start</h2>
+<ol>
+<li>Double-click <b><code>install.bat</code></b> (install.bat in the ASCII-name build) — creates <code>.venv</code>, installs core dependencies, and asks whether you want the local LLM and voice cloning (both can be skipped; add them later).</li>
+<li>Double-click <b><code>run.bat</code></b> (run.bat) — she peeks in from the right edge, says hello, then settles in the bottom-right corner.</li>
+<li><b>Right-click her</b> for everything; <b>drag with the left button</b> to move; <b>scroll</b> to resize.</li>
+<li>To make her speak in your voice: right-click → Voice &amp; lip sync → Voice → Record a sample now (read the 12-second script).</li>
+</ol>
+<p>Nothing outside a Python environment is required. ffmpeg is only used by "clone from an audio file" and "play an audio file"; she tells you if it is missing.</p>
+<hr>
+<h2>2. Directory layout</h2>
+<pre><code>MOCO-Desktop-Pet/
+├─ pet.py                  main program (UI, animation, lip sync, menus)
+├─ ai_brain.py             local brain (OpenAI-compatible proxy, port 11434)
+├─ clone_tts.py            voice cloning service (F5-TTS, port 11435)
+├─ chat_helper.py          Win32 layer for reading / sending chat messages
+├─ env_check.py            environment &amp; model panel
+├─ download_model.py       model downloader (via hf-mirror)
+├─ typing_watch.py         global keyboard listener (floating letters, key sounds)
+├─ asr_once.py             one-shot speech recognition
+├─ gen_voice_pack.py       offline voice pack generator
+│
+├─ install.bat            set up the environment (run this first)
+├─ run.bat            start her
+├─ 启动AI大脑.bat          run the local LLM service alone
+├─ 下载AI模型.bat          download a local chat model
+├─ 安装我的声音.bat        install F5-TTS voice cloning (~3 GB)
+├─ 启动我的声音.bat        run the cloning service alone
+├─ 停止AI大脑.bat / 停止我的声音.bat
+│
+├─ config.example.json     settings template
+├─ assets_girl/            artwork (closed mouth + open mouth, transparent PNG)
+├─ voices/                 your cloned voices: voices/&lt;name&gt;/ref.wav + ref.txt
+├─ voice_samples/          &quot;my voice&quot; sample pool + master_ref.wav (auto-built)
+├─ voice_out/              cloned preview wavs (safe to delete)
+├─ voice/                  edge-tts playback cache (safe to delete)
+├─ models/                 local models: whisper / Qwen / DeepSeek
+├─ .venv/                  the single virtualenv for pet, cloning and the brain
+└─ USER_GUIDE_zh.md / USER_GUIDE_EN.md / README.md</code></pre>
+<p><b>One environment only</b>: <code>.venv</code>. An older second venv for TTS was merged in, saving ~1.4 GB.</p>
+<hr>
+<h2>3. Start and exit</h2>
+<p><b>Start</b>: double-click <code>run.bat</code>, which is equivalent to</p>
+<pre><code>.venv\Scripts\pythonw.exe pet.py --slot girl --pos right</code></pre>
+<p><b>One instance only</b>: a lock file (<code>.pet_girl.lock</code>) prevents a second copy, so two pets never fight over <code>config_girl.json</code>, the microphone, or the ports. For debugging, add <code>--allow-dup</code>.</p>
+<p><b>Exit</b>: right-click → Exit, or right-click the tray icon.</p>
+<p><b>Start with Windows</b>: right-click → Start with Windows (writes <code>HKCU\...\Run\DesktopPet</code>).</p>
+<p><b>Is she running?</b> Look for the small avatar in the system tray.</p>
+<hr>
+<h2>4. The right-click menu (v1.0 layout)</h2>
+<p>v1.0 collapsed a flat list of thirty-odd items into 11 top-level entries, grouping related things one level down. If you cannot find something, think about which group it belongs to.</p>
+<blockquote>Say hi / Read aloud ▸ / Voice &amp; lip sync ▸ / Appearance ▸ / Actions &amp; hotkeys ▸ / AI chat ▸ / Chat assistants ▸ / Environment &amp; models ▸ / Startup &amp; system ▸ / Language ▸ / Exit</blockquote>
+<p>The tray icon and the pet itself open the same menu.</p>
+<h3>4.1 Say hi (test lip sync)</h3>
+<p>Speaks a fixed greeting and cycles the mouth once. The fastest way to verify a new artwork or a mouth recalibration.</p>
+<h3>4.2 Read aloud ▸</h3>
+<table><tr><th>Item</th><th>What it does</th></tr><tr><td>Read text…</td><td>Type something in a dialog; she reads it with lip sync</td></tr><tr><td>Read clipboard</td><td>Reads whatever you just copied</td></tr><tr><td>Read selected text (Numpad 3)</td><td>Select text in any app, press Numpad 3</td></tr><tr><td>Play audio file…</td><td>Play a wav/mp3; lips follow the volume envelope</td></tr></table>
+<h3>4.3 Voice &amp; lip sync ▸</h3>
+<p><b>Voice (in use: …)</b> — the title shows the current voice, no need to expand. Inside, top to bottom:</p>
+<ul>
+<li><b>Five online voices</b>: Xiaoxiao (female, gentle), Yunxi (male, natural), Xiaoyi (female, youthful), Yunjian (male, calm), Liaoning Xiaobei (female, northeastern accent). Powered by Microsoft edge-tts: no VRAM, instant, needs a network connection.</li>
+<li><b>Clone engine status line</b>:</li>
+<li><code>✅ Clone engine F5-TTS: installed</code> (grey, not clickable)</li>
+<li><code>⚠ weights present, runtime missing</code> (click to pip-install the packages)</li>
+<li><code>⬇ not downloaded (~1.3 GB, click to install)</code></li>
+<li><b>🗣 Use my voice (N s sample)</b> — built from <code>voice_samples</code> + <code>master_ref.wav</code></li>
+<li><b>🗣 each cloned voice</b> — one entry per name in <code>voices/</code>, click to switch instantly</li>
+<li><b>Empty slots</b> — grey <code>＋ Slot N</code>, a reminder the list has room for many</li>
+<li><b>🎙 Record a sample now (12 s)…</b> — see §8</li>
+<li><b>➕ Clone a voice from a recording…</b> — pick an existing wav/mp3, name it, clone</li>
+<li><b>✏ Rename a cloned voice</b> / <b>🗑 Delete a cloned voice</b> / <b>📂 Open the cloned-voice folder</b></li>
+<li><b>Rebuild my reference audio</b> / <b>Clear my voice samples</b></li>
+</ul>
+<p><b>Key sound ▸</b> — Off / Mechanical blue (clicky) / Mechanical red (thocky) / Membrane (soft) / Typewriter (metallic) / Wooden (soft thud), plus a volume dialog. Only plays while she is tapping along.</p>
+<p><b>Lip sensitivity ▸</b> — Lips follow my voice (mic) / Low (subtle) · Medium · High (exaggerated) / Box the mouth (for misaligned art) / Click the mouth (rough align).</p>
+<p>Five toggles sit below this group:</p>
+<ul>
+<li>Hands follow typing</li>
+<li>Hand lift amount…</li>
+<li>Tap once (self-test)</li>
+<li>Letters follow the real keyboard (what you type floats above her head)</li>
+<li>Letters rise from keycaps</li>
+</ul>
+<h3>4.4 Appearance ▸</h3>
+<p>The first line is grey <b>● My artwork (which one is in use)</b> — a label, not clickable.</p>
+<table><tr><th>Item</th><th>Notes</th></tr><tr><td>Back to my artwork</td><td>Switch from another character back to your own art</td></tr><tr><td>Fix lips: align the mouth</td><td>Recalibrate when the mouth is off</td></tr><tr><td>Another character (N saved…) ▸</td><td>Every character dropped in; click to switch</td></tr><tr><td>Open character folder…</td><td>Opens <code>assets_lib</code> for manual add/delete</td></tr><tr><td>Size (now X%, drag the slider)…</td><td>Stepless 10 %–190 %, live preview, remembered on release; scrolling over her also works (disabled when position is locked)</td></tr><tr><td>Menu opacity (now X%, drag the slider)…</td><td>How translucent the menu itself is</td></tr><tr><td>Always on top</td><td>Stays above other windows</td></tr><tr><td>🔒 Lock position (no dragging)</td><td>Prevents accidental moves</td></tr><tr><td>Thermometer (pinned to the corner)</td><td>Show / hide</td></tr><tr><td>Green code rain (behind the pet)</td><td>Matrix-style background</td></tr><tr><td>└ Scroll model thoughts onto the wall</td><td>Only meaningful with the wall on</td></tr></table>
+<p><b>Note</b>: v1.0 removed the "use my own artwork…" and "use an open-mouth artwork…" file pickers. To change the character, <b>drag an image onto the pet</b> — she removes the background, locates the mouth and keyboard, saves it as a new character, and switches to it.</p>
+<p>Artwork guidelines: <b>portrait, around 1400×1670, PNG, chibi three-head proportions, white hair, sitting sideways on a small wooden stool, a small desk with a white keyboard in front, both hands resting on the keys, flat or transparent background, one character only.</b> Supplying two images (closed mouth + slightly open) gives much better lip sync — the first is treated as closed, the second as open.</p>
+<h3>4.5 Actions &amp; hotkeys ▸</h3>
+<p>Two actions and two management items:</p>
+<ul>
+<li>Read selected text (Numpad 3)</li>
+<li>Voice chat (Numpad .)</li>
+<li>Rebind keys…</li>
+<li>Stop current action</li>
+</ul>
+<p><code>Typing</code> and <code>Angry typing</code> were retired in v1.0: absent from the menu, absent from the rebind dialog, and the hotkeys no longer respond (Numpad 1 and 2 do nothing). The hands-follow-typing animation is the toggle under Voice &amp; lip sync and is unaffected.</p>
+<h3>4.6 AI chat ▸</h3>
+<p>The top three items cover daily use:</p>
+<table><tr><th>Item</th><th>Notes</th></tr><tr><td>Talk to it (Numpad .)</td><td>Press to start recording; 2 s of silence sends it; press <code>.</code> again to send immediately</td></tr><tr><td>Chat window (type, stays open)…</td><td>A persistent chat box; Enter sends; history is kept</td></tr><tr><td>Speak the answer</td><td>Whether replies are read aloud</td></tr></table>
+<p>Four groups follow:</p>
+<ul>
+<li><b>Which brain ▸</b>: Local model (offline, free) / Cloud model… (enter a key; a signup link is inside) / grey "Now: glm-4-flash-250414". <b>Without a key the app always uses the local model</b> — it never shows cloud selected and then errors out when you type.</li>
+<li><b>Hearing ▸</b>: Hold to talk, release to stop / Mute the system while recording (so BGM and videos stay out) / Record length (3·5·8·10·15 s) / Type-ask: end with <code>\</code>, <code>、</code> or <code>|</code> for a spoken reply / Mirror what I actually type (reads the input box instead of pinyin) / Auto-select the input box when pinyin is detected / Auto-translate foreign speech / Foreign speech: read the translation only.</li>
+<li><b>Which local model ▸</b>: Qwen2.5-1.5B-Instruct (default) / DeepSeek-R1 distill 1.5B (thinks first, wordier) / Large models (14B, 32B available in ollama) / No ollama (use the built-in brain) / What's the current status.</li>
+<li><b>Connection &amp; settings ▸</b>: Service URL… (default <code>http://127.0.0.1:11434</code>) / Give it a name… (default MOCO) / Test connection / Clear conversation memory / grey hint "Step 1: run 启动AI大脑.bat manually".</li>
+</ul>
+<h3>4.7 Chat assistants (WeChat/QQ) ▸</h3>
+<p>Watches a chat window and drafts a reply when a message arrives (by default it asks you first; it does not auto-send).</p>
+<ul>
+<li>Watch the chat window, reply on new messages</li>
+<li>Show the detection box (green = what she is looking at)</li>
+<li>Manually box the region / Clear the manual box</li>
+<li>Which app ▸: Auto-detect / WeChat / QQ / DingTalk / Feishu / Telegram</li>
+<li>Auto-reply (send without asking); Mention "owner away" when auto-replying</li>
+<li>Append "<code>--MOCO</code>" (signature) to replies</li>
+<li>Close the window after replying…, Take a look now (test)</li>
+<li>Speech bubble at the mouth</li>
+<li><b>Danmaku assistant (untested, disabled) ▸</b> — the whole entry is grey and unclickable. It contains the screen-reading danmaku feature set (toggles, region, scan interval, question-only filter, recognize once, thank gifters, pending queue). It will be enabled once tested.</li>
+</ul>
+<h3>4.8 Startup &amp; system ▸</h3>
+<table><tr><th>Item</th><th>Notes</th></tr><tr><td>Start with Windows</td><td>Autostart</td></tr><tr><td>Peek in from the right on startup</td><td>Intro animation</td></tr><tr><td>Replay the intro animation</td><td>Watch it again</td></tr><tr><td>Status: capturing (volume 0.xxx)</td><td>Live mic level — use this to debug "she doesn't hear me"</td></tr></table>
+<h3>4.9 Environment &amp; models ▸</h3>
+<table><tr><th>Item</th><th>What it does</th></tr><tr><td>Environment &amp; model check (install / diagnose)</td><td>Opens the big panel — see §9</td></tr><tr><td>Preload the local model at startup (~1–2 GB VRAM, off)</td><td><b>Off by default.</b> When off, startup never touches ollama or loads a model. Ticking it pre-loads in the background at boot. Asking an actual question still warms the model on demand, regardless of this switch</td></tr><tr><td>Start the local model (launch ollama, then load)</td><td>With ollama: runs <code>ollama serve</code>, then loads the model (keep_alive 30 min). Without ollama: starts the bundled <code>ai_brain.py</code> on 11434, waiting up to 120 s</td></tr><tr><td>Restart the local model</td><td>Kills whatever holds 11434 and all <code>ollama.exe</code>, waits 1.8 s, restarts — use when VRAM is not released or after switching models</td></tr><tr><td>Stop the local model (frees memory, closes ollama)</td><td>Kills the 11434 listener, <code>ollama.exe</code> and <code>ollama_llama_server.exe</code>; toasts "memory freed (N processes)"</td></tr></table>
+<p>Conventions:</p>
+<ul>
+<li><b>Starting always clears the old one first</b>, so the same model is never loaded twice and doubles VRAM use.</li>
+<li>ollama and the built-in brain <b>both bind 11434</b>, so only one can run. ollama wins when installed; <code>ollama_model</code> in <code>config_girl.json</code> (default <code>qwen2.5:1.5b</code>) is the model name passed to it.</li>
+<li>The voice cloning service (11435) is <b>not</b> touched by this group — stop it separately to free VRAM (see §8.6).</li>
+</ul>
+<h3>4.10 Language ▸</h3>
+<p>Four interface languages, <b>Chinese by default</b>:</p>
+<table><tr><th>Item</th><th>Effect</th></tr><tr><td>中文</td><td>Full Chinese UI (default)</td></tr><tr><td>English</td><td>English menus</td></tr><tr><td>日本語</td><td>Japanese menus</td></tr><tr><td>한국어</td><td>Korean menus</td></tr></table>
+<p>Click to switch; the current one is checked. <b>No restart needed</b> — the next right-click opens the menu in the new language, including all top-level and nested entries and the tray tooltip.</p>
+<p>The choice is stored in <code>config_girl.json</code> as <code>lang</code> (<code>zh</code> / <code>en</code> / <code>ja</code> / <code>ko</code>) and reapplied at startup.</p>
+<blockquote>Only <b>visible UI text</b> is translated. Character names, cloned-voice names, model names and <code>.bat</code> filenames are your own data and stay as-is. Conversation content is unaffected — she answers in whatever language you speak.</blockquote>
+<h3>4.11 Exit</h3>
+<p>Closes the pet (the tray icon disappears too).</p>
+<hr>
+<h2>5. Talking to her</h2>
+<h3>Three ways to ask</h3>
+<ol>
+<li><b>Hold to talk</b>: hold Numpad <code>0</code>, speak, release — she transcribes, answers, and reads it out.</li>
+<li><b>Chat window</b>: right-click → Chat window (type, stays open). <b>Press Enter to send</b> — no button needed.</li>
+<li><b>Trailing symbol</b> (the handiest): type anywhere, end the sentence with <code>\</code>, <code>、</code> or <code>|</code> and she treats it as a question and answers by voice.</li>
+</ol>
+<h3>Signature rule</h3>
+<p>Replies carry a signature so you can tell her own words from a cloud model's:</p>
+<ul>
+<li><b>Cloud model reply</b> → <code>--MOCO 云</code></li>
+<li><b>Local model / direct tool reply</b> → <code>--MOCO</code></li>
+</ul>
+<p>The signature follows "Give it a name"; renaming updates it. The <code>--MOCO</code> appended by chat assistants uses the same switch.</p>
+<h3>Why she sometimes goes quiet</h3>
+<p>Two throttles used to feel like a freeze; both are tuned now:</p>
+<ul>
+<li><b>At least 4 s between messages</b> — prevents microphone and input-box contention. Consecutive questions queue up; nothing is dropped.</li>
+<li><b>At most 8 messages per 60 s</b> — beyond that she pauses and resumes automatically after a minute.</li>
+<li><b>Weather questions bypass the model</b> — "weather", "tomorrow's weather", "Beijing weather" go straight to the weather service, instantly, exempt from both limits.</li>
+</ul>
+<p>There is also a <b>"thinking ping"</b>: if a reply takes longer than 2 s she first says "I'm thinking, one moment --MOCO" and sends the real answer as a second message. That is not a hang.</p>
+<hr>
+<h2>6. Weather</h2>
+<p>There is no weather menu — just ask:</p>
+<ul>
+<li><code>weather</code> / <code>today&#x27;s weather</code> / <code>what&#x27;s the temperature</code></li>
+<li><code>tomorrow&#x27;s weather</code> / <code>will it rain tomorrow</code></li>
+<li><code>Beijing weather</code> / <code>Hezhou tomorrow</code> (naming a city queries that city)</li>
+</ul>
+<p>She geolocates via <b>your public IP</b> on first run, stores the result in <code>city</code>, and sticks with it. If IP and config disagree, the config wins (the log says so).</p>
+<p>The answer includes current temperature, feels-like, conditions, today's range, rain probability, and tomorrow's range and rain probability.</p>
+<hr>
+<h2>7. Desktop thermometer</h2>
+<p>A mini transparent thermometer pinned to the pet's <b>top-right corner</b>, 38×95 px by default.</p>
+<p><b>Top to bottom</b>:</p>
+<ol>
+<li>Weather icon — sun, cloud, rain drops under a cloud, snowflake, fog bars, or lightning + cloud</li>
+<li>Current temperature (e.g. <code>8°</code>)</li>
+<li>A vertical scale with the column rising with temperature (−10 °C to 40 °C mapped bottom to top)</li>
+<li>City name</li>
+<li>Today's range (e.g. <code>8~15°</code>)</li>
+<li>Tomorrow's range + rain probability (e.g. <code>明天 8~14 41%</code>)</li>
+</ol>
+<p><b>Controls</b> — right-click the thermometer:</p>
+<ul>
+<li><b>Size</b>: several presets (currently the mini one)</li>
+<li><b>Follow the pet</b>: pin to top-left / bottom-left / top-right / bottom-right, or "don't follow, drag freely"</li>
+<li><b>🔒 Lock position</b></li>
+<li><b>Transparent / dark background</b></li>
+<li><b>Export PNG…</b> — export a transparent PNG for use elsewhere</li>
+<li><b>Hide thermometer</b> (re-enable from the pet's menu)</li>
+</ul>
+<p>Also:</p>
+<ul>
+<li><b>Ctrl + scroll</b> over it to fine-tune its size (without Ctrl the scroll passes through and changes nothing)</li>
+<li>It <b>follows the pet</b>: scaling, moving and locking the pet moves the thermometer with the same corner</li>
+<li>With "🔒 Lock position (no dragging)" ticked, neither can be dragged</li>
+</ul>
+<p>The thermometer is a separate transparent window and does not block desktop icons.</p>
+<hr>
+<h2>8. Voice cloning (speak in your own voice)</h2>
+<p>Uses <b>F5-TTS zero-shot cloning</b>: ~10 s of clean speech plus the text spoken produces a cloned voice — no training.</p>
+<h3>8.1 First time: install the engine</h3>
+<p>Right-click → Voice &amp; lip sync → Voice → <code>⬇ Clone engine F5-TTS: not downloaded (~1.3 GB, click to install)</code>, or double-click <code>安装我的声音.bat</code>.</p>
+<p>When done it shows <code>✅ installed</code>. This installs the <code>f5-tts</code> package, <code>torch cu128</code>, and the weights (~1.3 GB, under <code>C:\Users\&amp;lt;you&amp;gt;\.cache\huggingface\hub\models--SWivid--F5-TTS</code>).</p>
+<h3>8.2 Record a sample (recommended, most accurate)</h3>
+<p>Right-click → Voice &amp; lip sync → Voice → <b>🎙 Record a sample now (12 s)…</b>:</p>
+<ol>
+<li><b>Name it</b> (default "我的声音"; pick it later from the voice menu by this name)</li>
+<li><b>Read the script in the box</b>:</li>
+</ol>
+<blockquote>你好呀，我是MOCO。今天天气不错，风不大，正好坐下来聊聊天。你慢慢说，我一直在听。</blockquote>
+<ol>
+<li>Click "Start recording" → 3-second countdown → 12 s recording with a progress bar</li>
+<li>Whisper transcribes it and compares against the script:</li>
+</ol>
+<ul>
+<li>≥ 60 % match → saved, <b>switched to immediately</b>, and she says a line to demonstrate</li>
+<li>&lt; 60 % → "not accurate enough, please re-record"</li>
+</ul>
+<p><b>Why the script matters</b>: cloning needs both the reference audio and the exact text spoken. Previously whisper transcribed it and a single wrong character made the clone drift. Using the script text removes that error, so reading from the screen beats improvising.</p>
+<p>While recording: don't rush, don't misread, stay a fist's length from the mic, keep the room quiet.</p>
+<h3>8.3 Clone from an existing recording</h3>
+<p>Right-click → Voice &amp; lip sync → Voice → <b>➕ Clone a voice from a recording…</b>: pick a wav/mp3 → name it → optionally type what it says → converted to 24 kHz mono into <code>voices\&amp;lt;name&amp;gt;\</code> and switched to.</p>
+<h3>8.4 Managing voices</h3>
+<ul>
+<li>Rename: <code>✏ Rename a cloned voice</code></li>
+<li>Delete: <code>🗑 Delete a cloned voice</code></li>
+<li>Browse: <code>📂 Open the cloned-voice folder</code></li>
+<li>Each voice is <code>voices\&amp;lt;name&amp;gt;\ref.wav</code> + <code>ref.txt</code> (one line of text) and can be copied to another machine</li>
+</ul>
+<h3>8.5 "My voice" (auto-accumulated samples)</h3>
+<p>What you say is quietly kept as samples (<code>voice_samples\s_*.wav</code> + matching <code>.txt</code>). Once there is enough, <code>master_ref.wav</code> is built as the reference, and <code>🗣 Use my voice (N s sample)</code> becomes available.</p>
+<p>If the samples are messy, drop a clean clip in manually (<code>xxx.wav</code> + <code>xxx.txt</code>) and click "Rebuild my reference audio".</p>
+<h3>8.6 Cloning service</h3>
+<p><code>clone_tts.py</code> is a local HTTP service on port <b>11435</b>:</p>
+<pre><code>POST http://127.0.0.1:11435/tts
+{&quot;text&quot;: &quot;what to say&quot;, &quot;ref&quot;: &quot;reference.wav path&quot;, &quot;ref_text&quot;: &quot;the words in the reference&quot;}
+→ {&quot;ok&quot;: true, &quot;path&quot;: &quot;output.wav&quot;}</code></pre>
+<p>On first use with a cloned voice the service may not be running; she starts it automatically (weights take ~40 s to load), shows "clone voice did not synthesize (engine up yet?)", and falls back to an online voice for that line. You can also start it with <code>启动我的声音.bat</code>.</p>
+<hr>
+<h2>9. Environment &amp; model check</h2>
+<p>Right-click → Environment &amp; model check, which opens an 860×620 panel.</p>
+<ul>
+<li>Three buttons on top: <b>Check</b> (re-scan) / <b>Stop</b> (kill a running install) / <b>Install checked</b> (install ticked items one by one)</li>
+<li>The list has two sections:</li>
+<li><b>Environment · runtime</b>: torch (CUDA build), audio I/O, F5-TTS runtime, Faster-Whisper, transformers, PySide6, ffmpeg</li>
+<li><b>Models · weights</b>: F5-TTS clone weights, whisper recognition weights, Qwen2.5-1.5B, DeepSeek-R1-1.5B, Qwen2.5-3B, DeepSeek-R1-7B</li>
+<li>Four columns per row: checkbox / item / status (green "installed", red "missing, X GB") / note</li>
+<li>A log pane at the bottom streams install progress</li>
+</ul>
+<p>Tick what is missing and click Install checked; downloads run serially through the hf-mirror China mirror and can be stopped.</p>
+<hr>
+<h2>10. Configuration <code>config_girl.json</code></h2>
+<p>All state lives in this one file. Delete it and it is rebuilt (position and voice have to be set again).</p>
+<table><tr><th>Key</th><th>Example</th><th>Meaning</th></tr><tr><td><code>x</code> / <code>y</code></td><td>1332 / 714</td><td>Window top-left coordinates</td></tr><tr><td><code>scale</code></td><td>0.62</td><td>Size (1.0 = 100 %)</td></tr><tr><td><code>lang</code></td><td><code>zh</code></td><td>UI language: <code>zh</code> / <code>en</code> / <code>ja</code> / <code>ko</code></td></tr><tr><td><code>voice</code></td><td><code>clone:我的声音</code></td><td>Voice: an online name / <code>master</code> (my voice) / <code>clone:&amp;lt;name&amp;gt;</code></td></tr><tr><td><code>rate</code></td><td><code>+8%</code></td><td>Speech rate</td></tr><tr><td><code>ai_name</code></td><td>MOCO</td><td>Her name (used in speech and signature)</td></tr><tr><td><code>ai_mode</code></td><td><code>cloud</code></td><td><code>local</code> / <code>cloud</code></td></tr><tr><td><code>ai_cloud_model</code></td><td><code>glm-4.7-flash</code></td><td>Cloud model</td></tr><tr><td><code>ai_cloud_provider</code></td><td><code>zhipu</code></td><td>Provider</td></tr><tr><td><code>ai_cloud_key</code></td><td>your key</td><td>Fill in your own; never share it</td></tr><tr><td><code>local_model</code></td><td><code>ds</code></td><td><code>qwen</code> / <code>ds</code> / <code>3b</code> / <code>7b</code></td></tr><tr><td><code>ai_url</code></td><td><code>http://127.0.0.1:11434</code></td><td>Local brain address</td></tr><tr><td><code>ai_speak</code></td><td>true</td><td>Read answers aloud</td></tr><tr><td><code>ai_mic_seconds</code></td><td>3.0</td><td>Recording length</td></tr><tr><td><code>hold_to_talk</code></td><td>true</td><td>Hold to talk</td></tr><tr><td><code>preload_local</code></td><td>false</td><td>Preload the local model at startup</td></tr><tr><td><code>chat_watch_on</code></td><td>true</td><td>Watch the chat window</td></tr><tr><td><code>chat_auto</code></td><td>true</td><td>Auto-reply without confirmation</td></tr><tr><td><code>chat_sign</code></td><td>true</td><td>Append the signature</td></tr><tr><td><code>chat_interval</code></td><td>2.5</td><td>Chat scan interval (s)</td></tr><tr><td><code>danmu_on</code></td><td>false</td><td>Danmaku assistant</td></tr><tr><td><code>city</code></td><td>贺州市</td><td>City for weather</td></tr><tr><td><code>thermo_on</code></td><td>true</td><td>Show the thermometer</td></tr><tr><td><code>thermo_dock</code></td><td><code>right_top</code></td><td>Which corner it follows</td></tr><tr><td><code>thermo_zoom</code></td><td>0.22</td><td>Thermometer size</td></tr><tr><td><code>thermo_clear</code></td><td>true</td><td>Transparent background</td></tr><tr><td><code>pet_locked</code> / <code>thermo_locked</code></td><td>false</td><td>Lock position</td></tr><tr><td><code>autostart</code></td><td>true</td><td>Start with Windows</td></tr><tr><td><code>sensitivity</code></td><td>0.7</td><td>Lip sensitivity</td></tr><tr><td><code>binds</code></td><td>Numpad . / 1 / 2 / 3</td><td>Action hotkeys (recording is Numpad .)</td></tr></table>
+<p>If you break it, delete the file and restart to get defaults.</p>
+<hr>
+<h2>11. Command line</h2>
+<pre><code>.venv\Scripts\pythonw.exe pet.py [options]</code></pre>
+<table><tr><th>Option</th><th>Meaning</th></tr><tr><td><code>--slot girl</code></td><td>Which character (only <code>girl</code> for now; uses <code>assets_girl</code> + <code>config_girl.json</code>)</td></tr><tr><td><code>--pos right</code> / <code>--pos left</code></td><td>Which screen edge she appears from on first run</td></tr><tr><td><code>--allow-dup</code></td><td>Allow a second instance (debugging only)</td></tr><tr><td><code>--preview &amp;lt;name&amp;gt;</code></td><td>Render one preview image and exit</td></tr></table>
+<hr>
+<h2>12. Scripts</h2>
+<table><tr><th>Script</th><th>What it does</th><th>When</th></tr><tr><td><code>install.bat</code></td><td>Create <code>.venv</code>, install core deps, offer the local model and voice cloning</td><td>First run or a new machine</td></tr><tr><td><code>run.bat</code></td><td>Start her</td><td>Daily</td></tr><tr><td><code>安装我的声音.bat</code></td><td>Install F5-TTS + torch cu128 + weights (~3 GB)</td><td>When you want your own voice</td></tr><tr><td><code>启动我的声音.bat</code></td><td>Start the cloning service alone (skips if already running)</td><td>Manual start when cloning is silent</td></tr><tr><td><code>停止我的声音.bat</code></td><td>Stop the cloning service</td><td>To free VRAM</td></tr><tr><td><code>下载AI模型.bat</code></td><td>Download a local chat model (Qwen2.5-1.5B by default, ~3 GB)</td><td>For offline chat</td></tr><tr><td><code>启动AI大脑.bat</code></td><td>Start the local brain service alone</td><td>Usually automatic</td></tr><tr><td><code>停止AI大脑.bat</code></td><td>Stop the local brain</td><td>To save memory</td></tr></table>
+<hr>
+<h2>13. Troubleshooting</h2>
+<table><tr><th>Symptom</th><th>Cause</th><th>Fix</th></tr><tr><td>Double-clicking the launcher does nothing</td><td>A previous instance is still running (singleton lock)</td><td>Check the tray; right-click → Exit first</td></tr><tr><td>She ignores me</td><td>Mic taken by another app / hotkey not bound</td><td>Right-click and watch the Status volume line — it must move while you speak</td></tr><tr><td>Long silence, only "I'm thinking"</td><td>Slow network or waiting on the cloud</td><td>Wait a few seconds; try a local model</td></tr><tr><td>She stops answering after several questions</td><td>The 8-per-60 s throttle</td><td>Wait a minute; it resets automatically</td></tr><tr><td>Cloned voice is silent, fell back to an online voice</td><td>Cloning service not running / weights incomplete</td><td>Run <code>启动我的声音.bat</code> and check <code>%TEMP%\clone_srv.log</code></td></tr><tr><td>Voice sounds like someone else</td><td>Noisy reference or misread script</td><td>Re-record with "Record a sample now", read the script, quiet room</td></tr><tr><td>Cloud gives no answer</td><td>Expired key / no quota</td><td>AI chat → Cloud model, re-select and re-enter the key</td></tr><tr><td>Thermometer shows no temperature</td><td>No network / city lookup failed</td><td>Right-click the thermometer to refresh; check <code>city</code></td></tr><tr><td>Pet or thermometer won't move</td><td>"Lock position" is ticked</td><td>Untick it</td></tr><tr><td>Lip sync is off</td><td>New artwork without recalibration</td><td>Lip sensitivity → Box the mouth</td></tr><tr><td>Character shows as a black box</td><td>Image is not a transparent PNG</td><td>Use an alpha PNG with the subject centred</td></tr><tr><td>Dialog covers her</td><td>Old dialogs did not dodge</td><td>All dialogs now reposition next to her; report any that still cover</td></tr></table>
+<hr>
+<h2>14. Models and dependencies: where they come from</h2>
+<p>Everything goes through China mirrors — no VPN needed. Python packages use the Huawei Cloud mirror; weights use hf-mirror.</p>
+<h3>14.1 Python dependencies (the installer handles these)</h3>
+<table><tr><th>Name</th><th>Version</th><th>Purpose</th><th>Command</th></tr><tr><td>PySide6</td><td>≥6.6</td><td>UI</td><td><code>pip install PySide6</code></td></tr><tr><td>numpy</td><td>&lt;3</td><td>Numerics</td><td><code>pip install &quot;numpy&amp;lt;3&quot;</code></td></tr><tr><td>rapidocr-onnxruntime</td><td>≥1.3</td><td>On-screen OCR (danmaku / chat)</td><td><code>pip install rapidocr-onnxruntime</code></td></tr><tr><td>edge-tts</td><td>≥6.1</td><td>Online voices</td><td><code>pip install edge-tts</code></td></tr><tr><td>sounddevice / SoundCard</td><td>≥0.4</td><td>Mic capture</td><td><code>pip install sounddevice SoundCard</code></td></tr><tr><td>pillow / opencv-python</td><td>≥10</td><td>Image handling</td><td><code>pip install pillow opencv-python</code></td></tr><tr><td>faster-whisper</td><td>latest</td><td>Speech recognition</td><td><code>pip install faster-whisper</code></td></tr><tr><td>f5-tts</td><td>1.2.0</td><td>Voice cloning engine</td><td><code>pip install f5-tts</code></td></tr><tr><td>torch / torchaudio</td><td><b>2.11.0+cu128</b></td><td>GPU compute</td><td><code>pip install torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cu128</code></td></tr><tr><td>transformers</td><td>≥4.40</td><td>Local model loading</td><td><code>pip install transformers</code></td></tr><tr><td>accelerate / safetensors / huggingface_hub</td><td>—</td><td>Local model loading</td><td><code>pip install accelerate safetensors huggingface_hub</code></td></tr></table>
+<p>Mirror suffix: <code>-i https://mirrors.huaweicloud.com/repository/pypi/simple</code></p>
+<blockquote>⚠ <b>Known trap</b>: <code>pip install f5-tts</code> silently downgrades torch to the CPU build. After installing, reopen Environment check and confirm the torch row is still green; if it turned red, rerun the cu128 command above.</blockquote>
+<h3>14.2 Model weights (download as needed)</h3>
+<table><tr><th>Model</th><th>Purpose</th><th>Size</th><th>URL</th><th>Location</th></tr><tr><td><b>Systran/faster-whisper-small</b></td><td>Speech recognition</td><td>464 MB</td><td><code>https://hf-mirror.com/Systran/faster-whisper-small</code></td><td><code>models\whisper\</code> (auto)</td></tr><tr><td><b>SWivid/F5-TTS</b> (F5TTS_v1_Base)</td><td>Voice cloning</td><td>1.3 GB</td><td><code>https://hf-mirror.com/SWivid/F5-TTS</code></td><td>HF cache <code>~\.cache\huggingface\hub\models--SWivid--F5-TTS</code> (auto)</td></tr><tr><td><b>Qwen/Qwen2.5-1.5B-Instruct</b></td><td>Local brain (default)</td><td>~3 GB</td><td><code>https://hf-mirror.com/Qwen/Qwen2.5-1.5B-Instruct</code></td><td><code>models\Qwen2.5-1.5B-Instruct\</code></td></tr><tr><td><b>deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B</b></td><td>Local brain (thinks first)</td><td>~3 GB</td><td><code>https://hf-mirror.com/deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B</code></td><td><code>models\DeepSeek-R1-Distill-Qwen-1.5B\</code></td></tr><tr><td><b>Qwen/Qwen2.5-3B-Instruct</b></td><td>Local brain (smarter)</td><td>~7 GB</td><td><code>https://hf-mirror.com/Qwen/Qwen2.5-3B-Instruct</code></td><td><code>models\Qwen2.5-3B-Instruct\</code></td></tr><tr><td><b>deepseek-ai/DeepSeek-R1-Distill-Qwen-7B</b></td><td>Local brain (strongest; needs CPU offload on 8 GB)</td><td>~15 GB</td><td><code>https://hf-mirror.com/deepseek-ai/DeepSeek-R1-Distill-Qwen-7B</code></td><td><code>models\DeepSeek-R1-Distill-Qwen-7B\</code></td></tr></table>
+<p><b>One-command download</b> (recommended; uses the mirror and resumes):</p>
+<pre><code>.venv\Scripts\python.exe download_model.py qwen    # Qwen2.5-1.5B
+.venv\Scripts\python.exe download_model.py 1.5b    # DeepSeek-R1 1.5B
+.venv\Scripts\python.exe download_model.py 3b      # Qwen2.5-3B
+.venv\Scripts\python.exe download_model.py 7b      # DeepSeek-R1 7B</code></pre>
+<p>Or double-click <code>下载AI模型.bat</code>, or tick the items in Environment check and click Install checked.</p>
+<p><b>Manual download</b>: open the hf-mirror link above → Files tab → download <code>config.json</code>, <code>tokenizer<i></code>, <code></i>.safetensors</code>, and place them under <code>models\&amp;lt;repo-name&amp;gt;\</code> in the same structure. Skip <code>pytorch_model*.bin</code> (legacy format, unused).</p>
+<h3>14.3 Cloud models (no download, needs a key)</h3>
+<table><tr><th>Provider</th><th>Models</th><th>Signup / key URL</th><th>Notes</th></tr><tr><td>Zhipu AI</td><td><code>glm-4-flash-250414</code>, <code>glm-4.7-flash</code>, <code>glm-4-flash</code></td><td>open.bigmodel.cn/usercenter/apikeys</td><td>Free tier; 4.7-flash is smarter but rate-limits sooner</td></tr><tr><td>Volcengine Ark (Doubao)</td><td><code>doubao-seed-1-6-flash-250828</code>, <code>doubao-lite-4k</code></td><td>console.volcengine.com/ark</td><td>Free tier; enable the model first</td></tr><tr><td>SiliconFlow</td><td><code>Qwen/Qwen2.5-7B-Instruct</code></td><td>cloud.siliconflow.cn/account/ak</td><td>Credit on signup</td></tr><tr><td>Alibaba Bailian</td><td><code>qwen-flash</code></td><td>bailian.console.aliyun.com</td><td>Free tier</td></tr><tr><td>Tencent Hunyuan</td><td><code>hunyuan-lite</code></td><td>console.cloud.tencent.com/hunyuan/api-key</td><td>Free</td></tr><tr><td>OpenRouter</td><td>models ending in <code>:free</code></td><td>openrouter.ai/keys</td><td>Needs international access</td></tr></table>
+<p><b>How to configure</b>: right-click → AI chat → Which brain → <b>Cloud model…</b>. In the dialog, pick a provider on the left; the right side shows the model name, endpoint, and a blue "🌐 sign up / get an API key" link that opens the signup page in your browser. Paste the key and click Save and use.</p>
+<p>With no key configured, selecting a cloud model or simply typing in the chat window also opens this dialog automatically.</p>
+<p>The key is stored as <code>ai_cloud_key</code> in <code>config_girl.json</code> — <b>never share that file</b>. To switch back: AI chat → Which brain → Local model.</p>
+<h3>14.4 System software</h3>
+<table><tr><th>Name</th><th>Purpose</th><th>Where</th><th>Notes</th></tr><tr><td><b>FFmpeg</b></td><td>Audio transcoding (clone from file, play mp3)</td><td><code>https://www.gyan.dev/ffmpeg/builds/</code> or <code>winget install Gyan.FFmpeg</code></td><td>Must answer <code>ffmpeg -version</code> and be on PATH</td></tr><tr><td><b>NVIDIA driver</b></td><td>GPU compute</td><td><code>https://www.nvidia.cn/drivers/</code></td><td><code>nvidia-smi</code> must list the GPU</td></tr><tr><td><b>VC++ runtime</b></td><td>Some DLLs</td><td>Microsoft</td><td>Usually preinstalled</td></tr></table>
+<h3>14.5 VRAM usage (measured on an RTX 4060 Laptop, 8 GB)</h3>
+<table><tr><th>Combination</th><th>VRAM</th><th>Notes</th></tr><tr><td>Pet + edge voices</td><td>&lt; 0.5 GB</td><td>Leanest; online synthesis only</td></tr><tr><td>+ whisper small</td><td>~1.2 GB</td><td>Speech recognition</td></tr><tr><td>+ F5-TTS cloning</td><td>~2.5 GB</td><td>Your own voice</td></tr><tr><td>+ local brain 1.5B</td><td>~4.5 GB</td><td>Fully offline</td></tr><tr><td>+ local brain 7B</td><td>Overflows</td><td>Needs CPU offload, very slow; not recommended on 8 GB</td></tr></table>
+<hr>
+<h2>15. What the v1.0 cleanup removed</h2>
+<p><b>Removed</b> (1.39 GB saved):</p>
+<ul>
+<li><code>venv-tts/</code> (1.42 GB) — the old second TTS environment, merged into <code>.venv</code></li>
+<li><code>models/F5-TTS/</code> (empty), an old leftovers folder, <code>__pycache__/</code></li>
+<li><code>config.json</code> (legacy config; <code>--slot girl</code> only ever reads <code>config_girl.json</code>)</li>
+<li><code>voice/<i>.mp3</code> (playback cache) and <code>voice_out/</i>.wav</code> (clone previews) — both regenerate</li>
+</ul>
+<p><b>Changed</b>:</p>
+<ul>
+<li>All install/launch scripts now use <code>.venv</code>, never <code>venv-tts</code> or ComfyUI's Python</li>
+<li><code>启动我的声音.bat</code> checks the port and won't start a duplicate</li>
+<li>The pet has a <b>singleton lock</b></li>
+<li><code>download_model.py</code> supports <code>qwen / 1.5b / 3b / 7b</code></li>
+<li>The four local models can be ticked and downloaded from Environment check</li>
+<li><code>local_model</code> moved from an invalid <code>7b</code> to <code>ds</code> (the only fully downloaded model); <code>ai_mode</code> back to <code>cloud</code> + <code>glm-4.7-flash</code></li>
+</ul>
+<hr>
+<h2>16. Installer (v1.0 full build)</h2>
+<p>Download <code>MOCOAI_安装程序_v1.0.exe</code> from the repository's <b>Releases</b> page.</p>
+<h3>16.1 What is and is not included</h3>
+<table><tr><th>Included</th><th>Not included (deliberately)</th></tr><tr><td>The pet itself (compiled exe, no Python needed)</td><td>Heavy dependencies (torch / transformers / faster-whisper / F5-TTS)</td></tr><tr><td>Artwork, icon, thermometer, dialogs</td><td>Local model weights (several GB — copy them in or download from the panel)</td></tr><tr><td><code>runtime\python-embed.zip</code> + <code>get-pip.py</code> (portable Python 3.10, ~8 MB)</td><td>Any cloud key, your cloned voices, chat history</td></tr><tr><td>Four scripts: <code>ai_brain.py</code> / <code>asr_once.py</code> / <code>clone_tts.py</code> / <code>download_model.py</code></td><td>ollama</td></tr></table>
+<p>Key point: <b>dependencies are not bundled into the exe; they are downloaded during setup.</b> The installer only ships a small Python that can run pip; everything else is installed from the panel.</p>
+<h3>16.2 First thing after installing: install dependencies</h3>
+<p>Right-click → <b>Environment &amp; model check</b> → the missing runtime items are pre-ticked → click <b>Install checked</b>.</p>
+<p>The first install does three things:</p>
+<ol>
+<li>Extracts <code>runtime\python-embed.zip</code> into <code>engine\</code> (producing <code>engine\python.exe</code>)</li>
+<li>Bootstraps pip into that portable Python with <code>get-pip.py</code></li>
+<li>Runs <code>pip install</code> for the ticked items into <code>engine\Lib\site-packages</code></li>
+</ol>
+<p>torch comes from the CUDA index (<code>download.pytorch.org/whl/cu128</code>) and takes 2–3 GB; slowness is normal, and the log scrolls progress. Stop is available at any time.</p>
+<p>Afterwards the exe uses <code>engine\python.exe</code> for the brain and speech recognition — no source tree, no <code>.venv</code> required.</p>
+<h3>16.2.1 If the panel fails, use the .bat fallbacks</h3>
+<p>Three double-clickable fallbacks ship in the install directory; their output appears in a console window so you can see exactly where it stops:</p>
+<table><tr><th>File</th><th>What it does</th></tr><tr><td><code>一键安装依赖.bat</code></td><td>Extract portable Python → install pip → torch (CUDA) → audio/ASR/model loading → F5-TTS → self-check printing every version</td></tr><tr><td><code>修复torch-CUDA.bat</code></td><td>Reinstalls the CUDA torch build when the self-check reports "CUDA available: False"</td></tr><tr><td><code>安装模型.bat</code></td><td>Menu-driven: 1=Qwen1.5B, 2=DeepSeek1.5B, 3=Qwen3B, 4=DeepSeek7B, 5=whisper, 6=F5-TTS weights, 9=list what is already downloaded</td></tr></table>
+<p>Usage: <b>double-click <code>一键安装依赖.bat</code> and let it finish</b>. If interrupted, run it again — completed downloads are not repeated.</p>
+<p>Notes:</p>
+<ul>
+<li>It verifies <code>runtime\python-embed.zip</code> first and downloads the 8 MB archive from python.org if missing</li>
+<li><code>engine\</code> can be deleted and rebuilt at any time; models under <code>models\</code> are unaffected</li>
+<li>The old "F5-TTS weights" step used to start the service and fetch weights in one go, which looked like a hang; it now only downloads <code>F5TTS_v1_Base</code> (~1.3 GB)</li>
+<li>ffmpeg is only needed for transcoding; speech and cloning work without it</li>
+</ul>
+<h3>16.3 Getting local models</h3>
+<ul>
+<li><b>Models are not pre-ticked</b> (to avoid multi-GB downloads by accident). Tick what you want under Models · weights, then Install checked.</li>
+<li>You can also copy a whole <code>Qwen2.5-1.5B-Instruct</code> / <code>DeepSeek-R1-Distill-Qwen-*</code> directory into <code>models\</code></li>
+<li>To save space: tick unwanted models and click the red Delete models (asks for confirmation and shows the total GB)</li>
+<li>ollama works too: with ollama installed, "Start the local model" runs <code>ollama serve</code> first and then loads the model</li>
+</ul>
+<h3>16.4 One instance per computer</h3>
+<p>The lock file lives at <code>%LOCALAPPDATA%\DesktopPet\pet.lock</code>, <b>independent of the install directory</b>: a source build and an installed build still block each other, showing "MOCO: one is already running". The lock clears 15 s after a forced kill.</p>
+<p>A virtual machine counts as a different computer, so host and VM can each run one.</p>
+<h3>16.5 Uninstall</h3>
+<p>Start menu → MOCO → Uninstall, or Settings → Apps → MOCO. Uninstalling deletes the install directory, including <code>voices\</code> and chat history — copy out any voices you want to keep.</p>
+<h3>16.6 Moving to another machine</h3>
+<p>Copying the installer exe across and installing is the simplest route. For a portable move, copy the entire <code>dist_exe\MOCOAI\</code> directory and run the exe inside; add a shortcut to <code>shell:startup</code> yourself if you want autostart.</p>
+<hr>
+<h2>17. Dependency and model sources (manual install)</h2>
+<p>The panel's Install checked handles this automatically; the tables below exist so you know where it pulls from and where to fetch manually. Everything goes through <code>hf-mirror.com</code>.</p>
+<h3>17.1 Runtime</h3>
+<table><tr><th>Item</th><th>Installed to</th><th>Source</th></tr><tr><td>Python 3.10 portable</td><td><code>engine\</code></td><td>Bundled as <code>runtime\python-embed.zip</code>; otherwise python.org/downloads/windows</td></tr><tr><td>pip</td><td><code>engine\Lib\site-packages</code></td><td>Bundled as <code>runtime\get-pip.py</code>; otherwise bootstrap.pypa.io/get-pip.py</td></tr><tr><td>torch (CUDA 12.8)</td><td><code>engine\</code></td><td>pytorch.org/get-started/locally → <code>download.pytorch.org/whl/cu128</code></td></tr><tr><td>torchaudio / soundfile</td><td><code>engine\</code></td><td>PyPI (<code>pip install torchaudio soundfile</code>)</td></tr><tr><td>F5-TTS</td><td><code>engine\</code></td><td>PyPI <code>f5-tts</code>; source github.com/SWivid/F5-TTS</td></tr><tr><td>faster-whisper</td><td><code>engine\</code></td><td>PyPI <code>faster-whisper</code> (bundles ctranslate2; no extra CUDA libs)</td></tr><tr><td>transformers</td><td><code>engine\</code></td><td>PyPI <code>transformers</code></td></tr><tr><td>ffmpeg</td><td>System PATH</td><td>gyan.dev/ffmpeg/builds essentials, or <code>winget install Gyan.FFmpeg</code></td></tr></table>
+<h3>17.2 Model weights</h3>
+<table><tr><th>Model</th><th>Location</th><th>Source</th><th>Size</th></tr><tr><td>Qwen2.5-1.5B-Instruct</td><td><code>models\Qwen2.5-1.5B-Instruct</code></td><td>hf-mirror.com/Qwen/Qwen2.5-1.5B-Instruct</td><td>≈3 GB</td></tr><tr><td>Qwen2.5-3B-Instruct</td><td><code>models\Qwen2.5-3B-Instruct</code></td><td>hf-mirror.com/Qwen/Qwen2.5-3B-Instruct</td><td>≈6 GB</td></tr><tr><td>DeepSeek-R1-Distill-Qwen-1.5B</td><td><code>models\DeepSeek-R1-Distill-Qwen-1.5B</code></td><td>hf-mirror.com/deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B</td><td>≈3.4 GB</td></tr><tr><td>DeepSeek-R1-Distill-Qwen-7B</td><td><code>models\DeepSeek-R1-Distill-Qwen-7B</code></td><td>hf-mirror.com/deepseek-ai/DeepSeek-R1-Distill-Qwen-7B</td><td>≈15 GB</td></tr><tr><td>F5-TTS weights</td><td><code>models\HF_HUB\models--SWivid--F5-TTS</code></td><td>hf-mirror.com/SWivid/F5-TTS</td><td>≈1.3 GB</td></tr><tr><td>faster-whisper small</td><td><code>models\whisper</code></td><td>hf-mirror.com/Systran/faster-whisper-small</td><td>≈0.5 GB</td></tr><tr><td>ollama</td><td>System</td><td>ollama.com/download</td><td>≈1 GB</td></tr></table>
+<h3>17.3 Generic manual download</h3>
+<p>With <code>engine\</code> in place, use its pip to pull from the Hub through the mirror:</p>
+<pre><code>set HF_ENDPOINT=https://hf-mirror.com
+engine\python.exe -m pip install huggingface_hub
+engine\python.exe -m huggingface_hub.commands.huggingface_cli download Qwen/Qwen2.5-1.5B-Instruct --local-dir models\Qwen2.5-1.5B-Instruct</code></pre>
+<p>You can also browse <code>hf-mirror.com/&amp;lt;repo&amp;gt;/tree/main</code> and download every <code><i>.json</code> and <code></i>.safetensors</code>, mirroring the same directory structure under <code>models\</code> — the result is equivalent.</p>
+<hr>
+<p>MIT licensed. Third-party components: F5-TTS (MIT), faster-whisper (MIT), edge-tts (GPL-3.0), PySide6 (LGPL-3.0), ollama (MIT).</p>
+<a class="top" href="#">回到顶部</a>
+</body></html>

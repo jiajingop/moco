@@ -1,0 +1,67 @@
+{
+  "scale": 0.75,
+  "x": 1382,
+  "y": 641,
+  "sensitivity": 1.0,
+  "voice": "zh-CN-XiaoxiaoNeural",
+  "rate": "+8%",
+  "meter_gate": 0.006,
+  "meter_span": 0.22,
+  "autostart": false,
+  "use_image": true,
+  "keys_live": true,
+  "keys_keyboard": true,
+  "hands_tap": true,
+  "kb_sound": "clicky",
+  "kb_vol": 0.02,
+  "binds": {
+    "typing": {
+      "vk": 97,
+      "label": "小键盘1"
+    },
+    "angry": {
+      "vk": 98,
+      "label": "小键盘2"
+    },
+    "read": {
+      "vk": 99,
+      "label": "小键盘3"
+    },
+    "chat": {
+      "vk": 96,
+      "label": "小键盘0"
+    }
+  },
+  "ai_url": "http://127.0.0.1:11434",
+  "ai_max_tokens": 120,
+  "ai_turns": 6,
+  "ai_mic_seconds": 6,
+  "ai_lang": "zh-CN",
+  "ai_speak": true,
+  "ai_translate_only": true,
+  "ai_auto_translate": true,
+  "ai_name": "",
+  "ai_mode": "local",
+  "ai_cloud_provider": "zhipu",
+  "ai_cloud_url": "https://open.bigmodel.cn/api/paas/v4",
+  "ai_cloud_model": "glm-4-flash-250414",
+  "ai_cloud_key": "",
+  "danmu_on": false,
+  "danmu_scan_on": true,
+  "danmu_rect": null,
+  "chat_watch_on": false,
+  "chat_app": "wechat",
+  "chat_auto": false,
+  "chat_declare": true,
+  "chat_close_min": 2,
+  "chat_interval": 2.5,
+  "bubble_on": true,
+  "danmu_interval": 1.2,
+  "danmu_only_q": true,
+  "danmu_gap": 5.0,
+  "hands_amp": 2.0,
+  "mx": 50.9,
+  "my": 32.11,
+  "mw": 9.0,
+  "mh": 6.5
+}

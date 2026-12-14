@@ -1,0 +1,6 @@
+# 可选：语音识别 + 读屏 OCR（弹幕 / 聊天助手要用）
+# 没装也能跑，只是"听我说话"和读屏那几项会跳过。
+
+faster-whisper==1.2.1
+onnxruntime==1.23.2
+rapidocr-onnxruntime==1.4.4
