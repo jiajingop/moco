@@ -2,13 +2,13 @@
 
 <img src="icon_girl.png" width="88" align="right" alt="MOCO">
 
-[中文](README.md) · [English](README_EN.md) · [繁體中文](USER_GUIDE_zh-Hant.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md) · [完整使用手册](USER_GUIDE_zh.md) · [Full guide (EN)](USER_GUIDE_EN.md) · [更新日志](CHANGELOG.md)
+[中文](README.md) · [English](README_EN.md) · [繁體中文](使用說明_繁體.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md) · [完整使用手册](使用说明.md) · [Full guide (EN)](USER_GUIDE_EN.md) · [更新日志](CHANGELOG.md)
 
 一只会敲键盘的白发小女娃，坐在 Windows 桌面角落陪你干活：你打字，她双手跟着敲；你说话，她听得懂、会回答；她的嘴能对齐你给的立绘，声音可以是你的。
 
 全部在本机跑（云端大模型为可选项），除了 edge-tts 在线音色需要联网，其它都能离线。
 
-> **只想用、不想配环境？** 去 [Releases](https://github.com/jiajingop/moco/releases) 下载 `MOCOAI_安装程序_v1.1.1.exe`（95 MB），双击下一步即可。
+> **只想用、不想配环境？** 直接下载 **[MOCOAI_v1.1.1.exe（111 MB）](https://github.com/jiajingop/moco/releases/download/1.1.1/MOCOAI_v1.1.1.exe)**，双击一路下一步即可；老版本都在 [Releases](https://github.com/jiajingop/moco/releases)。
 > **想改代码？** 往下看「快速开始」，用源码跑。
 
 ---
@@ -42,7 +42,7 @@
 
 | 文件 | 大小 | 说明 |
 |---|---|---|
-| [`Releases`](https://github.com/jiajingop/moco/releases) 里的 `MOCOAI_安装程序_v1.1.1.exe` | 95 MB | 双击 → 一路下一步 → 桌面出现 MOCO 图标 |
+| [MOCOAI_v1.1.1.exe](https://github.com/jiajingop/moco/releases/download/1.1.1/MOCOAI_v1.1.1.exe) | 111 MB | 双击 → 一路下一步 → 桌面出现 MOCO 图标 |
 
 > 95 MB 超过 GitHub 网页上传单文件 25 MB 的限制，所以安装包放在 **Releases** 附件里，不进仓库本体。
 
@@ -70,7 +70,7 @@ pip install -r requirements.txt
 python pet.py --slot girl --pos right
 ```
 
-或者建好 `.venv` 后直接双击 `run.bat`。
+或者建好 `.venv` 后直接双击 `启动桌宠.bat`。
 
 启动后**右键人物或托盘图标**打开菜单。第一次启动约 1 秒出画面，日志在 `%TEMP%\pet_ask.log`。
 
@@ -147,8 +147,8 @@ MOCO-Desktop-Pet/
 ├─ assets_lib/          拖进来的形象，一个形象一个文件夹
 ├─ installer/           PyInstaller 版本资源、md → html 转换
 ├─ config.example.json  配置模板
-├─ USER_GUIDE_zh.md          完整使用手册（简体中文）
-├─ USER_GUIDE_zh-Hant.md     完整使用手册（繁體中文）
+├─ 使用说明.md          完整使用手册（简体中文）
+├─ 使用說明_繁體.md     完整使用手册（繁體中文）
 ├─ USER_GUIDE_EN.md     完整使用手册（英文版）
 ├─ USER_GUIDE_JA.md     取扱説明書（日本語）
 ├─ USER_GUIDE_KO.md     사용 안내서（한국어）
@@ -178,7 +178,7 @@ copy config.example.json config_girl.json
 | `scale` | 人物大小（1.0 = 100%） |
 | `preload_local` | 启动时是否预热本地模型，默认 `false` |
 
-完整字段见 `config.example.json` 与 `USER_GUIDE_zh.md` 第十节。
+完整字段见 `config.example.json` 与 `使用说明.md` 第十节。
 
 ---
 
