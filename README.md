@@ -8,7 +8,10 @@
 
 全部在本机跑（云端大模型为可选项），除了 edge-tts 在线音色需要联网，其它都能离线。
 
-> **只想用、不想配环境？** 去 [Releases](https://github.com/jiajingop/moco/releases) 下载 `MOCOAI_安装程序_v1.0.exe`（95 MB），双击下一步即可。
+> **只想用、不想配环境？** 
+> ## Download
+
+**[⬇ MOCOAI_安装程序_v1.0.exe](https://github.com/jiajingop/moco/releases/tag/v1.0)** — 95 MB · Windows 10 / 11 x64
 > **想改代码？** 往下看「快速开始」，用源码跑。
 
 ---
