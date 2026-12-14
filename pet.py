@@ -8,7 +8,7 @@
 * 动作：敲键盘（飘字母）、发怒砸键盘；默认绑小键盘 1 / 2，可自行改键
 * 形象：默认内置矢量占位角色；放入 assets/character.png（可加 character_open.png）即换成自己的立绘
 """
-APP_VERSION = "1.0"      # 内部版本号（跟安装包版本一致）
+APP_VERSION = "1.1.1"    # 内部版本号（跟安装包版本一致）
 
 import os
 import re
@@ -579,7 +579,7 @@ def setup_instance(argv):
 # 默认中文。英文只换「界面上看得见的字」，内部逻辑、模型提示词、配置键名都不动。
 # 设计成查表：键 = 菜单里原有的中文，一字不差才命中；查不到就原样显示中文，
 # 所以漏译的最坏结果也只是那一项仍是中文，不会出现空白菜单或报错。
-LANG = {"v": "zh"}          # 运行期语言：zh / en
+LANG = {"v": "zh"}          # 运行期语言：zh / hant / en / ja / ko
 
 
 def lang_get():
@@ -588,7 +588,17 @@ def lang_get():
 
 def lang_set(code, cfg=None):
     """切语言：写内存 + 写配置。菜单是右键现建的，切完下次右键就是新语言。"""
-    code = "en" if str(code).lower().startswith("en") else "zh"
+    code = str(code or "zh").lower()
+    if code.startswith("en"):
+        code = "en"
+    elif code in ("hant", "tw", "zh-tw", "zh_hant"):
+        code = "hant"
+    elif code.startswith("ja"):
+        code = "ja"
+    elif code.startswith("ko"):
+        code = "ko"
+    else:
+        code = "zh"
     LANG["v"] = code
     if isinstance(cfg, dict):
         cfg["lang"] = code
@@ -597,6 +607,77 @@ def lang_set(code, cfg=None):
         except Exception:
             pass
     return code
+
+
+# ---- 繁体中文 ----
+# 繁体不另写一张 1000 行的对照表：菜单/提示是逐条拼出来的，漏一条就露出简体。
+# 这里改成「运行时逐句转繁体」——opencc 在就精确转（带词形，如 设定/设定→設定），
+# 没装 opencc 就用内置常用字表兜底，保证菜单里不会整片空白。
+_CC = {"obj": None, "tried": False}
+_HANT_FALLBACK = {
+    "语": "語", "设": "設", "置": "置", "声": "聲", "音": "音", "与": "與", "口": "口",
+    "型": "型", "敲": "敲", "键": "鍵", "图": "圖", "片": "片", "桌": "桌", "面": "面",
+    "鼠": "鼠", "标": "標", "网": "網", "络": "絡", "这": "這", "个": "個", "为": "為",
+    "说": "說", "话": "話", "读": "讀", "选": "選", "中": "中", "文": "文", "字": "字",
+    "缓": "緩", "存": "存", "记": "記", "录": "錄", "长": "長", "短": "短", "时": "時",
+    "间": "間", "开": "開", "关": "關", "动": "動", "作": "作", "快": "快", "捷": "捷",
+    "对": "對", "聊": "聊", "天": "天", "助": "助", "手": "手", "启": "啟", "系": "系",
+    "统": "統", "环": "環", "境": "境", "模": "模", "退": "退", "出": "出", "换": "換",
+    "形": "形", "象": "象", "外": "外", "观": "觀", "调": "調", "整": "整", "条": "條",
+    "灵": "靈", "敏": "敏", "度": "度", "框": "框", "点": "點", "抬": "抬", "幅": "幅",
+    "飘": "飄", "跟": "跟", "随": "隨", "真": "真", "实": "實", "冒": "冒", "符": "符",
+    "别": "別", "变": "變", "成": "成", "音": "音", "乐": "樂", "琴": "琴", "钢": "鋼",
+    "高": "高", "低": "低", "默": "默", "认": "認", "已": "已", "未": "未", "装": "裝",
+    "好": "好", "缺": "缺", "下": "下", "载": "載", "约": "約", "这": "這", "里": "裡",
+    "复": "複", "制": "製", "删": "刪", "掉": "掉", "某": "某", "名": "名", "重": "重",
+    "命": "命", "打": "打", "资": "資", "料": "料", "夹": "夾", "现": "現", "场": "場",
+    "段": "段", "照": "照", "着": "著", "念": "念", "秒": "秒", "样": "樣", "本": "本",
+    "清": "清", "空": "空", "我": "我", "的": "的", "参": "參", "考": "考", "用": "用",
+    "质": "質", "量": "量", "视": "視", "频": "頻", "播": "播", "放": "放", "剪": "剪",
+    "贴": "貼", "板": "板", "朗": "朗", "入": "入", "时": "時", "嘴": "嘴", "巴": "巴",
+    "手": "手", "双": "雙", "自": "自", "检": "檢", "试": "試", "看": "看", "眼": "眼",
+    "温": "溫", "计": "計", "挂": "掛", "角": "角", "上": "上", "绿": "綠", "色": "色",
+    "代": "代", "码": "碼", "墙": "牆", "身": "身", "后": "後", "模": "模", "思": "思",
+    "想": "想", "法": "法", "滚": "滾", "到": "到", "位": "位", "锁": "鎖", "定": "定",
+    "透": "透", "明": "明", "度": "度", "最": "最", "层": "層", "保": "保", "持": "持",
+    "启": "啟", "热": "熱", "释": "釋", "放": "放", "内": "內", "存": "存", "连": "連",
+    "关": "關", "闭": "閉", "查": "查", "诊": "診", "断": "斷", "安": "安", "跳": "跳",
+    "过": "過", "正": "正", "在": "在", "就": "就", "绪": "緒", "识": "識", "别": "別",
+    "镜": "鏡", "像": "像", "里": "裡", "外": "外", "指": "指", "向": "向", "哪": "哪",
+    "当": "當", "前": "前", "状": "狀", "态": "態", "队": "隊", "列": "列", "待": "待",
+    "答": "答", "条": "條", "盯": "盯", "窗": "窗", "改": "改", "动": "動", "签": "簽",
+    "名": "名", "署": "署", "末": "末", "尾": "尾", "加": "加", "次": "次", "多": "多",
+    "久": "久", "秒": "秒", "键": "鍵", "盘": "盤", "机": "機", "端": "端", "云": "雲",
+    "稳": "穩", "健": "健", "沉": "沉", "东": "東", "北": "北", "女": "女", "男": "男",
+    "温": "溫", "柔": "柔", "少": "少", "年": "年", "自": "自", "然": "然", "神": "神",
+    "请": "請", "输": "輸", "号": "號", "码": "碼", "填": "填", "写": "寫", "智": "智",
+    "谱": "譜", "硅": "矽", "基": "基", "流": "流", "火": "火", "山": "山", "方": "方",
+    "舟": "舟", "阿": "阿", "里": "里", "腾": "騰", "讯": "訊", "混": "混", "元": "元",
+    "免": "免", "费": "費", "额": "額", "注": "註", "册": "冊", "拿": "拿", "网": "網",
+    "址": "址", "接": "接", "口": "口", "地": "地", "址": "址", "测": "測", "试": "試",
+    "连": "連", "接": "接", "清": "清", "除": "除", "忆": "憶", "手": "手", "动": "動",
+    "运": "運", "行": "行", "步": "步", "骤": "驟", "先": "先", "再": "再", "次": "次",
+}
+
+
+def _s2t(s):
+    """简体 -> 繁体。opencc 优先，失败退回常用字表；绝不抛异常、绝不返回空串。"""
+    if not s:
+        return s
+    if not _CC["tried"]:
+        _CC["tried"] = True
+        try:
+            from opencc import OpenCC
+            _CC["obj"] = OpenCC("s2t")
+        except Exception:
+            _CC["obj"] = None
+    obj = _CC["obj"]
+    if obj is not None:
+        try:
+            return obj.convert(s)
+        except Exception:
+            pass
+    return "".join(_HANT_FALLBACK.get(c, c) for c in s)
 
 
 # 整句对照
@@ -620,6 +701,8 @@ LANG_EN = {
     # ---- 声音与口型 ----
     "敲键声": "Key sound",
     "音量…": "Volume…",
+    "琴声音量…": "Piano volume…",
+    "立即响应（按下就响）": "Instant response (sound on key-down)",
     "口型灵敏度": "Lip sensitivity",
     "嘴跟着我说话（听麦克风）": "Lips follow my voice (mic)",
     "低（斯文）": "Low (subtle)",
@@ -628,6 +711,8 @@ LANG_EN = {
     "框一下嘴（换图后对不准用这个）…": "Box the mouth (for misaligned art)…",
     "点一下嘴（大致对位）…": "Click the mouth (rough align)…",
     "双手跟着敲键盘": "Hands follow typing",
+    "打字时不录麦克风": "No mic capture while typing",
+    "对口型（小键盘0，默认关）": "Lip sync (Numpad 0, off by default)",
     "抬手幅度…": "Hand lift amount…",
     "敲一下试试（自检）": "Tap once (self-test)",
     "飘字跟随真实键盘": "Letters follow the real keyboard",
@@ -726,6 +811,8 @@ LANG_EN = {
     "薄膜键盘（软）": "Membrane (soft)",
     "打字机（金属）": "Typewriter (metallic)",
     "木质闷响（轻）": "Wooden (soft thud)",
+    "琴声（钢琴，音高跟键走）": "Piano (pitch follows the key)",
+    "字母变成音符（飘 ♪ ♫）": "Letters become music notes (♪ ♫)",
     "✅ 克隆引擎 F5-TTS：已装好": "✅ Clone engine F5-TTS: installed",
     "🎙 现场录一段（照着念 12 秒）…": "🎙 Record a sample now (12 s)…",
     "➕ 用一段录音复制新声音…": "➕ Clone a voice from a recording…",
@@ -754,6 +841,8 @@ LANG_JA = {
     "播放音频文件…": "音声ファイルを再生…",
     "敲键声": "キー音",
     "音量…": "音量…",
+    "琴声音量…": "ピアノ音量…",
+    "立即响应（按下就响）": "即時応答（押した瞬間に鳴る）",
     "口型灵敏度": "口パク感度",
     "嘴跟着我说话（听麦克风）": "マイクに合わせて口を動かす",
     "低（斯文）": "低（控えめ）",
@@ -762,6 +851,8 @@ LANG_JA = {
     "框一下嘴（换图后对不准用这个）…": "口の範囲を指定（画像を替えてズレた時）…",
     "点一下嘴（大致对位）…": "口をクリック（おおよその位置合わせ）…",
     "双手跟着敲键盘": "タイピングに合わせて手を動かす",
+    "打字时不录麦克风": "入力中はマイクを録らない",
+    "对口型（小键盘0，默认关）": "リップシンク（テンキー0、既定オフ）",
     "抬手幅度…": "手の上げ幅…",
     "敲一下试试（自检）": "一度叩いてみる（自己診断）",
     "飘字跟随真实键盘": "文字を実際のキーボードに追従",
@@ -853,6 +944,8 @@ LANG_JA = {
     "薄膜键盘（软）": "メンブレン（柔らか）",
     "打字机（金属）": "タイプライター（金属）",
     "木质闷响（轻）": "木製（軽い音）",
+    "琴声（钢琴，音高跟键走）": "ピアノ（キーで音程が変わる）",
+    "字母变成音符（飘 ♪ ♫）": "文字が音符になる（♪ ♫）",
     "✅ 克隆引擎 F5-TTS：已装好": "✅ クローンエンジン F5-TTS：導入済み",
     "🎙 现场录一段（照着念 12 秒）…": "🎙 12 秒録音して見本を作る…",
     "➕ 用一段录音复制新声音…": "➕ 録音から声をクローン…",
@@ -881,6 +974,8 @@ LANG_KO = {
     "播放音频文件…": "오디오 파일 재생…",
     "敲键声": "키 소리",
     "音量…": "음량…",
+    "琴声音量…": "피아노 볼륨…",
+    "立即响应（按下就响）": "즉시 반응(누르면 바로 소리)",
     "口型灵敏度": "입모양 감도",
     "嘴跟着我说话（听麦克风）": "마이크에 맞춰 입 움직이기",
     "低（斯文）": "낮음 (은은하게)",
@@ -889,6 +984,8 @@ LANG_KO = {
     "框一下嘴（换图后对不准用这个）…": "입 영역 지정 (그림 바꾼 뒤 어긋날 때)…",
     "点一下嘴（大致对位）…": "입 클릭 (대략 맞추기)…",
     "双手跟着敲键盘": "타이핑에 맞춰 손 움직이기",
+    "打字时不录麦克风": "입력 중에는 마이크 녹음 안 함",
+    "对口型（小键盘0，默认关）": "입모양 동기화(넘패드 0, 기본 꺼짐)",
     "抬手幅度…": "손 드는 폭…",
     "敲一下试试（自检）": "한 번 두드려 보기 (자체 점검)",
     "飘字跟随真实键盘": "실제 키보드를 따라 글자 띄우기",
@@ -980,6 +1077,8 @@ LANG_KO = {
     "薄膜键盘（软）": "멤브레인 (부드러움)",
     "打字机（金属）": "타자기 (금속)",
     "木质闷响（轻）": "나무 (가벼운 소리)",
+    "琴声（钢琴，音高跟键走）": "피아노 (키에 따라 음높이)",
+    "字母变成音符（飘 ♪ ♫）": "글자가 음표로 (♪ ♫)",
     "✅ 克隆引擎 F5-TTS：已装好": "✅ 클론 엔진 F5-TTS: 설치됨",
     "🎙 现场录一段（照着念 12 秒）…": "🎙 12초 녹음해서 샘플 만들기…",
     "➕ 用一段录音复制新声音…": "➕ 녹음으로 목소리 복제…",
@@ -1002,6 +1101,7 @@ LANG_DYN = {
         "chars": "Another character ({0} saved; drop an image in to add)",
         "size": "Size (now {0}%, drag the slider)…",
         "alpha": "Menu opacity (now {0}%, drag the slider)…",
+        "rate": "Speech rate (now {0}, drag the slider)…",
         "talk": "Talk to it ({0})",
         "sec": "Record length (now {0} s)",
         "sign": "Append 「{0}」 to replies",
@@ -1023,6 +1123,7 @@ LANG_DYN = {
         "chars": "キャラを変更（{0} 個、画像をドラッグで追加）",
         "size": "サイズ（現在 {0}%、スライダーで調整）…",
         "alpha": "メニュー透明度（現在 {0}%、スライダーで調整）…",
+        "rate": "話す速さ（現在 {0}、スライダーで調整）…",
         "talk": "話しかける（{0}）",
         "sec": "録音時間（現在 {0} 秒）",
         "sign": "返信の末尾に「{0}」を付ける",
@@ -1044,6 +1145,7 @@ LANG_DYN = {
         "chars": "캐릭터 변경 ({0}개 저장됨, 이미지를 끌어다 놓으면 추가)",
         "size": "크기 (현재 {0}%, 슬라이더로 조절)…",
         "alpha": "메뉴 투명도 (현재 {0}%, 슬라이더로 조절)…",
+        "rate": "말하는 속도 (현재 {0}, 슬라이더로 조절)…",
         "talk": "말 걸기 ({0})",
         "sec": "녹음 시간 (현재 {0} 초)",
         "sign": "답장 끝에 「{0}」 붙이기",
@@ -1108,6 +1210,9 @@ def _tr_dynamic(s, code):
     m = re.match(r"^菜单透明度（现在 (\d+)%，拖滑块调）…$", s)
     if m:
         return T["alpha"].format(m.group(1))
+    m = re.match(r"^语速（现在 ([+-]?\d+%)，拖滑块调）…$", s)
+    if m:
+        return T["rate"].format(m.group(1))
     m = re.match(r"^跟它说话（(.+)）$", s)
     if m:
         return T["talk"].format(_tr_word(m.group(1), code))
@@ -1149,6 +1254,7 @@ LANG_PREFIX_TEXTS = {
         ("换一个形象（", "Another character ("),
         ("大小（现在 ", "Size (now "),
         ("菜单透明度（现在 ", "Menu opacity (now "),
+        ("语速（现在 ", "Speech rate (now "),
         ("跟它说话（", "Talk to it ("),
         ("现在：", "Now: "),
         ("一次录多久（现在 ", "Record length (now "),
@@ -1166,6 +1272,7 @@ LANG_PREFIX_TEXTS = {
         ("换一个形象（", "キャラを変更（"),
         ("大小（现在 ", "サイズ（現在 "),
         ("菜单透明度（现在 ", "メニュー透明度（現在 "),
+        ("语速（现在 ", "話す速さ（現在 "),
         ("跟它说话（", "話しかける（"),
         ("现在：", "現在："),
         ("一次录多久（现在 ", "録音時間（現在 "),
@@ -1183,6 +1290,7 @@ LANG_PREFIX_TEXTS = {
         ("换一个形象（", "캐릭터 변경 ("),
         ("大小（现在 ", "크기 (현재 "),
         ("菜单透明度（现在 ", "메뉴 투명도 (현재 "),
+        ("语速（现在 ", "말하는 속도 (현재 "),
         ("跟它说话（", "말 걸기 ("),
         ("现在：", "현재: "),
         ("一次录多久（现在 ", "녹음 시간 (현재 "),
@@ -1203,6 +1311,8 @@ def TR(s):
     code = lang_get()
     if code == "zh":
         return s
+    if code == "hant":
+        return _s2t(s)          # 繁体：整句现转，不用另维护一张表
     table = LANG_TEXTS.get(code)
     if not table:
         return s
@@ -1221,7 +1331,7 @@ def TR(s):
 
 DEFAULT_CFG = {
     "scale": 1.0,
-    "lang": "zh",            # 界面语言：zh（默认）/ en —— 右键菜单「语言 Language」里切
+    "lang": "zh",            # 界面语言：zh（默认）/ hant / en / ja / ko —— 右键菜单「语言 Language」里切
     "code_rain": True,       # 绿色代码墙默认开（人物身后那片，可在右键菜单关）
     "wall_think": True,      # 模型思考时把思考文字滚到代码墙上
     "preload_local": False,  # 启动时预热本地模型：默认关（占 1~2GB 显存、要等十几秒），
@@ -1241,8 +1351,14 @@ DEFAULT_CFG = {
     "use_image": True,
     "keys_live": True,   # 飘字跟随真实键盘
     "keys_keyboard": True,   # 字母从画面键盘的对应键帽冒出
+    "keys_notes": False,     # 字母变音符：打出来的字改成飘 ♪ ♫（音高跟键走）
     "hands_tap": True,       # 打字时双手跟着敲
-    "kb_sound": "clicky",    # 敲键声：off / clicky / linear / membrane / typewriter / wood
+    "kb_sound": "clicky",    # 敲键声：off / clicky / linear / membrane / typewriter / wood / piano
+    "kb_instant": True,      # 敲键声立即模式：按下就响，不合并
+    "piano_vol": 0.30,       # 琴声单独的音量系数（0.30 = 原来的 30%，长音压下来不炸耳朵）
+    "mic_quiet_typing": True,   # 打字时麦克风采样直接丢掉：不录敲键声、不抬嘴
+    "lip_on": False,         # 对口型默认关：麦克风不采集；按小键盘 0 才开（只听不说话、不存文件）
+    "lip_vk": 96,            # 小键盘 0
     "kb_vol": 0.02,          # 敲键声音量 0~1（默认很轻，嫌吵就 0）
     # 动作热键：动作名 -> {vk: 虚拟键码, label: 显示名}
     "binds": {
@@ -1528,6 +1644,7 @@ class MicMeter(threading.Thread):
         self.running = True
         self.paused = False      # 录音时让出麦克风，别两个客户抢同一个设备
         self.released = True     # 设备是否真的松手了（录音前要等到它为 True，否则会抢崩）
+        self.quiet_until = 0.0   # 在这之前收到的声音一律丢掉（主人正在打字，别录他的敲键声）
         # 录音时直接攒这条流的块，不再另开一条录音流：
         # soundcard 在 Windows 上反复开/关采集流，release 阶段会 access violation 直接崩
         self.cap = None
@@ -1564,6 +1681,11 @@ class MicMeter(threading.Thread):
                             continue
                         blk1 = data.reshape(-1)
                         r = float(np.sqrt(np.mean(np.square(blk1))))
+                        if time.time() < self.quiet_until:
+                            # 主人正在打字：这块直接扔掉 —— 不进录音缓冲、不抬嘴、不动电平，
+                            # 这样敲键声一个字都录不进去（麦克风本身保持常开，避免反复开关崩设备）
+                            self.rms = 0.0
+                            continue
                         # 正在录音：把这块也留一份，顺便喂电平（静音 2 秒自动发靠它）
                         with self.cap_lock:
                             if self.cap is not None:
@@ -1650,6 +1772,7 @@ class MciPlayer:
 # 敲键声：程序内合成几款键盘音，按键即时播放（winsound 异步，不占线程）
 # --------------------------------------------------------------------------- #
 CLICK_SR = 44100
+PIANO_GAIN = 0.30          # 钢琴音整体只按 30% 出：长音比"咔哒"显响，压下来才不炸耳朵
 CLICK_NAMES = {
     "off": "关闭",
     "clicky": "机械·青轴（脆响）",
@@ -1657,8 +1780,21 @@ CLICK_NAMES = {
     "membrane": "薄膜键盘（软）",
     "typewriter": "打字机（金属）",
     "wood": "木质闷响（轻）",
+    "piano": "琴声（钢琴，音高跟键走）",
 }
 CLICK_PROFILES = [k for k in CLICK_NAMES if k != "off"]
+
+
+def char_note(ch):
+    """字符 -> 半音偏移（0 = C4）。琴声用它决定这个键是哪个音，音符特效也按它定调。"""
+    if not ch:
+        return 0
+    c = str(ch)[0]
+    if c.isascii() and c.isalpha():
+        return (ord(c.lower()) - ord("a")) % 12
+    if c.isdigit():
+        return int(c) % 12
+    return ord(c) % 12
 
 
 def _env(n, attack, decay):
@@ -1686,7 +1822,24 @@ def _tone(freq, n, decay, harm=0.0):
     return y * np.exp(-t / max(decay, 1e-5)) * (1.0 - np.exp(-t / 0.0007))
 
 
-def _click_wave(profile, rnd):
+def _click_wave(profile, rnd, note=0):
+    if profile == "piano":
+        # 钢琴：基频 + 二三次谐波，高次衰减更快，尾巴留长一点才像琴
+        n = int(1.05 * CLICK_SR)
+        f0 = 261.63 * (2.0 ** (float(note) / 12.0))     # C4 起，按半音往上爬
+        t = np.arange(n) / CLICK_SR
+        y = np.zeros(n)
+        for h, amp, dk in ((1, 1.00, 0.62), (2, 0.42, 0.40), (3, 0.16, 0.26),
+                           (4, 0.06, 0.18), (5.01, 0.025, 0.12)):
+            y += amp * np.sin(2 * np.pi * f0 * h * t) * np.exp(-t / dk)
+        y *= (1.0 - np.exp(-t / 0.0022))                # 一点点起音，别"啪"
+        y += 0.05 * _band_noise(n, 1800, 6000, rnd) * _env(n, 0.0006, 0.010)   # 琴槌的轻击
+        out = y
+        out = out - out.mean()
+        peak = float(np.abs(out).max())
+        if peak > 1e-9:
+            out = out / peak * 0.88
+        return out
     n = int(0.20 * CLICK_SR)
     if profile == "clicky":
         out = (_band_noise(n, 2300, 9500, rnd) * _env(n, 0.0004, 0.011)
@@ -1831,6 +1984,18 @@ class _WaveOut:
             return False
         try:
             raw = wav_bytes[44:]                    # 跳过 RIFF 头，只送 PCM
+            self.cleanup()                          # 先收掉已播完的，别在播放时强停（会爆音）
+            live_n = len(self._live)
+            if live_n >= 3:                         # 立即模式：最多三路同时响，再多才丢（正常打字碰不到）
+                return True
+            if live_n >= 1:
+                # 叠音按 1/(n+1) 归一，多个一起响也不会顶到削波线出杂音
+                k = 1.0 / (live_n + 1)
+                try:
+                    pcm = np.frombuffer(raw, dtype="<i2").astype(np.float32) * k
+                    raw = np.clip(pcm, -32768, 32767).astype("<i2").tobytes()
+                except Exception:
+                    pass
             buf = ctypes.create_string_buffer(raw, len(raw))
             hdr = self._HDR()
             hdr.lpData = ctypes.cast(buf, ctypes.c_void_p)
@@ -1842,8 +2007,6 @@ class _WaveOut:
                 mm.waveOutUnprepareHeader(self.hwo, ctypes.byref(hdr), ctypes.sizeof(hdr))
                 return False
             self._live.append((hdr, buf, raw))
-            if len(self._live) > 8:                 # 最多同时 8 个，多余先停最老的
-                self.cleanup(force_one=True)
             return True
         except Exception:
             return False
@@ -1883,30 +2046,64 @@ class ClickPlayer:
         self.out = _WaveOut()
         self._lock = threading.Lock()
         self.muted = False       # 录音期间置 True：一点敲键声都不响
+        self.instant = True      # 立即模式：按下就响，不合并、不排队
+        self.piano_vol = PIANO_GAIN   # 琴声单独的音量（默认原来的 30%；菜单里可调）
 
-    def variants(self, profile, vol):
-        key = (profile, round(float(vol), 2))
+    def variants(self, profile, vol, note=0):
+        gain = float(getattr(self, "piano_vol", PIANO_GAIN)) if profile == "piano" else 1.0
+        key = (profile, round(float(vol), 2), int(note) if profile == "piano" else 0, round(gain, 2))
         v = self._cache.get(key)
         if v is None:
             rng = np.random.default_rng(abs(hash(key)) % (2 ** 32))
-            v = [_wav_bytes(_click_wave(profile, rng), vol) for _ in range(5)]
+            if profile == "piano":
+                # 每个音高只留一份：再随机化会听出"同一个音两个味道"；音量再乘琴声系数
+                v = [_wav_bytes(_click_wave(profile, rng, key[2]) * gain, vol)]
+            else:
+                v = [_wav_bytes(_click_wave(profile, rng), vol) for _ in range(5)]
             self._cache[key] = v
         return v
 
-    def play(self, profile, vol=0.65):
+    def _reopen(self):
+        """waveOut 通道被别的程序抢走/设备换了时，重开一条（10 秒最多试一次）"""
+        now = time.time()
+        if now - getattr(self, "_reopen_t", 0.0) < 10.0:
+            return
+        self._reopen_t = now
+        try:
+            self.out.close()
+        except Exception:
+            pass
+        try:
+            self.out = _WaveOut()
+            dbg("敲键声：waveOut 重开 %s" % ("成功" if self.out.ok else "失败"))
+        except Exception as e:
+            dbg("敲键声：waveOut 重开异常 %r" % (e,))
+
+    def play(self, profile, vol=0.65, note=0):
         if getattr(self, "muted", False):
             return               # 录音中：完全不响
         if not profile or profile == "off":
             return
+        # 立即模式：按下就发声，不做任何排队/延时（噪声靠 _WaveOut 里的并发上限解决）
+        now = time.time()
+        if not getattr(self, "instant", True):
+            if now - getattr(self, "_last_t", 0.0) < 0.06:
+                return           # 关掉立即模式后才做 60ms 平滑
+        self._last_t = now
         try:
+            if not getattr(self.out, "ok", False):
+                self._reopen()           # 通道坏了就自己重开，别让敲键声从此没声
             with self._lock:
-                data = self._rnd.choice(self.variants(profile, vol))
+                data = self._rnd.choice(self.variants(profile, vol, note))
             if self.out.play(data):          # 独立 waveOut 通道，和朗读互不抢
                 return
             import winsound                  # 兜底
             winsound.PlaySound(data, winsound.SND_MEMORY | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
-        except Exception:
-            pass
+        except Exception as e:
+            now = time.time()
+            if now - getattr(self, "_err_t", 0.0) > 20.0:      # 别把日志刷爆
+                self._err_t = now
+                dbg("敲键声放不出：%r（%s）" % (e, profile))
 
     def cleanup(self):
         self.out.cleanup()
@@ -2770,8 +2967,8 @@ def _geo(name):
     return None
 
 
-def _pick_city(text, default="贺州市"):
-    """从"今天天气怎么样，贺州"里挑出地名；没写就用配置里的默认城市"""
+def _pick_city(text, default="广州市"):
+    """从"今天天气怎么样，广州"里挑出地名；没写就用配置里的默认城市"""
     t = text or ""
     for w in ("今天", "明天", "后天", "现在", "天气", "气温", "温度", "怎么样", "咋样",
               "多少度", "多少", "会不会", "下雨吗", "下雪吗", "下雨", "下雪", "带伞",
@@ -2802,8 +2999,8 @@ def ip_city():
     return ""
 
 
-def _city_candidates(text, default="贺州市"):
-    """从"明天贺州会下雨吗"里挑地名：先整段，再掐掉可能的尾巴（会/要/下）"""
+def _city_candidates(text, default="广州市"):
+    """从"明天广州会下雨吗"里挑地名：先整段，再掐掉可能的尾巴（会/要/下）"""
     t = text or ""
     for w in ("今天", "明天", "后天", "现在", "天气", "气温", "温度", "怎么样", "咋样",
               "多少度", "多少", "会不会", "下雨吗", "下雪吗", "下雨", "下雪", "带伞",
@@ -3408,8 +3605,8 @@ def _draw_particle(p, q):
         txt = q["ch"]
         fm = QFontMetricsF(f)
         bx = -fm.horizontalAdvance(txt) / 2.0
-        # 先描一圈白边，再压彩色字，小键帽上也能一眼看清
-        p.setPen(QPen(QColor(255, 255, 255, 240), 3.4, Qt.SolidLine,
+        # 先描一圈白边，再压彩色字，小键帽上也能一眼看清（音符描边细一点，别糊成一团）
+        p.setPen(QPen(QColor(255, 255, 255, 240), 2.2 if q.get("note") else 3.4, Qt.SolidLine,
                       Qt.RoundCap, Qt.RoundJoin))
         p.drawText(QPointF(bx, 0), txt)
         p.setPen(QPen(QColor(q["color"])))
@@ -4533,6 +4730,7 @@ class _KbHook(QObject):
     typed = Signal(str)
     hot = Signal(int, bool)      # (vk, 是否按下)：按住说话要听松开
     ask_hit = Signal()           # 物理反斜杠键被按下（\ | 、 都是这个键）
+    lip_hit = Signal()           # 小键盘 0：开/关"对口型"（默认不开，麦克风不采）
 
     def __init__(self):
         super().__init__()
@@ -4586,6 +4784,19 @@ class _KbHook(QObject):
                             # 不能再往后传，否则"."会打进正开着的输入框
                             try:
                                 return 1
+                            except Exception:
+                                pass
+                        if wParam in (0x0100, 0x0104) and int(kb.vkCode) == 0x60:
+                            # 小键盘 0：开关"对口型"。默认不开，所以麦克风平时一点都不采。
+                            now0 = time.time()
+                            if now0 - getattr(self, "_lip_last_vk", 0.0) > 0.3:   # 按住别连发
+                                self._lip_last_vk = now0
+                                try:
+                                    self.lip_hit.emit()
+                                except Exception:
+                                    pass
+                            try:
+                                return 1          # 不让它打进输入框（NumLock 开着会出 0）
                             except Exception:
                                 pass
                         # 小键盘整排 + 录音键本身（含 NumLock 关掉时的孪生键）：
@@ -6116,6 +6327,58 @@ class AlphaPanel(QWidget):
         self.close()
 
 
+class RatePanel(QWidget):
+    """说话快慢的无级调整条：拖一下滑块，下一句就是新语速"""
+
+    def __init__(self, pet):
+        super().__init__(None)
+        from PySide6.QtWidgets import QSlider
+        self.pet = pet
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setFixedSize(320, 96)
+        self.setWindowTitle("语速")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(18, 12, 18, 12)
+        lay.setSpacing(8)
+        self.lab = QLabel("")
+        self.lab.setStyleSheet("color:%s;font-size:12px;"
+                               % ("#e8edf7" if sys_is_dark() else "#2b2733"))
+        self.sld = QSlider(Qt.Horizontal)
+        self.sld.setRange(-50, 80)          # -50% 很慢，+80% 很快
+        self.sld.setValue(max(-50, min(80, pet.rate_pct())))
+        self.sld.valueChanged.connect(self._moved)
+        lay.addWidget(self.lab)
+        lay.addWidget(self.sld)
+        self._moved(self.sld.value())
+
+    def _moved(self, v):
+        self.pet.cfg["rate"] = "%+d%%" % v
+        shown = "0%" if v == 0 else "%+d%%" % v
+        tag = "（默认值）" if v == 8 else ("（正常语速）" if v == 0 else "")
+        self.lab.setText("语速 %s%s　拖完双击关掉" % (shown, tag))
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setPen(Qt.NoPen)
+        if sys_is_dark():
+            p.setBrush(QColor(18, 19, 23, 235))
+            edge = QColor(255, 255, 255, 26)
+        else:
+            p.setBrush(QColor(252, 250, 255, 240))
+            edge = QColor(0, 0, 0, 28)
+        p.drawRoundedRect(QRectF(0, 0, self.width(), self.height()), 14, 14)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(edge, 1))
+        p.drawRoundedRect(QRectF(0.5, 0.5, self.width() - 1, self.height() - 1), 14, 14)
+
+    def mouseDoubleClickEvent(self, e):
+        save_cfg(self.pet.cfg)
+        dbg("语速改为 %s" % self.pet.cfg.get("rate"))
+        self.close()
+
+
 # 现场录音的朗读稿：常用音素都覆盖到，没有生僻字和数字，正常语速念一遍 10 秒左右
 CLONE_SCRIPT = "你好呀，我是MOCO。今天天气不错，风不大，正好坐下来聊聊天。你慢慢说，我一直在听。"
 
@@ -6330,14 +6593,20 @@ class PetWindow(QWidget):
             self.meter = MicMeter()
         else:
             self.meter = LoopbackMeter()
-        if not preview:
+        # 对口型默认关（config 的 lip_on）：不开就不启动采集，麦克风一点数据都不收。
+        # 扬声器回环那条不走麦克风，照常跑。
+        _lip = bool(cfg.get("lip_on", False)) or not bool(cfg.get("mouth_mic", True))
+        if not preview and _lip:
             self.meter.start()
+        if not preview and _lip and bool(cfg.get("mouth_mic", True)):
             # 先把听写模型抱起来（约 2~4 秒），免得第一次按住说话还要干等
             QTimer.singleShot(1800, lambda: threading.Thread(target=warm_whisper, daemon=True).start())
-        self._meter_on = not preview
+        self._meter_on = bool(not preview and _lip)
 
         self.player = MciPlayer()
         self.click = ClickPlayer()
+        self.click.piano_vol = float(cfg.get("piano_vol", PIANO_GAIN))   # 琴声只按这个比例出
+        self.click.instant = bool(cfg.get("kb_instant", True))           # 立即模式：按下就响
         QTimer.singleShot(1200, self.warm_click)
         self.talking = False
         self._drag_off = None
@@ -6429,7 +6698,11 @@ class PetWindow(QWidget):
             global ASSETS
             _nm = self.cfg.get("character")
             if _nm and (CHAR_LIB / _nm / "character.png").exists():
-                ASSETS = CHAR_LIB / _nm          # 上次用的是列表里的哪个形象
+                _d = CHAR_LIB / _nm
+                if _d != ASSETS:
+                    ASSETS = _d              # 上次用的是列表里的哪个形象
+                    self.reload_image()      # 立刻按它重载：不然先按默认画一遍，重启后又"变回默认"
+                    dbg("形象：启动按上次的「%s」加载" % _nm)
         except Exception:
             pass
         self.chat_panel = None        # 常驻聊天窗（要过一次才建）
@@ -6986,15 +7259,26 @@ class PetWindow(QWidget):
         else:
             ax, ay = 160, 248
             jx, jy = random.uniform(-12, 24), random.uniform(-14, 8)
-        self.particles.append({
-            "kind": "letter", "ch": ch,
+        notes_on = bool(self.cfg.get("keys_notes", False))
+        glyph = ch
+        if notes_on:
+            # 字母变音符：字形换掉，音高按这个键算（和琴声一个调门）
+            glyph = ("♪", "♫", "♬", "♩")[char_note(ch) % 4]
+        part = {
+            "kind": "letter", "ch": glyph, "note": notes_on,
             "x": ax + jx, "y": ay + jy,
             "vx": random.uniform(-10, 20), "vy": random.uniform(-78, -50),
             "g": 16, "life": random.uniform(1.5, 2.2), "age": 0.0,
             "rot": random.uniform(-10, 10), "vrot": random.uniform(-26, 26),
             "size": random.choice([19, 22, 25]),
             "color": random.choice(["#7E67C8", "#3D84B8", "#C4485F", "#2F8A5C", "#B4782E"]),
-        })
+        }
+        if notes_on:
+            part["size"] = random.choice([26, 30, 34])
+            part["life"] = random.uniform(1.9, 2.7)
+            part["color"] = random.choice(["#7E67C8", "#9A6BC9", "#5E7BD6", "#B0629E"])
+            part["vrot"] = random.uniform(-14, 14)
+        self.particles.append(part)
         if len(self.particles) > 14:       # 打得太快也别糊成一片
             self.particles = self.particles[-14:]
 
@@ -7007,6 +7291,7 @@ class PetWindow(QWidget):
                 self.kb.typed.connect(self.on_key_typed)
                 self.kb.hot.connect(self.on_hot_key)
                 self.kb.ask_hit.connect(self.on_ask_hit)
+                self.kb.lip_hit.connect(self.toggle_lip)
             self.kb.watch_vk = self.watch_vks() if self.cfg.get("hold_to_talk", True) else None
             self.kb.on_char = self.click_instant      # 钩子线程直接出声，不等 Qt 队列
             if not self.kb.start():
@@ -7026,6 +7311,7 @@ class PetWindow(QWidget):
         """输入框里真出现了新字（中文！）：一个字一个字从键盘上飘起来"""
         if not s:
             return
+        self._note_typing()          # 中文输入法也是一边打字一边丢麦克风采样
         self.ime_t = time.time()
         for ch in s:
             self.spawn_letter(ch)
@@ -7060,15 +7346,41 @@ class PetWindow(QWidget):
 
     def click_instant(self, ch):
         """键盘钩子线程里直接调用：只放声音，其它什么都不做（保证不卡钩子）"""
-        if getattr(self, "ai_recording", False):
-            return                    # 录音中不响：别把自己的敲键声录进麦克风
+        self._note_typing()          # 主人正在打字：麦克风先闭一会儿（钩子线程里最早、最准）
         if not self.cfg.get("keys_live", True):
             return
+        cp = getattr(self, "click", None)
+        if cp is None:
+            return
+        # 录音中不响（别把自己的敲键声录进麦克风）。但这个标记绝不能一直挂着，
+        # 否则敲键声就"永远消失"了：录音早结束了（或那一路异常退出）就当场摘掉。
+        if getattr(self, "ai_recording", False):
+            t0 = getattr(self, "_rec_t0", 0.0)
+            if t0 and (time.time() - t0) < 120.0:
+                return
+            self.ai_recording = False
+            cp.muted = False
+            dbg("敲键声：录音标记卡住了，已经清掉")
+        if getattr(cp, "muted", False):
+            cp.muted = False         # 同理：静音标记漏复位时自愈，不然整晚都没声
         prof = self.cfg.get("kb_sound", "clicky")
         if prof and prof != "off":
-            self.click.play(prof, float(self.cfg.get("kb_vol", 0.02)))
+            self.click.play(prof, float(self.cfg.get("kb_vol", 0.02)), char_note(ch))
+
+    def _note_typing(self, hold=1.0):
+        """敲了一下键：从现在起 hold 秒内的麦克风采样全部丢掉（打字时禁止录制声音）"""
+        if not self.cfg.get("mic_quiet_typing", True):
+            return
+        m = getattr(self, "meter", None)
+        if m is not None:
+            try:
+                m.quiet_until = max(float(getattr(m, "quiet_until", 0.0) or 0.0),
+                                    time.time() + float(hold))
+            except Exception:
+                pass
 
     def on_key_typed(self, ch):
+        self._note_typing()
         if not self.cfg.get("keys_live", True):
             return
         if self.watcher is not None:
@@ -7151,7 +7463,7 @@ class PetWindow(QWidget):
         if getattr(self, "ai_recording", False):
             sound = False      # 正在录音：一点敲键声都不放（会被录进去，也怕播放+采集打架）
         if sound and prof and prof != "off":
-            self.click.play(prof, float(self.cfg.get("kb_vol", 0.02)))
+            self.click.play(prof, float(self.cfg.get("kb_vol", 0.02)), char_note(ch))
         if not self.cfg.get("hands_tap", True):
             return
         now = time.time()
@@ -7197,6 +7509,27 @@ class PetWindow(QWidget):
             self.click.play(self.cfg.get("kb_sound", "clicky"), float(v))
             self.toast(f"敲键声音量 {v:.2f}")
 
+    def ask_piano_vol(self):
+        """琴声单独的音量：只影响钢琴那款，不连带青轴/红轴的音量"""
+        cur = float(self.cfg.get("piano_vol", PIANO_GAIN))
+        v, ok = QInputDialog.getDouble(self, "琴声音量", "0 ~ 1，默认 0.30（= 原来音量的 30%）：", cur, 0.0, 1.0, 2)
+        if ok:
+            self.cfg["piano_vol"] = round(v, 2)
+            save_cfg(self.cfg)
+            self.click.piano_vol = round(v, 2)
+            self.click.play("piano", float(self.cfg.get("kb_vol", 0.02)), 0)
+            self.toast(f"琴声音量 {v:.2f}")
+
+    def set_kb_instant(self, on):
+        """立即模式：按下就响。关掉后连击走 60ms 平滑，声音更"干净"但不跟手"""
+        self.cfg["kb_instant"] = bool(on)
+        save_cfg(self.cfg)
+        try:
+            self.click.instant = bool(on)
+        except Exception:
+            pass
+        self.toast("敲键声：立即模式（按下就响）" if on else "敲键声：平滑模式（连击合并）")
+
     def toggle_keys_live(self, checked):
         self.cfg["keys_live"] = bool(checked)
         save_cfg(self.cfg)
@@ -7208,6 +7541,14 @@ class PetWindow(QWidget):
         save_cfg(self.cfg)
         self.toast("字母从你按的那个键帽上冒出来" if checked else "字母改回从脸边飘")
 
+    def toggle_keys_notes(self, checked):
+        self.cfg["keys_notes"] = bool(checked)
+        save_cfg(self.cfg)
+        if checked:
+            self.toast("打字改成飘音符 ♪ ♫（配琴声最像弹琴）")
+        else:
+            self.toast("音符效果关了，改回飘字母")
+
     def ask_hands_amp(self):
         from PySide6.QtWidgets import QInputDialog
         cur = float(self.cfg.get("hands_amp", 6.0))
@@ -7217,6 +7558,18 @@ class PetWindow(QWidget):
             save_cfg(self.cfg)
             self.toast(f"抬手幅度改成 {v:.1f}")
 
+    def toggle_mic_quiet_typing(self, checked):
+        """打字时麦克风静音：默认开。关掉就恢复"任何时候都在听"。"""
+        self.cfg["mic_quiet_typing"] = bool(checked)
+        save_cfg(self.cfg)
+        m = getattr(self, "meter", None)
+        if m is not None and not checked:
+            try:
+                m.quiet_until = 0.0
+            except Exception:
+                pass
+        self.toast("打字时不录麦克风：%s" % ("开" if checked else "关"))
+
     def toggle_hands_tap(self, checked):
         self.cfg["hands_tap"] = bool(checked)
         save_cfg(self.cfg)
@@ -7224,11 +7577,19 @@ class PetWindow(QWidget):
 
     def self_test_tap(self):
         """自检：不走键盘钩子，直接敲三下，验证动作 + 飘字 + 敲键声"""
+        def one(c):
+            self.tap_hand(c, sound=True)   # 自检必须真出声，不然听不出敲键声好坏
+            self.spawn_letter(c)
+            self.update()
         for i, c in enumerate("abc"):
-            QTimer.singleShot(i * 160, lambda c=c: self.on_key_typed(c))
+            QTimer.singleShot(i * 220, lambda c=c: one(c))
         kb_ok = "钩子已装" if (self.kb is not None and self.kb._hook) else "钩子没装"
         snd = CLICK_NAMES.get(self.cfg.get("kb_sound", "clicky"), self.cfg.get("kb_sound"))
-        self.toast(f"敲三下试试（{kb_ok}，声音={snd}，双手={'开' if self.cfg.get('hands_tap', True) else '关'}）")
+        _m = "静音标记挂着" if getattr(getattr(self, "click", None), "muted", False) else ""
+        _o = "" if getattr(getattr(self, "click", None), "out", None) is not None and self.click.out.ok else "声道没开"
+        _w = "；".join(x for x in (_m, _o) if x)
+        self.toast(f"敲三下试试（{kb_ok}，声音={snd}，音量={float(self.cfg.get('kb_vol', 0.02)):.2f}"
+                   + (f"，注意：{_w}" if _w else "") + "）", 3600)
 
     def spawn_keys(self, n):
         # 飞键帽特效已下线（立绘上会变成一块块深灰"墨块"），保留函数为空壳
@@ -7320,6 +7681,12 @@ class PetWindow(QWidget):
         m_sv = m.addMenu("声音与口型")
         m_v = m_sv.addMenu("声音（在用：%s）" % self._voice_label())
         self._build_voice_menu(m_v)
+        m_v.addSeparator()
+        a_rate = m_v.addAction("语速（现在 %s，拖滑块调）…"
+                               % str(self.cfg.get("rate", "+8%")).replace("+0%", "0%"))
+        a_rate.triggered.connect(self.open_rate_panel)
+        a_rate.setToolTip("拖动滑块调说话快慢，双击滑块面板关掉；下一句生效")
+
         m_click = m_sv.addMenu("敲键声")
         cur = self.cfg.get("kb_sound", "clicky")
         for key in ["off"] + CLICK_PROFILES:
@@ -7330,12 +7697,30 @@ class PetWindow(QWidget):
         m_click.addSeparator()
         a_cv = m_click.addAction("音量…")
         a_cv.triggered.connect(self.ask_kb_vol)
+        a_pv = m_click.addAction("琴声音量…")
+        a_pv.triggered.connect(self.ask_piano_vol)
+        a_pv.setToolTip("琴声单独的音量；默认 0.30（= 原来的 30%），嫌吵就再调小")
+        a_ins = m_click.addAction("立即响应（按下就响）")
+        a_ins.setCheckable(True)
+        a_ins.setChecked(bool(self.cfg.get("kb_instant", True)))
+        a_ins.triggered.connect(lambda c=False: self.set_kb_instant(bool(c)))
+        a_ins.setToolTip("开：每一下都当场发声，不合并、不排队；关：连击做 60ms 平滑")
 
         m_sp = m_sv.addMenu("口型灵敏度")
         a_mic = m_sp.addAction("嘴跟着我说话（听麦克风）")
         a_mic.setCheckable(True)
         a_mic.setChecked(bool(self.cfg.get("mouth_mic", True)))
         a_mic.triggered.connect(self.toggle_mouth_mic)
+        a_lip = m_sp.addAction("对口型（小键盘0，默认关）")
+        a_lip.setCheckable(True)
+        a_lip.setChecked(bool(self.cfg.get("lip_on", False)))
+        a_lip.triggered.connect(lambda c=False: self.toggle_lip(bool(c)))
+        a_lip.setToolTip("默认不采集麦克风；按小键盘 0 才开，开了只听声音抬嘴，不录音、不存文件")
+        a_qt = m_sp.addAction("打字时不录麦克风")
+        a_qt.setCheckable(True)
+        a_qt.setChecked(bool(self.cfg.get("mic_quiet_typing", True)))
+        a_qt.triggered.connect(self.toggle_mic_quiet_typing)
+        a_qt.setToolTip("敲键那一刻起 1 秒内的麦克风采样直接丢弃：敲键声一个字都录不进去，嘴也不跟着动")
         m_sp.addSeparator()
         for label, s in (("低（斯文）", 0.7), ("中", 1.0), ("高（夸张）", 1.5)):
             act = m_sp.addAction(label)
@@ -7365,6 +7750,11 @@ class PetWindow(QWidget):
         a_kbmap.setCheckable(True)
         a_kbmap.setChecked(bool(self.cfg.get("keys_keyboard", True)))
         a_kbmap.triggered.connect(self.toggle_keys_keyboard)
+        a_note = m_sv.addAction("字母变成音符（飘 ♪ ♫）")
+        a_note.setCheckable(True)
+        a_note.setChecked(bool(self.cfg.get("keys_notes", False)))
+        a_note.setToolTip("打出来的字不再飘字母，而是按这个键的音高飘音符；配「琴声」最像弹琴")
+        a_note.triggered.connect(self.toggle_keys_notes)
 
         # ---- 形象与外观（我的立绘固定在最上面，换图/校准都收进来）----
         m_lk = m.addMenu("形象与外观")
@@ -7646,7 +8036,7 @@ class PetWindow(QWidget):
 
         # ---- 语言（一级入口，默认中文；切完下次右键即生效）----
         m_lg = m.addMenu("语言 Language")
-        for _code, _label in (("zh", "中文"), ("en", "English"),
+        for _code, _label in (("zh", "中文"), ("hant", "繁體中文"), ("en", "English"),
                               ("ja", "日本語"), ("ko", "한국어")):
             _a = m_lg.addAction(_label)
             _a.setCheckable(True)
@@ -7681,10 +8071,11 @@ class PetWindow(QWidget):
         return menu
 
     def set_lang(self, code):
-        """右键菜单：切界面语言（中文 / English / 日本語 / 한국어）"""
+        """右键菜单：切界面语言（中文 / 繁體中文 / English / 日本語 / 한국어）"""
         code = lang_set(code, self.cfg)
         _msg = {
             "zh": "语言已切回中文",
+            "hant": "語言已切換為繁體中文",
             "en": "Language switched to English",
             "ja": "言語を日本語に切り替えました",
             "ko": "언어를 한국어로 변경했습니다",
@@ -7745,6 +8136,35 @@ class PetWindow(QWidget):
             dlg.move(max(g.left() + 8, int(x)), int(y))
         except Exception:
             pass
+
+    def rate_pct(self):
+        """当前语速百分比（cfg 里存的是 edge-tts 的字符串，如 '+8%'）"""
+        m = re.search(r"([+-]?\d+)", str(self.cfg.get("rate", "+8%")))
+        try:
+            return int(m.group(1)) if m else 8
+        except Exception:
+            return 8
+
+    def open_rate_panel(self):
+        """弹出语速滑块，摆在萌宠旁边，拖着试下一句的速度"""
+        try:
+            if getattr(self, "rate_panel", None) is None:
+                self.rate_panel = RatePanel(self)
+            rp = self.rate_panel
+            rp.sld.setValue(max(-50, min(80, self.rate_pct())))
+            gap = 12
+            x = self.x() + self.width() // 2 - rp.width() // 2
+            y = self.y() + self.height() + gap
+            scr = QApplication.primaryScreen().availableGeometry()
+            if y + rp.height() > scr.bottom():
+                y = self.y() - rp.height() - gap
+            x = max(scr.left() + 8, min(x, scr.right() - rp.width() - 8))
+            y = max(scr.top() + 8, min(y, scr.bottom() - rp.height() - 8))
+            rp.move(x, y)
+            rp.show()
+            rp.raise_()
+        except Exception:
+            dbg("语速滑块打不开：" + traceback.format_exc()[-300:])
 
     def open_scale_panel(self):
         """弹出无级大小滑块，摆在萌宠旁边，按住拖着看效果"""
@@ -8062,6 +8482,7 @@ class PetWindow(QWidget):
         # 注意：这里不再 _pause_mic_meter(True)。录音改成复用口型那条常开流，
         # 另开一条 soundcard 采集流会在 release 时崩（access violation）。
         self._set_audio_muted(True)   # 录音期间一点声音都不放：敲键声、朗读全停
+        self._rec_t0 = time.time()    # 记下开始时间：万一这轮没收尾，敲键声到点自己恢复
         self._sys_mute(True)          # 连系统里的 BGM/视频一起掐掉，录进去只有人声
         self.play_anim("typing")     # 装个样子：它低头敲字
         self.anim_dur = 12.0         # 想的时候一直敲，别敲两下就发呆
@@ -8178,8 +8599,8 @@ class PetWindow(QWidget):
                 m.join(1.5)
             except Exception:
                 pass
-        elif getattr(self, "meter", None) is None:
-            self.restart_meter()       # 录完再起一条干净的流
+        elif getattr(self, "meter", None) is None and self.cfg.get("lip_on", False):
+            self.restart_meter()       # 录完再起一条干净的流（口型开着才需要）
 
     def _chat_worker(self, stop_event, sec=None):
         handed = False        # 是否已把"忙"这个旗子交给 chat_send
@@ -8207,6 +8628,8 @@ class PetWindow(QWidget):
                 return
             finally:
                 time.sleep(0.15)
+                self.ai_recording = False      # 先复位：后面任何 return 都不会把状态留成"还在录"
+                self._rec_t0 = 0.0
                 self._set_audio_muted(False)    # 录完了，声音可以出来了
                 self._sys_mute(False)           # 系统声音还原
                 self._pause_mic_meter(False)   # 录音一收，嘴型信号马上接回来
@@ -8252,7 +8675,7 @@ class PetWindow(QWidget):
                 self.ai_busy = False
 
     def _try_set_city(self, text):
-        """"我在贺州""城市改成广州" → 记下新城市，以后天气按它报"""
+        """"我在广州""城市改成深圳" → 记下新城市，以后天气按它报"""
         m = re.search(r"(?:我(?:现在|这边|这里)?(?:在|住)|城市(?:改成|设为|换成|是)|定位到)\s*"
                       r"([\u4e00-\u9fa5]{2,6})", text or "")
         if not m:
@@ -9343,6 +9766,36 @@ class PetWindow(QWidget):
         else:
             self.toast("改回听扬声器：电脑放声音时它才动嘴")
 
+    def toggle_lip(self, on=None):
+        """小键盘 0 / 菜单：开或关"对口型"。开着只听声音抬嘴，不存任何音频文件。"""
+        if on is None:
+            on = not bool(self.cfg.get("lip_on", False))
+        on = bool(on)
+        self.cfg["lip_on"] = on
+        try:
+            save_cfg(self.cfg)
+        except Exception:
+            pass
+        if on:
+            if not self.cfg.get("mouth_mic", True):
+                self.toast("现在是听扬声器那条：右键 → 口型灵敏度 →「嘴跟着我说话（听麦克风）」才能对口型", 4200)
+                return
+            self.restart_meter()
+            self.toast("对口型：开（只抬嘴，不录音、不存文件；再按小键盘 0 关）", 3200)
+        else:
+            old = getattr(self, "meter", None)
+            self.meter = None
+            if old is not None:
+                try:
+                    if isinstance(old, MicMeter):
+                        old.quiet_until = float("inf")   # 先掐数据，再收流
+                    old.running = False
+                    old.join(1.2)
+                except Exception:
+                    pass
+            self.toast("对口型：关（麦克风不再采集）", 2600)
+        dbg("对口型 → %s" % ("开" if on else "关"))
+
     def restart_meter(self):
         old = getattr(self, "meter", None)
         if old is not None:
@@ -9353,7 +9806,11 @@ class PetWindow(QWidget):
                 pass
         try:
             self.meter = MicMeter() if self.cfg.get("mouth_mic", True) else LoopbackMeter()
-            self.meter.start()
+            _lip = self.cfg.get("lip_on", False)
+            if isinstance(self.meter, MicMeter) and not _lip:
+                self.meter.quiet_until = float("inf")     # 口型没开：不启动采集
+            if (not isinstance(self.meter, MicMeter)) or _lip:
+                self.meter.start()
         except Exception as e:
             dbg("重置嘴型信号失败: %r" % (e,))
             self.meter = None
@@ -11430,7 +11887,11 @@ class PetWindow(QWidget):
         # 记住位置，然后走「道别 → 滑出右边 → 退出」的动画
         self.cfg["x"], self.cfg["y"] = self.x(), self.y()
         save_cfg(self.cfg)
-        self.meter.running = False
+        try:
+            if getattr(self, "meter", None) is not None:
+                self.meter.running = False
+        except Exception:
+            pass
         self.farewell_quit()
 
     def stop_anim(self):
@@ -11998,6 +12459,8 @@ def _main_inner():
         pass
     repair_engine_silent()      # 上次装到一半被关掉的话，这里把便携 Python 补齐
     dbg("启动 t=%.2fs（日志就绪）" % (time.time() - _t0))
+    dbg("MOCO %s 启动｜本版修复：退出时 meter 为空（对口型关着）会 AttributeError 崩溃，已加判空保护；"
+        "敲键声恢复、琴声 30%%、立即响应、形象记忆、默认不采集麦克风" % APP_VERSION)
     if "--preview" in sys.argv:
         app = QApplication(sys.argv)
         idx = sys.argv.index("--preview")

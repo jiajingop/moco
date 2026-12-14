@@ -2,7 +2,7 @@
 """把 USER_GUIDE_zh.md / README.md 转成单个本地 HTML（双击就能看，不依赖任何 Markdown 软件）
 
 用法：
-    python md2html.py USER_GUIDE_zh.md USER_GUIDE_zh.html
+    python md2html.py USER_GUIDE_zh.md 使用说明.html
 只覆盖我们这几份文档里实际用到的语法：标题、段落、列表、代码块、引用、分隔线、
 行内粗体/斜体/代码/链接、表格（按普通行渲染）。
 """

@@ -1,12 +1,14 @@
 # MOCO Desktop Pet — Complete Guide
 
+> Guides: [简体中文](USER_GUIDE_zh.md) · [繁體中文](USER_GUIDE_zh-Hant.md) · **English** (this file) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md).
+
 A little girl who lives on your desktop: she reads text aloud, talks, taps along when you type, listens and answers, speaks in **your own voice**, and hangs a small transparent thermometer in the corner.
 
 - Repo root: this folder
 - Main program: `pet.py` (single file, one character only)
 - Last updated: 2026-12-14
 
-Interface languages: **中文 / English / 日本語 / 한국어** — right-click → `Language`. See §4.10.
+Interface languages: **中文 / 繁體中文 / English / 日本語 / 한국어** — right-click → `Language`. See §4.10.
 
 ---
 
@@ -51,7 +53,7 @@ MOCO-Desktop-Pet/
 ├─ voice/                  edge-tts playback cache (safe to delete)
 ├─ models/                 local models: whisper / Qwen / DeepSeek
 ├─ .venv/                  the single virtualenv for pet, cloning and the brain
-└─ USER_GUIDE_zh.md / USER_GUIDE_EN.md / README.md
+└─ USER_GUIDE_zh.md · USER_GUIDE_zh-Hant.md · USER_GUIDE_EN.md · USER_GUIDE_JA.md · USER_GUIDE_KO.md
 ```
 
 **One environment only**: `.venv`. An older second venv for TTS was merged in, saving ~1.4 GB.
@@ -113,18 +115,28 @@ Speaks a fixed greeting and cycles the mouth once. The fastest way to verify a n
 - **➕ Clone a voice from a recording…** — pick an existing wav/mp3, name it, clone
 - **✏ Rename a cloned voice** / **🗑 Delete a cloned voice** / **📂 Open the cloned-voice folder**
 - **Rebuild my reference audio** / **Clear my voice samples**
+- **Speech rate (now +8%, drag the slider)…** — opens a small 320×96 slider, range **−50 % to +80 %**: left is slower, right is faster, 0 % is natural. The label shows the live value and the next sentence uses it immediately. **Double-click the panel to close and save** (same as Size and Menu opacity). Stored as `rate` in `config_girl.json`.
 
-**Key sound ▸** — Off / Mechanical blue (clicky) / Mechanical red (thocky) / Membrane (soft) / Typewriter (metallic) / Wooden (soft thud), plus a volume dialog. Only plays while she is tapping along.
+**Key sound ▸** — Off / Mechanical blue (clicky) / Mechanical red (thocky) / Membrane (soft) / Typewriter (metallic) / Wooden (soft thud) / **Piano (pitch follows the key)**, plus **Volume…** (master level for every key sound) and **Piano volume…** (piano only, default **0.30** = 30 % of the original, so the long notes stay gentle). **Instant response (sound on key-down)** is on by default: every key fires immediately, nothing is queued or merged; switch it off for a 60 ms smoothing pass that merges rapid repeats. Only plays while she is tapping along.
 
-**Lip sensitivity ▸** — Lips follow my voice (mic) / Low (subtle) · Medium · High (exaggerated) / Box the mouth (for misaligned art) / Click the mouth (rough align).
+Piano is chromatic: `a` = C4, `b` = C♯4 and so on upward; Chinese characters take their pitch from the code point, so ordinary typing becomes a melody instead of one repeated note. If the piano is still too loud, drop Piano volume to 0.15; if too quiet, raise it to 0.6 — the new level is played back immediately.
 
-Five toggles sit below this group:
+**Lip sensitivity ▸** — Lips follow my voice (mic) / **Lip sync (Numpad 0, off by default)** / Low (subtle) · Medium · High (exaggerated) / Box the mouth (for misaligned art) / Click the mouth (rough align).
+
+> **The microphone is off by default.** The app does not open the mic until you ask for it; the mouth then only follows loopback audio (i.e. when the PC itself plays sound). To have her lip-sync to your voice, **tap Numpad 0** (or tick that menu item): from then on the mic is used **only to compute the mouth** — it opens and closes, but nothing is recorded, saved or uploaded. Tap Numpad 0 again to stop, and the capture thread exits immediately.
+>
+> Numpad 0 never types "0" into your document, floats a letter or plays a click (the whole numpad row is reserved for shortcuts). Voice chat (Numpad .) is a separate path: it records only while you hold/press it, then transcribes and stops.
+
+> **No mic capture while typing** (on by default, same submenu): from the moment you press a key, the next second of microphone samples is **discarded** — it never enters the recording buffer, never lifts the mouth and never feeds the level meter. So keystrokes can't be recorded and she won't lip-sync to her own clicks. The microphone stream itself stays open (stopping and restarting capture crashes on Windows); only those samples are ignored. Switch it off if you want her listening at all times.
+
+Six toggles sit below this group:
 
 - Hands follow typing
 - Hand lift amount…
 - Tap once (self-test)
 - Letters follow the real keyboard (what you type floats above her head)
 - Letters rise from keycaps
+- **Letters become music notes (♪ ♫)** — instead of the letter, a note floats up; size, colour and tilt vary, and the glyph (♪ ♫ ♬ ♩) is picked from the key's pitch so it matches the piano sound. Best paired with Piano; off by default.
 
 ### 4.4 Appearance ▸
 
@@ -145,6 +157,8 @@ The first line is grey **● My artwork (which one is in use)** — a label, not
 | 　└ Scroll model thoughts onto the wall | Only meaningful with the wall on |
 
 **Note**: v1.0 removed the "use my own artwork…" and "use an open-mouth artwork…" file pickers. To change the character, **drag an image onto the pet** — she removes the background, locates the mouth and keyboard, saves it as a new character, and switches to it.
+
+The chosen character is stored as `character` in `config_girl.json`, so **the next launch starts with it straight away** — no flash of the default artwork, no silent revert. It only falls back to the built-in artwork if that character folder has been deleted.
 
 Artwork guidelines: **portrait, around 1400×1670, PNG, chibi three-head proportions, white hair, sitting sideways on a small wooden stool, a small desk with a white keyboard in front, both hands resting on the keys, flat or transparent background, one character only.** Supplying two images (closed mouth + slightly open) gives much better lip sync — the first is treated as closed, the second as open.
 
@@ -217,19 +231,22 @@ Conventions:
 
 ### 4.10 Language ▸
 
-Four interface languages, **Chinese by default**:
+Five interface languages, **Chinese by default**:
 
 | Item | Effect |
 |---|---|
-| 中文 | Full Chinese UI (default) |
+| 中文 | Simplified Chinese UI (default) |
+| 繁體中文 | Traditional Chinese UI (every sentence converted on the fly, e.g. 设置 → 設置) |
 | English | English menus |
 | 日本語 | Japanese menus |
 | 한국어 | Korean menus |
 
 Click to switch; the current one is checked. **No restart needed** — the next right-click opens the menu in the new language, including all top-level and nested entries and the tray tooltip.
 
-The choice is stored in `config_girl.json` as `lang` (`zh` / `en` / `ja` / `ko`) and reapplied at startup.
+The choice is stored in `config_girl.json` as `lang` (`zh` / `hant` / `en` / `ja` / `ko`) and reapplied at startup.
 
+> Traditional Chinese is produced by **converting each string at runtime**, so the thousands of status messages and assembled items (“Speech rate (now +8 %, drag the slider)…”, “Voice chat (Numpad 1)”) are covered without a second hand-written table. The converter ships inside the app; if it is ever missing, a built-in character table takes over so menus never go blank.
+>
 > Only **visible UI text** is translated. Character names, cloned-voice names, model names and `.bat` filenames are your own data and stay as-is. Conversation content is unaffected — she answers in whatever language you speak.
 
 ### 4.11 Exit
@@ -273,7 +290,7 @@ There is no weather menu — just ask:
 
 - `weather` / `today's weather` / `what's the temperature`
 - `tomorrow's weather` / `will it rain tomorrow`
-- `Beijing weather` / `Hezhou tomorrow` (naming a city queries that city)
+- `Beijing weather` / `Guangzhou tomorrow` (naming a city queries that city)
 
 She geolocates via **your public IP** on first run, stores the result in `city`, and sticks with it. If IP and config disagree, the config wins (the log says so).
 
@@ -395,7 +412,7 @@ All state lives in this one file. Delete it and it is rebuilt (position and voic
 |---|---|---|
 | `x` / `y` | 1332 / 714 | Window top-left coordinates |
 | `scale` | 0.62 | Size (1.0 = 100 %) |
-| `lang` | `zh` | UI language: `zh` / `en` / `ja` / `ko` |
+| `lang` | `zh` | UI language: `zh` / `hant` / `en` / `ja` / `ko` |
 | `voice` | `clone:我的声音` | Voice: an online name / `master` (my voice) / `clone:<name>` |
 | `rate` | `+8%` | Speech rate |
 | `ai_name` | MOCO | Her name (used in speech and signature) |
@@ -414,7 +431,7 @@ All state lives in this one file. Delete it and it is rebuilt (position and voic
 | `chat_sign` | true | Append the signature |
 | `chat_interval` | 2.5 | Chat scan interval (s) |
 | `danmu_on` | false | Danmaku assistant |
-| `city` | 贺州市 | City for weather |
+| `city` | 广州市 | City for weather |
 | `thermo_on` | true | Show the thermometer |
 | `thermo_dock` | `right_top` | Which corner it follows |
 | `thermo_zoom` | 0.22 | Thermometer size |
@@ -582,9 +599,9 @@ The key is stored as `ai_cloud_key` in `config_girl.json` — **never share that
 
 ---
 
-## 16. Installer (v1.0 full build)
+## 16. Installer (v1.1.1 full build)
 
-Download `MOCOAI_安装程序_v1.0.exe` from the repository's **Releases** page.
+Download `MOCOAI_安装程序_v1.1.1.exe` from the repository's **Releases** page.
 
 ### 16.1 What is and is not included
 

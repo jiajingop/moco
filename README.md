@@ -1,17 +1,14 @@
-# MOCO 桌面萌宠（v1.0）
+# MOCO 桌面萌宠（v1.1.1）
 
 <img src="icon_girl.png" width="88" align="right" alt="MOCO">
 
-[中文](README.md) · [English](README_EN.md) · [English release notes](RELEASE_NOTES_EN.md) · [完整使用手册](USER_GUIDE_zh.md) · [Full guide (EN)](USER_GUIDE_EN.md) · [更新日志](CHANGELOG.md)
+[中文](README.md) · [English](README_EN.md) · [繁體中文](USER_GUIDE_zh-Hant.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md) · [完整使用手册](USER_GUIDE_zh.md) · [Full guide (EN)](USER_GUIDE_EN.md) · [更新日志](CHANGELOG.md)
 
 一只会敲键盘的白发小女娃，坐在 Windows 桌面角落陪你干活：你打字，她双手跟着敲；你说话，她听得懂、会回答；她的嘴能对齐你给的立绘，声音可以是你的。
 
 全部在本机跑（云端大模型为可选项），除了 edge-tts 在线音色需要联网，其它都能离线。
 
-> **只想用、不想配环境？** 
-> ## Download
-
-**[⬇ MOCOAI_安装程序_v1.0.exe](https://github.com/jiajingop/moco/releases/tag/v1.0)** — 95 MB · Windows 10 / 11 x64
+> **只想用、不想配环境？** 去 [Releases](https://github.com/jiajingop/moco/releases) 下载 `MOCOAI_安装程序_v1.1.1.exe`（95 MB），双击下一步即可。
 > **想改代码？** 往下看「快速开始」，用源码跑。
 
 ---
@@ -25,7 +22,7 @@
 - **声音克隆**：F5-TTS。现场录 12 秒，或拿一段现成录音复制音色；本地服务跑在 `11435`。
 - **聊天助手**：盯微信 / QQ 窗口，来新消息先拟一句（默认先问你，不自动发）。
 - **环境自检**：一屏看清缺哪个包、模型下到哪、torch 是不是 CUDA 版。
-- **四语言界面**：中文 / English / 日本語 / 한국어。右键一级菜单「语言 Language」直接切，默认中文，切完不用重启，下次右键就是新语言（一级、二级菜单与托盘提示一起变）。
+- **五语言界面**：中文 / 繁體中文 / English / 日本語 / 한국어。右键一级菜单「语言 Language」直接切，默认中文，切完不用重启，下次右键就是新语言（一级、二级菜单与托盘提示一起变）。
 
 ---
 
@@ -45,7 +42,7 @@
 
 | 文件 | 大小 | 说明 |
 |---|---|---|
-| [`Releases`](https://github.com/jiajingop/moco/releases) 里的 `MOCOAI_安装程序_v1.0.exe` | 95 MB | 双击 → 一路下一步 → 桌面出现 MOCO 图标 |
+| [`Releases`](https://github.com/jiajingop/moco/releases) 里的 `MOCOAI_安装程序_v1.1.1.exe` | 95 MB | 双击 → 一路下一步 → 桌面出现 MOCO 图标 |
 
 > 95 MB 超过 GitHub 网页上传单文件 25 MB 的限制，所以安装包放在 **Releases** 附件里，不进仓库本体。
 
@@ -54,7 +51,7 @@
 - 装完**不会自动启动**，双击桌面图标才开
 - 第一次启动约 1 秒出画面
 - 模型权重不在包里，第一次用右键 →「环境与模型 → 环境与模型检测」按需勾选下载
-- 安装目录里带 `USER_GUIDE_zh.html`（双击就看，不依赖 Markdown 软件）和 `打开日志.bat`
+- 安装目录里带五份 Markdown 手册（简体中文 / 繁體中文 / English / 日本語 / 한국어）和 `打开日志.bat`
 
 > 改过代码想重新打包：`installer/version_info.txt` + `installer/佳佳桌宠.iss`，PyInstaller → Inno Setup 两步，成品自动落到 `installer/` 里配置的输出目录。
 
@@ -150,8 +147,11 @@ MOCO-Desktop-Pet/
 ├─ assets_lib/          拖进来的形象，一个形象一个文件夹
 ├─ installer/           PyInstaller 版本资源、md → html 转换
 ├─ config.example.json  配置模板
-├─ USER_GUIDE_zh.md          完整使用手册（右键菜单逐项解释）
-├─ USER_GUIDE_EN.md     完整使用手册（英文版，与中文版逐节对应）
+├─ USER_GUIDE_zh.md          完整使用手册（简体中文）
+├─ USER_GUIDE_zh-Hant.md     完整使用手册（繁體中文）
+├─ USER_GUIDE_EN.md     完整使用手册（英文版）
+├─ USER_GUIDE_JA.md     取扱説明書（日本語）
+├─ USER_GUIDE_KO.md     사용 안내서（한국어）
 ├─ README.md / README_EN.md
 ├─ RELEASE_NOTES_EN.md  v1.0 release notes (English)
 └─ CHANGELOG.md         版本日志
