@@ -2,24 +2,24 @@
 ; 做法：PyInstaller 目录版 dist_112\MOCOAI\* → Inno Setup 打包
 ; 装完就是 MOCOAI.exe + 全部依赖 DLL 的普通文件夹，不做任何自解压，启动即普通进程。
 #ifndef MyVer
-  #define MyVer "1.1.3"
+  #define MyVer "1.1.4"
 #endif
 #ifndef SrcDist
-  #define SrcDist "dist_113"
+  #define SrcDist "dist_114"
 #endif
 #define SrcRoot "E:\Comfy-Desktop\gongJu\desktop_pet"
 #ifndef MyOut
-  #define MyOut "MOCOAI_v1.1.3_setup"
+  #define MyOut "MOCOAI_v1.1.4"
 #endif
 
 [Setup]
 AppId={{7C3E9A54-8B21-4F6D-9A3E-5D8C1B2A4F60}
 AppName=MOCO
 AppVersion={#MyVer}
-VersionInfoVersion=1.1.3.0
+VersionInfoVersion=1.1.4.0
 VersionInfoProductVersion={#MyVer}
 VersionInfoProductName=MOCO
-VersionInfoDescription=MOCO 1.1.3 安装程序
+VersionInfoDescription=MOCO 1.1.4 安装程序
 AppVerName=MOCO {#MyVer} 全功能版
 DefaultDirName={autopf}\MOCOAI
 DefaultGroupName=MOCO
@@ -56,9 +56,12 @@ Source: "{#SrcRoot}\requirements-engine.txt"; DestDir: "{app}"; Flags: ignorever
 Source: "{#SrcRoot}\USER_GUIDE_zh.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcRoot}\USER_GUIDE_zh-Hant.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcRoot}\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SrcRoot}\README_EN.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcRoot}\CHANGELOG.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SrcRoot}\RELEASE_NOTES_1.1.3.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SrcRoot}\RELEASE_NOTES_1.1.4.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcRoot}\USER_GUIDE_EN.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SrcRoot}\USER_GUIDE_JA.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SrcRoot}\USER_GUIDE_KO.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcRoot}\资源占用说明.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcRoot}\docs_assets\*"; DestDir: "{app}\docs_assets"; Flags: ignoreversion recursesubdirs createallsubdirs
 

@@ -2,7 +2,7 @@
 
 <img src="icon_girl.png" width="88" align="right" alt="MOCO">
 
-[中文](README.md) · [English](README_EN.md) · [Full guide (EN)](USER_GUIDE_EN.md) · [简体手册](USER_GUIDE_zh.md) · [繁體手冊](USER_GUIDE_zh-Hant.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md) · [Changelog](CHANGELOG.md)
+[中文](README.md) · [English](README_EN.md) · [Full guide (EN)](USER_GUIDE_EN.md) · [简体手册](使用说明.md) · [繁體手冊](使用說明_繁體.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md) · [Changelog](CHANGELOG.md)
 
 A white-haired chibi girl who sits in the corner of your Windows desktop and works with you: when you type, her hands tap along on her own little keyboard; when you talk, she understands, answers, and can reply in **your own voice**.
 
@@ -46,7 +46,7 @@ Installers live only in Releases, not in the repository. **The 3.25 GB offline p
 
 > **Publishing**: from 1.1.4 on, **one tag per version, tag name = version number** (e.g. `1.1.4`), holding `MOCOAI_v<version>.exe` and `MOCOAI_v<version>_test.exe`. The old `1.1.1` folder has been renamed to `1.1.3` (it still carries the 1.1.0 / 1.1.1 / 1.1.3 builds) — **never delete or rename it again**, legacy direct links depend on it. The updater asks `releases/tags/<version>` first and only falls back to `UPDATE_FOLDER_LOCK = "1.1.3"`.
 
-**Dependencies won't install?** Extract the offline pack into the program folder (named `yilai` or `moco_offline`), then run `install_deps.bat`: it locates the install, stops a running instance, checks `wheels_manifest.txt`, downloads and installs in parallel, and **installs torch / torchaudio last, on their own**. Already-installed packages are skipped.
+**Dependencies won't install?** Extract the offline pack into the program folder (named `yilai` or `moco_offline`), then run `一键安装依赖.bat`: it locates the install, stops a running instance, checks `wheels_manifest.txt`, downloads and installs in parallel, and **installs torch / torchaudio last, on their own**. Already-installed packages are skipped.
 
 **Offline voice pack**: 5 official voices + local cloning references, 165 files / 5.5 MB.
 
@@ -79,7 +79,7 @@ pip install -r requirements.txt
 python pet.py --slot girl --pos right
 ```
 
-Or create `.venv` and double-click `run.bat`. Right-click her or the tray icon for the menu; logs land in `%TEMP%\pet_ask.log`.
+Or create `.venv` and double-click `启动桌宠.bat`. Right-click her or the tray icon for the menu; logs land in `%TEMP%\pet_ask.log`.
 
 ### Bring your own artwork
 
@@ -153,8 +153,8 @@ MOCO-Desktop-Pet/
 ├─ assets_lib/          dropped-in characters, one folder each
 ├─ installer/           PyInstaller specs / Inno Setup script / packaging tools
 ├─ config.example.json  config template
-├─ USER_GUIDE_zh.md           full guide (Simplified Chinese)
-├─ USER_GUIDE_zh-Hant.md      full guide (Traditional Chinese)
+├─ 使用说明.md           full guide (Simplified Chinese)
+├─ 使用說明_繁體.md      full guide (Traditional Chinese)
 ├─ USER_GUIDE_EN.md     full guide (English)
 ├─ USER_GUIDE_JA.md     取扱説明書 (Japanese)
 ├─ USER_GUIDE_KO.md     사용 안내서 (Korean)

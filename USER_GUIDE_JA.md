@@ -1,6 +1,6 @@
 # MOCO デスクトップペット — 日本語ガイド（v1.1.4）
 
-> このファイル：**日本語** · [简体中文](USER_GUIDE_zh.md) · [繁體中文](USER_GUIDE_zh-Hant.md) · [English](USER_GUIDE_EN.md) · [한국어](USER_GUIDE_KO.md)
+> このファイル：**日本語** · [简体中文](使用说明.md) · [繁體中文](使用說明_繁體.md) · [English](USER_GUIDE_EN.md) · [한국어](USER_GUIDE_KO.md)
 > 表示言語は右クリックメニューの「语言 Language」の行で切り替えます。再起動は不要です。
 
 デスクトップに常駐する白髪の少女です。文字を読み上げ、話し、キーボードに合わせて手を動かし、話しかければ答えます。**自分の声**で喋らせることもでき、右側には使用率バー・Wi-Fi・チップ・温度計が並びます。
@@ -71,7 +71,7 @@
 
 1. `MOCO_v1.1.4_离线依赖包.zip`（Quark ドライブ）を取得。
 2. **`MOCOAI\` の中**に解凍。フォルダ名は `yilai` でも `moco_offline` でも認識します。
-3. `MOCOAI\install_deps.bat` を実行。
+3. `MOCOAI\一键安装依赖.bat` を実行。
 
 自動で行うこと：
 
@@ -285,7 +285,7 @@ MOCOAI.exe --reset-config              # 設定リセット
 MOCOAI\
 ├─ MOCOAI.exe                本体
 ├─ 启动MOCO.bat              起動
-├─ install_deps.bat          オフライン依存の振り分け
+├─ 一键安装依赖.bat          オフライン依存の振り分け
 ├─ runtime\                  ポータブル Python 3.10
 ├─ _internal\                内部ファイル（触らない）
 ├─ assets_lib\               姿ライブラリ（16 体）
@@ -294,7 +294,7 @@ MOCOAI\
 ├─ voices\                   自分で作ったクローン音色
 ├─ models\                   ローカルチャット／文字起こしモデル
 ├─ config_girl.json          全設定
-├─ USER_GUIDE_zh.md · USER_GUIDE_zh-Hant.md · USER_GUIDE_EN.md · USER_GUIDE_JA.md · USER_GUIDE_KO.md
+├─ 使用说明.md · 使用說明_繁體.md · USER_GUIDE_EN.md · USER_GUIDE_JA.md · USER_GUIDE_KO.md
 └─ docs_assets\              ガイド画像
 ```
 

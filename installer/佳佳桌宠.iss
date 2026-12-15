@@ -13,7 +13,7 @@ DisableProgramGroupPage=yes
 DisableDirPage=no
 UsePreviousAppDir=no
 OutputDir=E:\Comfy-Desktop\gongJu\桌面萌宠纯净版
-OutputBaseFilename=MOCOAI_安装程序_v1.1.1
+OutputBaseFilename=MOCOAI_v1.1.1
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -47,7 +47,7 @@ Source: "E:\Comfy-Desktop\gongJu\desktop_pet\README_EN.md"; DestDir: "{app}"; Fl
 Source: "E:\Comfy-Desktop\gongJu\desktop_pet\RELEASE_NOTES_EN.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "E:\Comfy-Desktop\gongJu\desktop_pet\installer\runtime\*"; DestDir: "{app}\runtime"; Flags: ignoreversion
 Source: "E:\Comfy-Desktop\gongJu\desktop_pet\installer\requirements-engine.txt"; DestDir: "{app}"; Flags: ignoreversion
-Source: "E:\Comfy-Desktop\gongJu\desktop_pet\installer\一键安装依赖.bat"; DestDir: "{app}"; Flags: ignoreversion
+Source: "E:\Comfy-Desktop\gongJu\desktop_pet\installer\install_deps.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "E:\Comfy-Desktop\gongJu\desktop_pet\installer\安装模型.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "E:\Comfy-Desktop\gongJu\desktop_pet\installer\修复torch-CUDA.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "E:\Comfy-Desktop\gongJu\desktop_pet\installer\准备环境.bat"; DestDir: "{app}"; Flags: ignoreversion

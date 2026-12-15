@@ -1,6 +1,6 @@
 # MOCO 데스크톱 펫 — 한국어 안내서 (v1.1.4)
 
-> 이 문서: **한국어** · [简体中文](USER_GUIDE_zh.md) · [繁體中文](USER_GUIDE_zh-Hant.md) · [English](USER_GUIDE_EN.md) · [日本語](USER_GUIDE_JA.md)
+> 이 문서: **한국어** · [简体中文](使用说明.md) · [繁體中文](使用說明_繁體.md) · [English](USER_GUIDE_EN.md) · [日本語](USER_GUIDE_JA.md)
 > 인터페이스 언어는 우클릭 메뉴의 「语言 Language」 줄에서 바꿉니다. 재시작은 필요 없습니다.
 
 바탕화면에 상주하는 흰머리 소녀입니다. 글자를 읽어 주고, 말하고, 키보드에 맞춰 손을 움직이고, 말을 걸면 대답합니다. **내 목소리**로 말하게 할 수도 있고, 오른쪽에는 사용량 바·Wi-Fi·칩·온도계가 붙어 있습니다.
@@ -71,7 +71,7 @@
 
 1. `MOCO_v1.1.4_离线依赖包.zip`(Quark 드라이브)을 받습니다.
 2. **`MOCOAI\` 폴더 안**에 압축을 풉니다. 폴더 이름은 `yilai` 또는 `moco_offline` 모두 인식합니다.
-3. `MOCOAI\install_deps.bat` 실행.
+3. `MOCOAI\一键安装依赖.bat` 실행.
 
 자동으로 하는 일:
 
@@ -285,7 +285,7 @@ MOCOAI.exe --reset-config              # 설정 초기화
 MOCOAI\
 ├─ MOCOAI.exe                본체
 ├─ 启动MOCO.bat              실행
-├─ install_deps.bat          오프라인 의존성 배포기
+├─ 一键安装依赖.bat          오프라인 의존성 배포기
 ├─ runtime\                  포터블 Python 3.10
 ├─ _internal\                내부 파일(건드리지 말 것)
 ├─ assets_lib\               모습 라이브러리(16종)
@@ -294,7 +294,7 @@ MOCOAI\
 ├─ voices\                   직접 만든 클론 음색
 ├─ models\                   로컬 채팅/전사 모델
 ├─ config_girl.json          전체 설정
-├─ USER_GUIDE_zh.md · USER_GUIDE_zh-Hant.md · USER_GUIDE_EN.md · USER_GUIDE_JA.md · USER_GUIDE_KO.md
+├─ 使用说明.md · 使用說明_繁體.md · USER_GUIDE_EN.md · USER_GUIDE_JA.md · USER_GUIDE_KO.md
 └─ docs_assets\              안내서 이미지
 ```
 

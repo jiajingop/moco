@@ -2,7 +2,7 @@
 
 <img src="icon_girl.png" width="88" align="right" alt="MOCO">
 
-[中文](README.md) · [English](README_EN.md) · [完整使用手册](USER_GUIDE_zh.md) · [繁體中文](USER_GUIDE_zh-Hant.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md) · [更新日志](CHANGELOG.md) · [版本说明](RELEASE_NOTES_1.1.3.md)
+[中文](README.md) · [English](README_EN.md) · [完整使用手册](使用说明.md) · [繁體中文](使用說明_繁體.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md) · [更新日志](CHANGELOG.md) · [版本说明](RELEASE_NOTES_1.1.3.md)
 
 一只会敲键盘的白发小女娃，坐在 Windows 桌面角陪你干活：你打字，她双手跟着敲；你说话，她听得懂、会回答；她的嘴能对齐你给的立绘，声音可以是你的。
 
@@ -47,7 +47,7 @@
 
 > **发布位置**：从 1.1.4 起**每个版本一个 tag，tag 名＝版本号**（例：`1.1.4`），目录里放 `MOCOAI_v<版本>.exe` 与 `MOCOAI_v<版本>_test.exe`。历史的 `1.1.1` 目录已改名成 `1.1.3`（1.1.0 / 1.1.1 / 1.1.3 三个旧包在里面），**别删、别再改名**——老版本的直链还靠它。程序先问 `releases/tags/<版本>`，问不到才回落 `UPDATE_FOLDER_LOCK = "1.1.3"`。
 
-**依赖装不上怎么办**：把离线依赖包解压到程序目录（文件夹叫 `yilai` 或 `moco_offline` 都认），双击 `install_deps.bat`：它会自动找 MOCO 装在哪儿、停掉占文件的进程，对着 `wheels_manifest.txt` 查缺 → **多路并行下载 + 多路并行安装** → **torch / torchaudio 最后单独装**；装过的自动跳过，重跑不重装。
+**依赖装不上怎么办**：把离线依赖包解压到程序目录（文件夹叫 `yilai` 或 `moco_offline` 都认），双击 `一键安装依赖.bat`：它会自动找 MOCO 装在哪儿、停掉占文件的进程，对着 `wheels_manifest.txt` 查缺 → **多路并行下载 + 多路并行安装** → **torch / torchaudio 最后单独装**；装过的自动跳过，重跑不重装。
 
 **离线语音包（断网也能出声）**：官方音色 5 套 + 本地克隆参考，共 165 个文件 / 5.5 MB。
 
@@ -80,7 +80,7 @@ pip install -r requirements.txt
 python pet.py --slot girl --pos right
 ```
 
-或者建好 `.venv` 后直接双击 `run.bat`。启动后**右键人物或托盘图标**打开菜单；日志在 `%TEMP%\pet_ask.log`。
+或者建好 `.venv` 后直接双击 `启动桌宠.bat`。启动后**右键人物或托盘图标**打开菜单；日志在 `%TEMP%\pet_ask.log`。
 
 ### 换上你自己的立绘
 
@@ -154,8 +154,8 @@ MOCO-Desktop-Pet/
 ├─ assets_lib/          拖进来的形象，一个形象一个文件夹
 ├─ installer/           PyInstaller spec / Inno Setup 脚本 / 打包工具
 ├─ config.example.json  配置模板
-├─ USER_GUIDE_zh.md          完整手册（简体中文）
-├─ USER_GUIDE_zh-Hant.md     完整手册（繁體中文）
+├─ 使用说明.md          完整手册（简体中文）
+├─ 使用說明_繁體.md     完整手册（繁體中文）
 ├─ USER_GUIDE_EN.md     完整手册（English）
 ├─ USER_GUIDE_JA.md     取扱説明書（日本語）
 ├─ USER_GUIDE_KO.md     사용 안내서（한국어）
@@ -174,7 +174,7 @@ MOCO-Desktop-Pet/
 copy config.example.json config_girl.json
 ```
 
-常用项（完整说明见 `USER_GUIDE_zh.md` 第八节）：
+常用项（完整说明见 `使用说明.md` 第八节）：
 
 | 键 | 说明 |
 |---|---|

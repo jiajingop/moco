@@ -1,6 +1,6 @@
 # MOCO Desktop Pet — User Guide (v1.1.4)
 
-> This file: **English** · [简体中文](USER_GUIDE_zh.md) · [繁體中文](USER_GUIDE_zh-Hant.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md)
+> This file: **English** · [简体中文](使用说明.md) · [繁體中文](使用說明_繁體.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md)
 > Switch the interface language on the right-click menu row "语言 Language" — no restart needed.
 
 A white-haired girl who lives on your desktop: she reads text aloud, talks, taps along with your keyboard, listens and answers, can speak with **your own voice**, and keeps a small column on her right with usage bars, Wi-Fi, chip and a thermometer.
@@ -71,7 +71,7 @@ The pet runs out of the box: artwork, lip-sync, keyboard tapping, menu, backgrou
 
 1. Download `MOCO_v1.1.4_离线依赖包.zip` (Quark drive).
 2. Extract it **inside the `MOCOAI\` folder**; the folder may be named `yilai` or `moco_offline`.
-3. Run `MOCOAI\install_deps.bat`.
+3. Run `MOCOAI\一键安装依赖.bat`.
 
 What it does:
 
@@ -285,7 +285,7 @@ MOCOAI.exe --reset-config              # reset settings
 MOCOAI\
 ├─ MOCOAI.exe                main program
 ├─ 启动MOCO.bat              launcher
-├─ install_deps.bat          offline dependency dispatcher
+├─ 一键安装依赖.bat          offline dependency dispatcher
 ├─ runtime\                  portable Python 3.10
 ├─ _internal\                internal files — do not edit
 ├─ assets_lib\               character library (16 characters)
@@ -294,7 +294,7 @@ MOCOAI\
 ├─ voices\                   your cloned voices
 ├─ models\                   local chat / transcription models
 ├─ config_girl.json          all settings
-├─ USER_GUIDE_zh.md · USER_GUIDE_zh-Hant.md · USER_GUIDE_EN.md · USER_GUIDE_JA.md · USER_GUIDE_KO.md
+├─ 使用说明.md · 使用說明_繁體.md · USER_GUIDE_EN.md · USER_GUIDE_JA.md · USER_GUIDE_KO.md
 └─ docs_assets\              guide images
 ```
 
