@@ -4,6 +4,8 @@
 - **默认值定稿（这一版出厂就这样）**：默认形象＝`桌宠_03_少女`（白发少女，图一）；默认菜单＝暮光皮肤 47%、流星背景墙 62%；**三盏灯默认全关**（本地模型关、ollama 关、联网关），出厂不发任何外网请求；云端 KEY 字段出厂为空。
 - **耗能实测写进文档**：空闲约 5% CPU / 约 180 MB 内存 / 不占显存，本地模型聊天时才吃约 1.5 GB 显存（`使用说明.md` 新增 0.1 节）。
 - **代码瘦身**：装饰动画 30fps→25fps（9 处定时器）、聊天记录封顶 800 段、图缓存上限 24MB、占用条采样 2 秒→6 秒；实测常驻内存 240MB → 约 182MB。
+- **精简版 EXE（108 MB，305 → 108 MB）**：新增 `MOCO_lite.spec`，显式剔除 pet.py 用不到的重量级库（torch / llvmlite / numba / opencv / ctranslate2 / onnxruntime / pyarrow / librosa / gradio / huggingface_hub 等，解压体积约 620 MB），PySide6、numpy、edge-tts、comtypes 全部保留。实测：单文件 108.3 MB、双击即跑、启动 1.5 秒、常驻约 100 MB、形象/菜单/占用条/断网灯全正常。代价是声音克隆、弹幕 OCR、音高分析三项不可用（菜单里点了会提示未安装）。同时修掉旧瘦身版一启动就崩的两个坑：conda 布局下 `Library\bin` 没进 DLL 搜索路径，导致 `pyexpat`、`_ctypes` 找不到伴生 DLL —— spec 里统一把该目录挂进 PATH + `os.add_dll_directory`。
+- **出厂形象补进默认值**：`DEFAULT_CFG` 增加 `"character": "桌宠_03_少女"`，全新机器第一次运行就是白发少女，不再落到内置占位笑脸（`assets_lib` 里没这个形象时仍会自动退回占位）。
 
 ## v1.1.3（2026-12-15 · 未发版）
 
