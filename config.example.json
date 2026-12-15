@@ -41,7 +41,7 @@
   "ai_translate_only": true,
   "ai_auto_translate": true,
   "ai_name": "",
-  "ai_mode": "cloud",
+  "ai_mode": "local",
   "ai_cloud_provider": "zhipu",
   "ai_cloud_url": "https://open.bigmodel.cn/api/paas/v4",
   "ai_cloud_model": "glm-4-flash-250414",

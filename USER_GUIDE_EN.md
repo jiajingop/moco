@@ -1,6 +1,6 @@
 # MOCO Desktop Pet — Complete Guide
 
-> Guides: [简体中文](使用说明.md) · [繁體中文](使用說明_繁體.md) · **English** (this file) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md).
+> Guides: [简体中文](USER_GUIDE_zh.md) · [繁體中文](USER_GUIDE_zh-Hant.md) · **English** (this file) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md).
 
 A little girl who lives on your desktop: she reads text aloud, talks, taps along when you type, listens and answers, speaks in **your own voice**, and hangs a small transparent thermometer in the corner.
 
@@ -14,8 +14,8 @@ Interface languages: **中文 / 繁體中文 / English / 日本語 / 한국어**
 
 ## 1. Five-minute start
 
-1. Double-click **`一键安装.bat`** (install.bat in the ASCII-name build) — creates `.venv`, installs core dependencies, and asks whether you want the local LLM and voice cloning (both can be skipped; add them later).
-2. Double-click **`启动桌宠.bat`** (run.bat) — she peeks in from the right edge, says hello, then settles in the bottom-right corner.
+1. Double-click **`install.bat`** (install.bat in the ASCII-name build) — creates `.venv`, installs core dependencies, and asks whether you want the local LLM and voice cloning (both can be skipped; add them later).
+2. Double-click **`run.bat`** (run.bat) — she peeks in from the right edge, says hello, then settles in the bottom-right corner.
 3. **Right-click her** for everything; **drag with the left button** to move; **scroll** to resize.
 4. To make her speak in your voice: right-click → Voice & lip sync → Voice → Record a sample now (read the 12-second script).
 
@@ -37,8 +37,8 @@ MOCO-Desktop-Pet/
 ├─ asr_once.py             one-shot speech recognition
 ├─ gen_voice_pack.py       offline voice pack generator
 │
-├─ 一键安装.bat            set up the environment (run this first)
-├─ 启动桌宠.bat            start her
+├─ install.bat            set up the environment (run this first)
+├─ run.bat            start her
 ├─ 启动AI大脑.bat          run the local LLM service alone
 ├─ 下载AI模型.bat          download a local chat model
 ├─ 安装我的声音.bat        install F5-TTS voice cloning (~3 GB)
@@ -53,7 +53,7 @@ MOCO-Desktop-Pet/
 ├─ voice/                  edge-tts playback cache (safe to delete)
 ├─ models/                 local models: whisper / Qwen / DeepSeek
 ├─ .venv/                  the single virtualenv for pet, cloning and the brain
-└─ 使用说明.md · 使用說明_繁體.md · USER_GUIDE_EN.md · USER_GUIDE_JA.md · USER_GUIDE_KO.md
+└─ USER_GUIDE_zh.md · USER_GUIDE_zh-Hant.md · USER_GUIDE_EN.md · USER_GUIDE_JA.md · USER_GUIDE_KO.md
 ```
 
 **One environment only**: `.venv`. An older second venv for TTS was merged in, saving ~1.4 GB.
@@ -62,7 +62,7 @@ MOCO-Desktop-Pet/
 
 ## 3. Start and exit
 
-**Start**: double-click `启动桌宠.bat`, which is equivalent to
+**Start**: double-click `run.bat`, which is equivalent to
 
 ```
 .venv\Scripts\pythonw.exe pet.py --slot girl --pos right
@@ -491,8 +491,8 @@ If you break it, delete the file and restart to get defaults.
 
 | Script | What it does | When |
 |---|---|---|
-| `一键安装.bat` | Create `.venv`, install core deps, offer the local model and voice cloning | First run or a new machine |
-| `启动桌宠.bat` | Start her | Daily |
+| `install.bat` | Create `.venv`, install core deps, offer the local model and voice cloning | First run or a new machine |
+| `run.bat` | Start her | Daily |
 | `安装我的声音.bat` | Install F5-TTS + torch cu128 + weights (~3 GB) | When you want your own voice |
 | `启动我的声音.bat` | Start the cloning service alone (skips if already running) | Manual start when cloning is silent |
 | `停止我的声音.bat` | Stop the cloning service | To free VRAM |
@@ -661,11 +661,11 @@ Three double-clickable fallbacks ship in the install directory; their output app
 
 | File | What it does |
 |---|---|
-| `一键安装依赖.bat` | Extract portable Python → install pip → torch (CUDA) → audio/ASR/model loading → F5-TTS → self-check printing every version |
+| `install_deps.bat` | Extract portable Python → install pip → torch (CUDA) → audio/ASR/model loading → F5-TTS → self-check printing every version |
 | `修复torch-CUDA.bat` | Reinstalls the CUDA torch build when the self-check reports "CUDA available: False" |
 | `安装模型.bat` | Menu-driven: 1=Qwen1.5B, 2=DeepSeek1.5B, 3=Qwen3B, 4=DeepSeek7B, 5=whisper, 6=F5-TTS weights, 9=list what is already downloaded |
 
-Usage: **double-click `一键安装依赖.bat` and let it finish**. If interrupted, run it again — completed downloads are not repeated.
+Usage: **double-click `install_deps.bat` and let it finish**. If interrupted, run it again — completed downloads are not repeated.
 
 Notes:
 

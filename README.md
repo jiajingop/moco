@@ -1,21 +1,21 @@
-# MOCO 桌面萌宠（v1.1.2）
+﻿# MOCO 桌面萌宠（v1.1.3）
 
 <img src="icon_girl.png" width="88" align="right" alt="MOCO">
 
-[中文](README.md) · [English](README_EN.md) · [繁體中文](使用說明_繁體.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md) · [完整使用手册](使用说明.md) · [Full guide (EN)](USER_GUIDE_EN.md) · [更新日志](CHANGELOG.md)
+[中文](README.md) · [English](README_EN.md) · [繁體中文](USER_GUIDE_zh-Hant.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md) · [完整使用手册](USER_GUIDE_zh.md) · [Full guide (EN)](USER_GUIDE_EN.md) · [更新日志](CHANGELOG.md)
 
 一只会敲键盘的白发小女娃，坐在 Windows 桌面角落陪你干活：你打字，她双手跟着敲；你说话，她听得懂、会回答；她的嘴能对齐你给的立绘，声音可以是你的。
 
 全部在本机跑（云端大模型为可选项），除了 edge-tts 在线音色需要联网，其它都能离线。
 
-> **只想用、不想配环境？** 直接下载 **[MOCOAI_v1.1.2.exe（约 112 MB）](https://github.com/jiajingop/moco/releases/download/1.1.2/MOCOAI_v1.1.2.exe)**，双击一路下一步即可；老版本都在 [Releases](https://github.com/jiajingop/moco/releases)。
+> **只想用、不想配环境？** 直接下载 **[MOCOAI_v1.1.3_setup.exe（约 95 MB）](https://github.com/jiajingop/moco/releases/download/1.1.3/MOCOAI_v1.1.3_setup.exe)**，双击一路下一步即可；装完约 240.6 MB，自带便携 Python，不用系统装 Python；老版本都在 [Releases](https://github.com/jiajingop/moco/releases)。
 > **想改代码？** 往下看「快速开始」，用源码跑。
 
 ---
 
 ## 功能
 
-- **耗能**：空闲约 5% CPU、约 180 MB 内存，不占显存；只有切到本地模型聊天时才会用到约 1.5 GB 显存（详见 `使用说明.md` 第 0.1 节）。
+- **耗能**：空闲约 5% CPU、约 180 MB 内存，不占显存；只有切到本地模型聊天时才会用到约 1.5 GB 显存（详见 `USER_GUIDE_zh.md` 第 0.1 节）。
 - **默认值**：形象＝白发少女（桌宠_03_少女）、菜单＝暮光 + 流星墙、三盏灯（本地模型 / ollama / 联网）全关、云端 KEY 为空；5 个官方音色随程序自带，断网时走本地语音包 → 本机克隆 → Windows 本机语音三级兜底。
 - **立绘桌宠**：任意 PNG 拖到人物身上即可换上。程序自动抠底、找嘴、找键盘四角，双手会落在你自己的键盘上。
 - **口型对齐**：麦克风音量或 TTS 音频驱动嘴型；支持「闭嘴 + 张口」两张图，口型更准。
@@ -48,9 +48,20 @@
 
 | 文件 | 大小 | 说明 |
 |---|---|---|
-| [MOCOAI_v1.1.2.exe](https://github.com/jiajingop/moco/releases/download/1.1.2/MOCOAI_v1.1.2.exe) | 约 112 MB | 双击 → 一路下一步 → 桌面出现 MOCO 图标 |
+| [MOCOAI_v1.1.3_setup.exe](https://github.com/jiajingop/moco/releases/download/1.1.3/MOCOAI_v1.1.3_setup.exe) | 约 128 MB | 双击 → 一路下一步 → 桌面出现 MOCO 图标（装完约 275.9 MB，1423 个文件） |
+| MOCOAI_v1.1.3_目录版.zip | 155 MB | 免安装版：解压得到 `MOCOAI\` 文件夹，双击 `启动MOCO.bat` 或 `MOCOAI.exe` 就跑，不写注册表 |
+| MOCOAI_v1.1.3_portable.exe | 109 MB | 单文件版：只有 exe，双击即跑；首次启动自解压慢 5~10 秒，语音克隆/屏幕 OCR 等大件功能不在里面 |
+| MOCO_v1.1.3_离线依赖包.zip | 3.25 GB | 189 个 wheel + 安装脚本：断网也能把 torch / PySide6 / faster-whisper 装齐（多路并行，torch 最后装） |
 
-> 95 MB 超过 GitHub 网页上传单文件 25 MB 的限制，所以安装包放在 **Releases** 附件里，不进仓库本体。
+> 安装包 128 MB 超过 GitHub 网页上传单文件 25 MB 的限制，所以放在 **Releases** 附件里，不进仓库本体。版本说明见 [RELEASE_NOTES_1.1.3.md](RELEASE_NOTES_1.1.3.md)，本次调试与故障修复细节见 [DEBUG_LOG_2026-12-15.md](DEBUG_LOG_2026-12-15.md)。
+
+**依赖装不上怎么办**：安装目录版 / 目录版都可以把离线依赖包解压到程序目录下（叫 `yilai` 或 `moco_offline` 都认），再双击 `install_deps.bat`，它会自动找 MOCO 装在哪儿、停掉占文件的进程，然后**多路并行下载 + 多路并行安装**，`torch` / `torchaudio` 留到最后单独装；已经装好的包自动跳过，重跑不重装。
+
+**离线语音包（断网也能出声）**：官方音色 5 套 + 本地克隆参考，共 165 个文件 / 5.5 MB。
+
+- 用安装包的：`runtime` 和语音包已随包装好，断网直接能出声，什么都不用做。
+- 下载仓库源码的：语音包折成了一个 `voice_offline.zip`，解压到程序目录（和 `pet.py` 同级，得到 `voice_pack\` 与 `voice_local\`）即可离线发音；不装也能跑，只是没声、走系统 TTS。
+- 自己造包：`python gen_voice_pack.py` 现生成，`voice_pack\index.json` 是索引。
 
 安装包和源码是同一份代码，只是把 Python 运行时和依赖一起封进去了：
 
@@ -76,7 +87,7 @@ pip install -r requirements.txt
 python pet.py --slot girl --pos right
 ```
 
-或者建好 `.venv` 后直接双击 `启动桌宠.bat`。
+或者建好 `.venv` 后直接双击 `run.bat`。
 
 启动后**右键人物或托盘图标**打开菜单。第一次启动约 1 秒出画面，日志在 `%TEMP%\pet_ask.log`。
 
@@ -149,12 +160,14 @@ MOCO-Desktop-Pet/
 ├─ chat_helper.py       聊天助手（微信/QQ 读屏）
 ├─ download_model.py    模型下载
 ├─ gen_voice_pack.py    离线语音包生成
+├─ voice_pack/          离线语音包（5 套官方音色，index.json + mp3）<br>网页上传版里折成 voice_offline.zip
+├─ voice_local/         本地克隆语音参考（ref.wav + ref.txt）
 ├─ assets_girl/         默认形象目录（放 character.png / mouth_open.png）
 ├─ assets_lib/          拖进来的形象，一个形象一个文件夹
 ├─ installer/           PyInstaller 版本资源、md → html 转换
 ├─ config.example.json  配置模板
-├─ 使用说明.md          完整使用手册（简体中文）
-├─ 使用說明_繁體.md     完整使用手册（繁體中文）
+├─ USER_GUIDE_zh.md          完整使用手册（简体中文）
+├─ USER_GUIDE_zh-Hant.md     完整使用手册（繁體中文）
 ├─ USER_GUIDE_EN.md     完整使用手册（英文版）
 ├─ USER_GUIDE_JA.md     取扱説明書（日本語）
 ├─ USER_GUIDE_KO.md     사용 안내서（한국어）
@@ -184,7 +197,7 @@ copy config.example.json config_girl.json
 | `scale` | 人物大小（1.0 = 100%） |
 | `preload_local` | 启动时是否预热本地模型，默认 `false` |
 
-完整字段见 `config.example.json` 与 `使用说明.md` 第十节。
+完整字段见 `config.example.json` 与 `USER_GUIDE_zh.md` 第十节。
 
 ---
 
@@ -229,7 +242,7 @@ MIT，见 [LICENSE](LICENSE)。
 - [Qt for Python / PySide6](https://doc.qt.io/qtforpython/)（LGPL-3.0）
 - [ollama](https://github.com/ollama/ollama)（MIT）——本地大模型
 
-仓库里不含任何模型权重、不含角色立绘与离线语音包；这些请按上面的说明自行准备。
+仓库里不含任何模型权重；角色立绘只留目录说明（按上面「资源」一节自行放回）。**离线语音包是随仓库的**（`voice_pack/`、`voice_local/`，网页上传版为 `voice_offline.zip`），断网也能直接出声。
 
 ---
 

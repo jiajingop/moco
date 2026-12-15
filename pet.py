@@ -8,7 +8,9 @@
 * 动作：敲键盘（飘字母）、发怒砸键盘；默认绑小键盘 1 / 2，可自行改键
 * 形象：默认内置矢量占位角色；放入 assets/character.png（可加 character_open.png）即换成自己的立绘
 """
-APP_VERSION = "1.1.2"    # 内部版本号（跟安装包版本一致）
+APP_VERSION = "1.1.3"    # 内部版本号（跟安装包版本一致）
+THERMO_ENABLED = True    # 桌面温度计模块：已恢复（窗口、菜单入口、时钟一起回来）
+HINTS_ENABLED = True     # 各种引导提示卡（滚轮放大 / 菜单排序演示 / 气泡纸条）：已按用户要求恢复
 WALL_K = 0.60            # 人物身后那片背景墙（代码墙 / 雪花墙）占多大：0.6 = 原来的 60%
 UPDATE_REPO = "jiajingop/moco"      # 更新走这个 GitHub 仓库的 Releases
 UPDATE_FOLDER_LOCK = "1.1.1"        # 早期几个包都塞在 1.1.1 这个 tag 下面，兜底用
@@ -299,6 +301,13 @@ if FROZEN:
             _dst = BASE / _n
             if _src.is_dir() and not _dst.exists():
                 _sh.copytree(_src, _dst)
+        # 图标/启动图这几个单文件也搬过来：不搬的话 exe 旁边就没有头像，
+        # 程序会退回去画那个「默认 LOGO」的占位笑脸
+        for _f in ("icon_girl.png", "icon_girl.ico", "splash.png"):
+            _src = _MEI / _f
+            _dst = BASE / _f
+            if _src.exists() and not _dst.exists():
+                _sh.copy2(_src, _dst)
     except Exception:
         pass
 # 「全功能版」安装包里带来的便携引擎（安装时联网装出来的那套），
@@ -1581,6 +1590,7 @@ def TR(s):
 
 
 DEFAULT_CFG = {
+    "character": "桌宠_03_少女",   # 出厂形象：白发少女（assets_lib 里没有就自动退回内置占位）
     "scale": 1.0,
     "lang": "zh",            # 界面语言：zh（默认）/ hant / en / ja / ko —— 右键菜单「语言 Language」里切
     "latest_ver": "",        # 上次问到的 GitHub 最新版本号（空 = 还没查过）
@@ -1588,9 +1598,10 @@ DEFAULT_CFG = {
     "update_seen": "",       # 已经提醒过的新版本，别每次开都念一遍
     "code_rain": True,       # 绿色代码墙默认开（人物身后那片，可在右键菜单关）
     "snow_wall": False,      # 老字段：雪花墙开关（新版统一走 wall_theme，这里跟着同步）
-    "wall_theme": "meteor",        # 背景墙主题："snow"雪花 / "plum"梅花 / "sakura"樱花 / "ginkgo"银杏 /
-                             # "ember"炉火 / "lantern"孔明灯 / "firefly"萤火 / "meteor"流星 /
-                             # "frost"冰晶 / "rain"细雨 / ""关
+    "wall_theme": "",        # 背景墙主题：默认 ""=绿色代码幕墙（跟着 code_rain 走）。
+                             # 想换花样的才在这里存："snow"雪花 / "plum"梅花 / "sakura"樱花 /
+                             # "ginkgo"银杏 / "ember"炉火 / "lantern"孔明灯 / "firefly"萤火 /
+                             # "meteor"流星 / "frost"冰晶 / "rain"细雨 / ""关
     "wall_alpha": 0.62,      # 背景墙透明度 0.10 ~ 0.90（菜单第二行中间那个滑块）
     "menu_portrait": True,   # 菜单里那张「她自己的图」（当前立绘上半身），钉在名字下面
     "menu_portrait_zoom": 1.0,  # 菜单里那张图的放大倍数（鼠标停在图上滚滚轮，0.7~3.0）
@@ -1652,7 +1663,7 @@ DEFAULT_CFG = {
     "local_model": "qwen",       # 本地大脑：qwen=Qwen2.5-1.5B-Instruct（默认）/ ds=DeepSeek-R1-1.5B
     "local_off": True,          # 聊天窗第一个灯：True=关掉本地模型、释放内存/显存，不再自动拉起
     "ollama_off": True,         # 聊天窗第二个灯：True=关掉 ollama（它跑的本地模型也卸掉）
-    "net_allowed": False,         # 聊天窗第三个灯：False=切断一切外网（云端、在线语音都不发）
+    "net_allowed": True,          # 联网灯默认打开：装依赖、查天气、在线语音都要用它
     "ollama_model": "",          # 装了 ollama 时用它跑：写模型名，比如 qwen2.5:1.5b（空=用桌宠自带大脑）
     "ai_auto_translate": True,   # 听到外语自动翻译（关掉就当普通话处理）
     "ai_name": "",             # 空 = 按女娃/男娃自动取名
@@ -1826,6 +1837,15 @@ def load_cfg():
     if cfg.get("rain_ver") != 1:
         cfg["code_rain"] = True
         cfg["rain_ver"] = 1
+        try:
+            CONFIG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+    # 一次性迁移：绿色代码幕墙当默认背景墙（老配置里存的是 meteor 流星/别的粒子墙）
+    if cfg.get("wall_ver") != 1:
+        cfg["code_rain"] = True
+        cfg["wall_theme"] = ""
+        cfg["wall_ver"] = 1
         try:
             CONFIG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         except Exception:
@@ -5832,100 +5852,70 @@ class _KbHook(QObject):
 # 鼠标钩子：识别"拖选了一段文字"
 # --------------------------------------------------------------------------- #
 class _MouseHook(QObject):
-    """全局鼠标钩子。只观察不拦截：左键按下→拖过 8 像素→松开，就报一次"选完了"。
-    钩子必须装在"自己跑消息循环"的线程里才收得到事件，所以这里单开一条线程。"""
+    """划词翻译用：只观察左键"按下 → 拖过 8 像素 → 松开"，然后报一次"选完了"。
+
+    以前用 WH_MOUSE_LL 全局钩子：全系统每一次鼠标移动都要先交给这条 Python 线程
+    跑一圈回调，GIL 一被主线程的画图占住，整台机器的光标就发飘（CPU 却不高）。
+    现在改成主线程定时轮询 GetAsyncKeyState + GetCursorPos：只读两个 API，
+    完全不进鼠标输入链路，鼠标不会再被拖慢。
+    """
     drag_done = Signal()
+
+    class _PT(ctypes.Structure):
+        _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
 
     def __init__(self):
         super().__init__()
-        self._proc = None
-        self._hook = None
+        self._pt = _MouseHook._PT()
         self._down = None      # (x, y, t)
         self._moved = False
-        self._ready = threading.Event()
+        self._tm = None
+        self._user32 = None
 
     def start(self):
-        if self._hook:
+        if self._tm is not None:
             return True
         try:
-            threading.Thread(target=self._run, daemon=True).start()
-            self._ready.wait(1.5)
+            self._user32 = ctypes.windll.user32
         except Exception as e:
-            dbg("鼠标钩子线程起不来：%r" % (e,))
-        return bool(self._hook)
+            dbg("划词翻译：轮询起不来：%r" % (e,))
+            return False
+        self._tm = QTimer(self)
+        self._tm.setInterval(50)
+        self._tm.timeout.connect(self._poll)
+        self._tm.start()
+        return True
 
-    def _run(self):
+    def _poll(self):
         try:
-            from ctypes import wintypes
-            user32 = ctypes.windll.user32
-
-            class POINT(ctypes.Structure):
-                _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
-
-            class MSLLHOOKSTRUCT(ctypes.Structure):
-                _fields_ = [("pt", POINT), ("mouseData", ctypes.c_uint32),
-                            ("flags", ctypes.c_uint32), ("time", ctypes.c_uint32),
-                            ("dwExtraInfo", ctypes.c_size_t)]
-
-            MS = MSLLHOOKSTRUCT
-            HOOKPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, ctypes.c_size_t, ctypes.c_ssize_t)
-            user32.SetWindowsHookExW.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
-            user32.SetWindowsHookExW.restype = ctypes.c_void_p
-            user32.CallNextHookEx.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_size_t, ctypes.c_ssize_t]
-            user32.CallNextHookEx.restype = ctypes.c_ssize_t
-            user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), ctypes.c_void_p,
-                                           ctypes.c_uint, ctypes.c_uint]
-            user32.GetMessageW.restype = ctypes.c_int
-            user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
-            user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
-            user32.DispatchMessageW.restype = ctypes.c_ssize_t
-
-            def _cb(nCode, wParam, lParam):
-                try:
-                    if nCode == 0:
-                        ms = ctypes.cast(lParam, ctypes.POINTER(MS)).contents
-                        if wParam == 0x0201:                    # 左键按下
-                            self._down = (int(ms.pt.x), int(ms.pt.y), time.time())
-                            self._moved = False
-                        elif wParam == 0x0200 and self._down:    # 鼠标移动
-                            dx = abs(int(ms.pt.x) - self._down[0])
-                            dy = abs(int(ms.pt.y) - self._down[1])
-                            if dx > 8 or dy > 8:
-                                self._moved = True
-                        elif wParam == 0x0202:                  # 左键松开
-                            if self._down and self._moved and time.time() - self._down[2] < 6.0:
-                                self.drag_done.emit()           # 跨线程自动排队回主线程
-                            self._down = None
-                            self._moved = False
-                except Exception:
-                    pass
-                return user32.CallNextHookEx(None, nCode, wParam, lParam)
-
-            self._proc = HOOKPROC(_cb)
-            self._hook = user32.SetWindowsHookExW(14, self._proc, None, 0)   # WH_MOUSE_LL
-            self._ready.set()
-            if not self._hook:
-                dbg("鼠标钩子没装上（SetWindowsHookEx 返回空）")
-                return
-            msg = wintypes.MSG()
-            while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-                user32.TranslateMessage(ctypes.byref(msg))
-                user32.DispatchMessageW(ctypes.byref(msg))
-        except Exception as e:
-            dbg("鼠标钩子出错：%r" % (e,))
-            try:
-                self._ready.set()
-            except Exception:
-                pass
+            u = self._user32
+            down = bool(u.GetAsyncKeyState(1) & 0x8000)      # VK_LBUTTON
+            if down:
+                if self._down is None:
+                    u.GetCursorPos(ctypes.byref(self._pt))
+                    self._down = (self._pt.x, self._pt.y, time.time())
+                    self._moved = False
+                elif not self._moved:
+                    u.GetCursorPos(ctypes.byref(self._pt))
+                    if abs(self._pt.x - self._down[0]) > 8 or abs(self._pt.y - self._down[1]) > 8:
+                        self._moved = True
+            elif self._down is not None:
+                if self._moved and time.time() - self._down[2] < 6.0:
+                    self.drag_done.emit()                   # 跨线程自动排队回主线程
+                self._down = None
+                self._moved = False
+        except Exception:
+            self._down = None
+            self._moved = False
 
     def stop(self):
         try:
-            if self._hook:
-                ctypes.windll.user32.UnhookWindowsHookEx(self._hook)
+            if self._tm is not None:
+                self._tm.stop()
+                self._tm.deleteLater()
         except Exception:
             pass
-        self._hook = None
-        self._proc = None
+        self._tm = None
 
 
 # --------------------------------------------------------------------------- #
@@ -9644,6 +9634,7 @@ class RainWall(ParticleWall):
 
 # 背景墙主题：键名写进配置（wall_theme），菜单按这个顺序列
 WALL_THEMES = {
+    "matrix": (None, "绿码幕墙"),      # 默认：绿色代码幕墙（走 code_rain 那面墙，没有粒子）
     "snow": (SnowWall, "雪花"),
     "plum": (PlumWall, "梅花"),
     "sakura": (SakuraWall, "樱花"),
@@ -9672,7 +9663,8 @@ class WallWindow(BackWallWindow):
         self.set_theme(theme)
 
     def set_theme(self, theme):
-        theme = theme if theme in WALL_THEMES else "snow"
+        if theme not in WALL_THEMES or WALL_THEMES[theme][0] is None:
+            theme = "snow"          # matrix（绿码幕墙）不是粒子墙，别丢给这里
         self.theme = theme
         self.wall = WALL_THEMES[theme][0]()
 
@@ -10107,6 +10099,8 @@ class ThermoWidget(QWidget):
         self.data = None
         self.err = "正在查…"
         self.stale = False            # True = 现在是断网，用的是断网前缓存的数据
+        # 兜底值：任何时候都有个能画的东西。断网、缓存坏了、接口抽风，都不会因此崩
+        self.data = {"code": -1, "temp": None, "tmax": None, "tmin": None, "city": ""}
         self.clear_bg = bool(cfg.get("thermo_clear", False))   # 透明底：只留温度计本身
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
@@ -10139,8 +10133,10 @@ class ThermoWidget(QWidget):
     def refresh(self):
         threading.Thread(target=self._fetch, daemon=True).start()
 
-    # ---------- 离线缓存（断网时读断网前的数据，超过 2 天就不要了） ----------
-    _CACHE_DAYS = 2.0
+    # ---------- 离线缓存（断网时一直用断网前那次的数据顶着，右下角亮橙点） ----------
+    # 以前是 2 天就丢，结果断网几天后既没数值又隐藏窗口；现在改成长期保留：
+    # 有网就换新值，没网就一直显示最后一个稳定值，绝不因为缺数据崩掉或消失
+    _CACHE_DAYS = 3650.0
 
     def _cache_path(self):
         return str(BASE / "thermo_cache.json")
@@ -10151,6 +10147,32 @@ class ThermoWidget(QWidget):
                 json.dump({"saved": time.time(), "data": d}, f, ensure_ascii=False)
         except Exception:
             pass
+
+    def _model(self, d):
+        """把任何来源的数据（在线接口 / 旧缓存 / 手写的）洗成统一形状：
+        temp/tmax/tmin 一定是 float 或 None，code 一定是 int，city 一定是 str。
+        这样绘制那边永远不会因为缺键、字符串数字、None 而炸。"""
+        out = {"code": -1, "temp": None, "tmax": None, "tmin": None, "city": ""}
+        if not isinstance(d, dict):
+            return out
+
+        def _f(v):
+            try:
+                if v is None or v == "":
+                    return None
+                return float(v)
+            except Exception:
+                return None
+
+        out["temp"] = _f(d.get("temp"))
+        out["tmax"] = _f(d.get("tmax"))
+        out["tmin"] = _f(d.get("tmin"))
+        try:
+            out["code"] = int(d.get("code"))
+        except Exception:
+            out["code"] = -1
+        out["city"] = str(d.get("city") or "")
+        return out
 
     def _load_cache(self):
         """返回缓存里的天气；超过 2 天直接当没有（顺带把过期文件删了）"""
@@ -10164,42 +10186,60 @@ class ThermoWidget(QWidget):
                 except Exception:
                     pass
                 return None
-            d = blob.get("data")
-            return d if isinstance(d, dict) and d.get("temp") is not None else None
+            d = self._model(blob.get("data"))
+            return d if d.get("temp") is not None else None
         except Exception:
             return None
 
     def _fetch(self):
         try:
-            d = weather_data("", self.cfg.get("city") or "")
+            d = self._model(weather_data("", self.cfg.get("city") or ""))
         except Exception:
-            d = None
-        if d:
+            d = self._model(None)
+        if d.get("temp") is not None:
+            # 有网：换新值，同时留一份缓存给断网时用
             self.data = d
             self.err = ""
             self.stale = False
             self._save_cache(d)
             try:
+                # 再往配置里记一份「最后一次成功的值」：缓存文件被删/写坏也还有底
+                self.cfg["thermo_last"] = {k: d.get(k) for k in ("code", "temp", "tmax", "tmin", "city")}
+                save_cfg(self.cfg)
+            except Exception:
+                pass
+            try:
                 if not self.isVisible() and self.cfg.get("thermo_on", True):
-                    self.show()            # 之前因为缓存过期藏起来了，现在有网再露出来
+                    self.show()            # 之前藏起来了，现在有网再露出来
                     self.raise_()
             except Exception:
                 pass
         else:
+            # 没网 / 接口抽风：先顶上断网前的缓存；连缓存都没有也不藏，
+            # 就挂一个「离线」的空壳（数值留白），等联网了自己换回来
             self.stale = True
             cd = self._load_cache()
             if cd:
-                self.data = cd              # 断网：用断网前那次的数据顶着
+                self.data = cd
                 self.err = ""
             else:
-                # 没网 + 缓存超过 2 天（或压根没缓存）：干脆藏起来，别挂个假温度
-                self.data = None
-                self.err = "没网，查不到"
-                dbg("温度计：断网且缓存超过 %.0f 天，先藏起来" % self._CACHE_DAYS)
-                try:
-                    self.hide()
-                except Exception:
-                    pass
+                # 缓存文件也没了：退一步用配置里记着的最后值（写死在 config_girl.json 里，
+                # 不会因为断网、清缓存、换目录就丢），再不行才挂「离线」空壳
+                last = self._model(self.cfg.get("thermo_last"))
+                if last.get("temp") is not None:
+                    self.data = last
+                    self.err = ""
+                    dbg("温度计：断网且没缓存文件，用配置里的最后值 %.1f° 顶着" % float(last["temp"]))
+                else:
+                    self.data = {"code": -1, "temp": None, "tmax": None,
+                                 "tmin": None, "city": str(self.cfg.get("city") or "")}
+                    self.err = "离线"
+                    dbg("温度计：没网也没可用缓存，先显示「离线」（不隐藏、不报错）")
+        # 断网时更勤快地问一句（1 分钟一次），一连上就立刻换回真值
+        try:
+            self.timer.start(60 * 1000 if self.stale else 10 * 60 * 1000)
+        except Exception:
+            pass
         self.sig_done.emit()
 
     # ---------- 画 ----------
@@ -10224,9 +10264,10 @@ class ThermoWidget(QWidget):
             p.drawRoundedRect(QRectF(1.0, 1.0, W - 2, H - 2), 11, 11)
             p.setPen(Qt.NoPen)
 
-        d = self.data
+        d = self.data if isinstance(self.data, dict) else None
+        t_now = d.get("temp") if d else None
         # 左上：天气图标
-        self._icon(p, (d["code"] if d else -1), 13.0, 13.0, 7.5)
+        self._icon(p, int(d.get("code") if d else -1), 13.0, 13.0, 7.5)
 
         # 左下：迷你温度计（管 + 球 + 水银）
         tmin_s, tmax_s = -20.0, 45.0
@@ -10238,7 +10279,11 @@ class ThermoWidget(QWidget):
         p.setBrush(QColor(255, 255, 255, 26))
         p.drawRoundedRect(QRectF(cx - tube_w / 2, top_y, tube_w, bot_y - top_y), 3, 3)
         p.drawEllipse(QPointF(cx, ball_cy), ball_r, ball_r)
-        t = d["temp"] if d else tmin_s
+        t = t_now if t_now is not None else tmin_s
+        try:
+            t = float(t)
+        except Exception:
+            t = tmin_s
         t = max(tmin_s, min(tmax_s, t))
         if t < 10:
             c1, c2 = QColor(80, 170, 255), QColor(140, 210, 255)
@@ -10251,18 +10296,18 @@ class ThermoWidget(QWidget):
         grad.setColorAt(1, c2)
         p.setBrush(QBrush(grad))
         p.drawEllipse(QPointF(cx, ball_cy), max(1.6, ball_r - 1.8), max(1.6, ball_r - 1.8))
-        if d:
+        if t_now is not None:
             span = bot_y - top_y - 2
             fill_y = bot_y - (t - tmin_s) / (tmax_s - tmin_s) * span
             p.drawRoundedRect(QRectF(cx - (tube_w - 2.4) / 2, fill_y,
                                      tube_w - 2.4, ball_cy - fill_y + 2), 1.6, 1.6)
 
         # 右侧：温度大数字
-        if d:
+        if t_now is not None:
             p.setPen(QColor(255, 255, 255, 240))
             p.setFont(QFont("Microsoft YaHei", 8, QFont.Bold))
             p.drawText(QRectF(20, 5, W - 22, 16), Qt.AlignLeft | Qt.AlignVCenter,
-                       "%.0f°" % d["temp"])
+                       "%.0f°" % t)
             p.setPen(QColor(255, 255, 255, 150))
             p.setFont(QFont("Microsoft YaHei", 4.6))
             city = str(d.get("city") or "")
@@ -10288,7 +10333,22 @@ class ThermoWidget(QWidget):
 
     def paintEvent(self, _e):
         if self.square:
-            self._paint_square()
+            try:
+                self._paint_square()
+            except Exception:
+                # 画崩了也不能让整个程序倒：退回「离线」空壳，再画一行占位字
+                dbg("温度计绘制异常：" + traceback.format_exc()[-300:])
+                self.data = {"code": -1, "temp": None, "tmax": None,
+                             "tmin": None, "city": ""}
+                self.err = "离线"
+                try:
+                    p = QPainter(self)
+                    p.setPen(QColor(255, 255, 255, 160))
+                    p.setFont(QFont("Microsoft YaHei", 5))
+                    p.drawText(self.rect(), Qt.AlignCenter, "温度计")
+                    p.end()
+                except Exception:
+                    pass
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
@@ -12079,7 +12139,7 @@ class PetWindow(QWidget):
             except Exception:
                 pass
             try:
-                if self.cfg.get("thermo_on", True):
+                if THERMO_ENABLED and self.cfg.get("thermo_on", True):
                     QTimer.singleShot(1200, self.open_thermo)
             except Exception:
                 dbg("温度计建不起来：" + traceback.format_exc()[-300:])
@@ -12128,13 +12188,67 @@ class PetWindow(QWidget):
             if cfg.get("danmu_on") and cfg.get("danmu_rect"):
                 self.danmu_reader = DanmuReader(self.sig_danmu.emit)
                 self.danmu_reader.start()
+        # 右键菜单：不靠窗口事件（个别系统上右键根本送不进分层窗），
+        # 自己每 60ms 看一眼右键——只读 GetAsyncKeyState + 光标位置，不装任何钩子
+        self._r_btn = False
+        self._r_open = False
+        self._r_tm = QTimer(self)
+        self._r_tm.setInterval(60)
+        self._r_tm.timeout.connect(self._poll_right_click)
+        if not preview:
+            self._r_tm.start()
         self.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.customContextMenuRequested.connect(lambda p: self.menu().exec(self.mapToGlobal(p)))
+        self.customContextMenuRequested.connect(self._ctx_requested)
         self.setAcceptDrops(True)
         self.drop_hint = False
         dbg("窗口构造完成 %.2fs" % (time.time() - _t_build))
 
     # ---------------- 形象 ---------------- #
+    def _ctx_requested(self, p):
+        """CustomContextMenu 给的是窗口内坐标，转成屏幕坐标"""
+        try:
+            self._popup_menu(self.mapToGlobal(p))
+        except Exception:
+            dbg("右键菜单弹不出来：" + traceback.format_exc()[-800:])
+
+    def _popup_menu(self, global_pos):
+        """开右键菜单。global_pos 是屏幕坐标。建菜单时任何一步出错都要留痕。"""
+        if getattr(self, "_r_open", False):
+            return
+        try:
+            m = self.menu()
+            self._r_open = True
+            try:
+                m.exec(global_pos)
+            finally:
+                self._r_open = False
+        except Exception:
+            self._r_open = False
+            dbg("右键菜单弹不出来：" + traceback.format_exc()[-800:])
+
+    def contextMenuEvent(self, e):
+        """键盘菜单键 / 系统合成的右键事件也走到同一个入口"""
+        try:
+            self._popup_menu(e.globalPos())
+        except Exception:
+            pass
+        e.accept()
+
+    def _poll_right_click(self):
+        """自己盯着右键：光标在桌宠身上按下右键就开菜单（不依赖窗口事件）"""
+        try:
+            if self._r_open:
+                return
+            down = bool(ctypes.windll.user32.GetAsyncKeyState(2) & 0x8000)   # VK_RBUTTON
+            if down and not self._r_btn:
+                p = QCursor.pos()
+                if self.frameGeometry().contains(p):
+                    self._r_btn = True
+                    self._popup_menu(p)
+                    return
+            self._r_btn = down
+        except Exception:
+            self._r_btn = False
     def reload_image(self):
         self.img = None
         self.img_open = None
@@ -12521,11 +12635,26 @@ class PetWindow(QWidget):
             dbg("托盘菜单打不开：" + traceback.format_exc()[-200:])
 
     def make_icon(self):
-        # 优先用角色头像（icon_girl.png / icon_boy.png），没有才画占位笑脸
+        # 优先用角色头像（icon_girl.png / icon_boy.png），没有才画占位笑脸。
+        # 找的位置包含 exe 旁边、PyInstaller 解包目录、onedir 的 _internal，
+        # 免得打包版因为路径不对又退回那个「默认 LOGO」的扁脸。
         slot = (INSTANCE or {}).get("slot") or "girl"
+        roots = [BASE]
+        try:
+            _mei = Path(getattr(sys, "_MEIPASS", "") or "")
+            if str(_mei) not in ("", "."):
+                roots.append(_mei)
+        except Exception:
+            pass
+        roots.append(BASE / "_internal")
         for name in (f"icon_{slot}.png", "icon_girl.png"):
-            fp = BASE / name
-            if fp.exists():
+            for root in roots:
+                fp = root / name
+                try:
+                    if not fp.exists():
+                        continue
+                except Exception:
+                    continue
                 pm = QPixmap(str(fp))
                 if not pm.isNull():
                     return QIcon(pm)
@@ -13737,8 +13866,9 @@ class PetWindow(QWidget):
         # 是菜单的骨头，不该给关掉；cfg 里的 menu_portrait 与 toggle_menu_portrait() 留着不动。
         # 「保持在最上层」「固定位置」两条已删（2026-12-15）：她本来就钉在最上层；
         # 锁不锁直接点桌面右前角那颗锁图标，不用再占一行。
-        _sw("温度计（固定方形小卡）", self.cfg.get("thermo_on", True),
-            self.toggle_thermo, "开：她身边挂一块温度小卡")
+        if THERMO_ENABLED:
+            _sw("温度计（固定方形小卡）", self.cfg.get("thermo_on", True),
+                self.toggle_thermo, "开：她身边挂一块温度小卡")
         m.addSeparator()
         # 绿色代码墙也升到一级（原来埋在「形象与外观」最底下，找不到）
         # 「└ 模型思考时把想法滚到墙上」那条已删（2026-12-15）：墙开着就照配置里的
@@ -14039,6 +14169,8 @@ class PetWindow(QWidget):
 
     def _maybe_menu_hint(self, m):
         """头两回右键：在菜单边上放一段「按住上下拖就能换位置」的小动画"""
+        if not HINTS_ENABLED:
+            return          # 引导卡已全部停用
         try:
             n = int(self.cfg.get("menu_drag_hint", 0) or 0)
         except Exception:
@@ -14409,11 +14541,13 @@ class PetWindow(QWidget):
 
     # ---- 背景墙（主题墙；位置规矩跟代码墙一样，透明度走菜单第二行那个滑块） ----
     def wall_theme(self):
-        """现在用的是哪个主题（空串＝没开）"""
+        """现在用的是哪个主题：matrix＝绿色代码幕墙（默认），空串＝都没开"""
         t = self.cfg.get("wall_theme")
         if t is None:                       # 老配置：以前只有一个 snow_wall 开关
             t = "snow" if self.cfg.get("snow_wall") else ""
-        return t if t in WALL_THEMES else ""
+        if t in WALL_THEMES:
+            return t
+        return "matrix" if self.cfg.get("code_rain", True) else ""
 
     def wall_alpha(self):
         """墙的透明度：0.10 ~ 0.90"""
@@ -14435,8 +14569,26 @@ class PetWindow(QWidget):
             save_cfg(self.cfg)
 
     def set_wall_theme(self, theme, silent=False):
-        """换主题：同一个窗口换个画法，不用关开关；空串＝关掉"""
+        """换主题：同一个窗口换个画法，不用关开关。
+        "matrix"＝绿色代码幕墙（默认，走 code_rain 那面墙）；空串＝两面都关。"""
         theme = theme if theme in WALL_THEMES else ""
+        if theme == "matrix":                  # 绿码幕墙：收掉粒子墙，改由代码墙顶上
+            self.cfg["wall_theme"] = ""
+            self.cfg["snow_wall"] = False
+            save_cfg(self.cfg)
+            cv = getattr(self, "wall_win", None)
+            if cv is not None:
+                cv.stop()
+                try:
+                    cv.close()
+                except Exception:
+                    pass
+                self.wall_win = None
+            if not self.cfg.get("code_rain", True) or getattr(self, "rain_win", None) is None:
+                self.toggle_code_rain(True)
+            if not silent:
+                self.toast("背景墙：绿色代码幕墙")
+            return
         self.cfg["wall_theme"] = theme
         self.cfg["snow_wall"] = (theme == "snow")      # 老字段跟着走，旧版读得懂
         save_cfg(self.cfg)
@@ -15715,6 +15867,16 @@ class PetWindow(QWidget):
     def open_thermo(self):
         """把温度计摆出来：绑着萌宠就跟着角走，没绑就用上次拖到的位置。
         顺手清掉可能残留的第二个温度计（老进程 / 重建窗口留下的），只留一个。"""
+        if not THERMO_ENABLED:
+            # 模块已停用：把老配置里残留的温度计窗口一并收掉
+            try:
+                for w in list(QApplication.topLevelWidgets()):
+                    if isinstance(w, ThermoWidget):
+                        w.hide()
+                        w.deleteLater()
+            except Exception:
+                pass
+            return
         try:
             for w in list(QApplication.topLevelWidgets()):
                 if isinstance(w, ThermoWidget) and w is not getattr(self, "thermo", None):
@@ -15761,6 +15923,8 @@ class PetWindow(QWidget):
 
     def _thermo_hint_show(self):
         """只有鼠标在天气模快上停够半秒，才把这张引导图叫出来（平时不自己弹）"""
+        if not HINTS_ENABLED:
+            return          # 引导卡已全部停用
         th = getattr(self, "thermo", None)
         if th is None or not th.isVisible():
             return
@@ -15929,6 +16093,8 @@ class PetWindow(QWidget):
 
     # ---- 鼠标在图标上停一会儿：冒一句「按小键盘 . 弹出聊天框」 ---- #
     def _orb_tip_arm(self):
+        if not HINTS_ENABLED:
+            return          # 引导小纸条已停用
         t = getattr(self, "_orb_tip_t", None)
         if t is None:
             t = QTimer(self)
@@ -17146,15 +17312,14 @@ class PetWindow(QWidget):
         self._sel_try_hook()
 
     def _sel_try_hook(self):
-        try:
-            h = _MouseHook()
-            h.drag_done.connect(self.on_sel_drag)
-            if h.start():
-                self._sel_hook = h
-            else:
-                dbg("划词翻译：鼠标钩子没装上（不影响其它功能）")
-        except Exception as e:
-            dbg("划词翻译起不来：%r" % (e,))
+        """全局鼠标钩子已取消。
+
+        低层鼠标钩子（WH_MOUSE_LL）会把全系统每一次鼠标移动都先送进本进程的
+        Python 回调，主线程一忙光标就发飘（CPU 反而很低）。为了不拖慢整机鼠标，
+        这里直接不装：划词自动翻译不再自动触发，其它功能不受影响。
+        """
+        self._sel_hook = None
+        dbg("划词翻译：全局鼠标钩子已取消（不拖慢鼠标），不再自动触发")
 
     def _own_window_under_cursor(self):
         """光标是不是落在自己的窗口上（在桌宠/聊天窗/翻译窗上划，别翻）"""
@@ -18289,6 +18454,15 @@ class PetWindow(QWidget):
         auto=False：打开但先不自动扫（首次启动自动弹时用，免得一开就十几项子进程）"""
         try:
             import env_check
+            # 依赖/模型的联网走面板自己的「小门」（env_net，默认开），
+            # 不再去动主程序那颗「联网」灯——两套开关互不干扰。
+            try:
+                if "env_net" not in self.cfg:
+                    self.cfg["env_net"] = True
+                    save_cfg(self.cfg)
+                env_check.NET_DOOR["on"] = bool(self.cfg.get("env_net", True))
+            except Exception:
+                dbg("环境面板：联网小门初始化失败：" + traceback.format_exc()[-160:])
             old = getattr(self, "_env_dlg", None)
             if old is not None:
                 try:
@@ -19504,6 +19678,25 @@ class PetWindow(QWidget):
             return False
 
     def quit_app(self):
+        # 依赖/模型正在装的时候先拦一下：这时候退出，会把环境装成半截
+        try:
+            import env_check
+            if env_check.BUSY.get("on"):
+                from PySide6.QtWidgets import QMessageBox as _MB
+                r = _MB.question(
+                    self, "依赖 / 模型还在安装",
+                    "现在退出会中断安装，可能留下装一半的依赖或模型（下次还得重来）。\n\n"
+                    "建议等它装完再退。真要现在退出吗？",
+                    _MB.No, _MB.No)
+                if r != _MB.Yes:
+                    self.toast("好，先不退出，等它装完")
+                    return
+                try:
+                    env_check.BUSY["on"] = False
+                except Exception:
+                    pass
+        except Exception:
+            pass
         # 记住位置，然后走「道别 → 滑出右边 → 退出」的动画
         self.cfg["x"], self.cfg["y"] = self.x(), self.y()
         save_cfg(self.cfg)
@@ -19554,6 +19747,8 @@ class PetWindow(QWidget):
         t.start()
 
     def _show_wheel_hint(self):
+        if not HINTS_ENABLED:
+            return          # 引导卡已全部停用
         try:
             if self.cfg.get("pet_locked"):
                 return
@@ -19614,6 +19809,18 @@ class PetWindow(QWidget):
                 return
             self._drag_off = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
             e.accept()
+
+    def mouseDoubleClickEvent(self, e):
+        """备用入口：右键菜单被系统吃掉时，双击她也能开同一个菜单"""
+        if e.button() == Qt.LeftButton and not self.cfg.get("pet_locked"):
+            try:
+                self._drag_off = None
+                self._popup_menu(e.globalPosition().toPoint())
+            except Exception:
+                dbg("双击开菜单失败：" + traceback.format_exc()[-500:])
+            e.accept()
+            return
+        super().mouseDoubleClickEvent(e)
 
     def mouseMoveEvent(self, e):
         if self._lock_press:        # 按在锁上拖着走：不算拖窗
@@ -20229,6 +20436,21 @@ def _main_inner():
         render_preview(target)
         return
     cfg = load_cfg()
+    # 联网默认打开：老配置里如果是「断网」，也在这版装好后自动打开一次
+    # （认安装包写的 install_marker.txt，每次重装都会重新打开，免得装依赖时被自家开关挡住）
+    try:
+        _mk = ""
+        _mkp = BASE / "install_marker.txt"
+        if _mkp.exists():
+            _mk = _mkp.read_text(encoding="utf-8", errors="ignore").strip()
+        if (not cfg.get("net_allowed", True)) or (_mk and cfg.get("net_seen_marker") != _mk):
+            cfg["net_allowed"] = True
+            if _mk:
+                cfg["net_seen_marker"] = _mk
+            save_cfg(cfg)
+            dbg("启动：联网灯已打开（默认开）")
+    except Exception:
+        dbg("启动：联网开关处理失败：" + traceback.format_exc()[-160:])
     LANG["v"] = str(cfg.get("lang") or "zh")   # 界面语言跟着配置走，默认中文
     #   没 Key 一律本地（以前打包版默认云端，第一次启动下拉就亮在云端，一打字就 401）；
     #   有 Key 则第一次自动切到云端，之后尊重用户手动选择。
@@ -20311,16 +20533,30 @@ def _main_inner():
         except Exception:
             pass
         return
-    _first_run = not cfg.get("env_intro")
+    # 首次启动：把「依赖环境安装」面板摆到面前。
+    # 判定方式除了老配置里的 env_intro，还认安装包写的 install_marker.txt——
+    # 这样每次重新安装/覆盖安装后，哪怕 config_girl.json 是老配置（env_intro 已经是 1），
+    # 也会再弹一次，不会出现「装了新包却看不到环境检测」。
+    _marker = ""
+    try:
+        _mp = BASE / "install_marker.txt"
+        if _mp.exists():
+            _marker = _mp.read_text(encoding="utf-8", errors="ignore").strip()
+    except Exception:
+        _marker = ""
+    _first_run = (not cfg.get("env_intro")) or (bool(_marker) and cfg.get("env_seen_marker") != _marker)
     if cfg.get("intro", True):
         QTimer.singleShot(250, w.play_intro)
     # 第一次打开：直接把「依赖环境安装」面板摆到面前，省得她自己干坐着、人在旁边干瞪眼
     if _first_run:
         cfg["env_intro"] = 1
+        if _marker:
+            cfg["env_seen_marker"] = _marker
         try:
             save_cfg(cfg)
         except Exception:
             pass
+        dbg("首次启动：4 秒后把环境检测面板摆出来（marker=%s）" % (_marker or "无"))
         QTimer.singleShot(4000, lambda: w.open_env_check(auto=False))
     # 本地模型预热：默认不做。想开就勾右键菜单里的「启动时预热本地模型」，
     # 而且只在 11434 上已经有服务时预热 —— 绝不在启动阶段去拉起 ollama

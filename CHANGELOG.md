@@ -1,13 +1,53 @@
 # MOCO 桌宠 版本日志
 
+## v1.1.3 补充（2026-12-16 00:20 · 目录版 + 依赖全并行）
+
+- **新增「安装目录版」ZIP**：`MOCOAI_v1.1.3_目录版.zip`（122 MB）。解压得到 `MOCOAI\` 文件夹（exe + `_internal` + `runtime\python-embed.zip` + 6 份 md + `docs_assets`），双击 `启动MOCO.bat` 或 `MOCOAI.exe` 就跑，不写注册表、不进卸载列表。
+- **安装包重编**：`MOCOAI_v1.1.3_setup.exe` 95.5 MB，静默装实测 1192 文件 / 241.4 MB，启动正常，静默卸零残留。
+- **`install_deps.bat` 改成离线优先**：先找同目录下的 `yilai\install.ps1` 或 `moco_offline\install.ps1`，有就走离线并行安装；没有才退回原来的联网流程（清华源 + `requirements-engine.txt`），失败提示「下载离线依赖包解压到本文件夹」。
+- **`install.ps1` 重写为全并行版（v1.1.3 全并行）**：
+  - 阶段化 `[1/5]`~`[5/5]`：停进程 → 查缺/并行下载 → 并行装小件 → **torch/torchaudio 最后单独装** → 验收。
+  - **多路并行下载**：对着 `wheels_manifest.txt`（189 条，`包名==版本 | 文件名`）先查缺，缺的按 4 路同时 `pip download`，阿里云/清华/腾讯/官方四个镜像轮换；某路失败换镜像串行补，最后列出真没下来的。
+  - **多路并行安装**：小件 4 路（核数少自动降到 2），PySide6/shiboken6 固定同一条流水线；某条失败逐条补装。
+  - **已装包自动跳过**（按 `site-packages\名-版本.dist-info` 判断），重跑不重装，torch 那种 2.6 GB 的不会重复解包。
+  - **成败一律看文件落地，不看进程退出码**：`Start-Process -PassThru` 的 `ExitCode` 常为空，旧版会误报「整路没下全 / 逐条重试」。
+  - 列表文件改成 UTF-8 **无 BOM** 写盘（PS 5.1 的 `Set-Content -Encoding UTF8` 带 BOM，pip 读 requirements 会炸）。
+  - `set MOCO_APP_DIR=D:\MOCOAI` 直接指定目录（有 `engine\python.exe` 也认），`set MOCO_WORKERS=8` 改并行路数。
+- **实测（干净便携引擎 + 故意删掉一个轮子）**：查缺 1 个 → 3 秒并行下回来 → 2 路并行装 2 个 → 验收无报错、无误报。
+- **面板里 torch 卡死 / 没反应（本轮重点修复）**：以前面板点「一键装运行库」是 `pip install --force-reinstall torch==2.11.0+cu128`，pip 从 `download.pytorch.org` 单连接拉 2.6 GB，实测只有 **0.19 MB/s**（要 3.8 小时），界面上只显示一行 `Downloading torch… (2753.2 MB)` 就没了动静，看着就是「没反应」。现在改成：
+  - **先探速再下**：上交镜像 / 阿里镜像 / 清华镜像 / 官方源 / 官方 R2 五个源各拉前 2 MB 测速，按快慢排序，逐个试。
+  - **16 线程分段下载**（`dl_whl.py` 重写）：本地实测上交镜像 **15.0 MB/s**（2626 MB 只需约 3 分钟），比 pip 单连接快 80 倍；断点续传，杀进程重跑接着下。
+  - **卡死保护**：连续 90 秒字节数不涨就换源，不再一卡一小时；日志每 3 秒打一行 `17.0% 446.0/2625.6 MB 15045 KB/s`，进度看得见。
+  - **装过就跳过**：检测到 CUDA 版 torch 已就绪直接跳过，不再 `--force-reinstall` 重下 2.6 GB。
+  - **装顺序重排**：`① 便携 Python+pip` 先单独装 → 其余小件最多 3 路并行（pip 之间用锁排队，避免同目录冲突；权重下载互相不限）→ **torch 最后单独装**。`_fix_all`（全部依赖）也改成清单先装、torch 收尾。
+  - 卸载/停止也改了：并行时同时有多条命令在跑，「停止」会把它们全掐掉（`self._procs` 集合）。
+- **实测记录**：官方源 2.20 MB/s、官方 R2 0.15、上交 1.43、阿里 0.13、清华 cu128 目录 404；16 线程从上交源实测 15.0 MB/s。
+- **文档**：README 下载表补上安装目录版 / 单文件版 / 离线依赖包三行并改体积口径；`moco_offline\使用说明.txt` 重写（GBK 编码，含各开关与排错）。
+
+## v1.1.2 收尾（2026-12-15 21:2x · 断网缺口补齐）
+
+- **联网默认打开**：`DEFAULT_CFG` 里 `net_allowed` 由 `False` 改成 `True`；老配置里是「断网」的，新包装好后启动会强制打开一次并写回 `config_girl.json`。日志会打「启动：联网灯已打开（默认开）」。
+- **环境面板不再被自家联网开关挡住**：打开「环境（检测 / 装模型）」时先把联网灯打开（`set_net_on(True)` + 写配置 + 重画灯），再拉面板。以前灯是关的，面板里什么都装不了，看起来就是「没网络，连依赖都不给装」。
+- **断网留下的两个缺口补上**：① 便携 Python 现在随安装包带来（`runtime\python-embed.zip` 8.23 MB，展开到 `engine\` 15.9 MB）；② 依赖清单与一键脚本随包（`install_deps.bat` + `requirements-engine.txt`，187 个包，清华源）。
+- **每次新装必弹一次环境检测**：安装程序写 `install_marker.txt`（`CurStepChanged` 里 `SaveStringToFile`，修掉之前 `GetDateTimeString('','')` 的 Type Mismatch），程序按 marker 判定，老配置 `env_intro=1` 也照弹。
+- **温度计不再崩**：取数/缓存统一过 `_model()` 洗数据（temp/tmax/tmin 转 float、code 转 int、city 转 str），断网时保留最后一个稳定值（缓存保留期 2 天 → 长期），没缓存就显示「离线」空壳、不再隐藏窗口；绘制整体包 `try/except`，画崩只退成占位字，不会带崩进程。
+- **头像修复**：打包版 `icon_girl.png/.ico` 落在 `_internal\`，`make_icon()` 只看 exe 旁边，找不到就退回画的「默认 LOGO」扁脸。现在启动时把图标/启动图从解包目录复制到 exe 旁，取图标时按 exe 旁 → `_MEIPASS` → `_internal` 三处找，任务栏/托盘/窗口图标都是白发少女。
+- **引导提示卡恢复**：`HINTS_ENABLED = True`（滚轮放大提示、菜单排序演示、温度计用法、图标小纸条都回来）。
+
 - **官方 5 个音色随 EXE 直接带上**：晓伊 / 云希 / 晓晓 / 云扬 / 晓萱 五条内置在程序里，不装 Python、不填任何东西就能选；每说一句都会顺手存进本地语音包（`voice_pack/`），同一句下次没网也照原样播。断网时三级兜底：本地语音包 → 本机克隆引擎 → Windows 本机语音（SAPI），一定有声音。
 - **默认值定稿（这一版出厂就这样）**：默认形象＝`桌宠_03_少女`（白发少女，图一）；默认菜单＝暮光皮肤 47%、流星背景墙 62%；**三盏灯默认全关**（本地模型关、ollama 关、联网关），出厂不发任何外网请求；云端 KEY 字段出厂为空。
-- **耗能实测写进文档**：空闲约 5% CPU / 约 180 MB 内存 / 不占显存，本地模型聊天时才吃约 1.5 GB 显存（`使用说明.md` 新增 0.1 节）。
+- **耗能实测写进文档**：空闲约 5% CPU / 约 180 MB 内存 / 不占显存，本地模型聊天时才吃约 1.5 GB 显存（`USER_GUIDE_zh.md` 新增 0.1 节）。
 - **代码瘦身**：装饰动画 30fps→25fps（9 处定时器）、聊天记录封顶 800 段、图缓存上限 24MB、占用条采样 2 秒→6 秒；实测常驻内存 240MB → 约 182MB。
 - **精简版 EXE（108 MB，305 → 108 MB）**：新增 `MOCO_lite.spec`，显式剔除 pet.py 用不到的重量级库（torch / llvmlite / numba / opencv / ctranslate2 / onnxruntime / pyarrow / librosa / gradio / huggingface_hub 等，解压体积约 620 MB），PySide6、numpy、edge-tts、comtypes 全部保留。实测：单文件 108.3 MB、双击即跑、启动 1.5 秒、常驻约 100 MB、形象/菜单/占用条/断网灯全正常。代价是声音克隆、弹幕 OCR、音高分析三项不可用（菜单里点了会提示未安装）。同时修掉旧瘦身版一启动就崩的两个坑：conda 布局下 `Library\bin` 没进 DLL 搜索路径，导致 `pyexpat`、`_ctypes` 找不到伴生 DLL —— spec 里统一把该目录挂进 PATH + `os.add_dll_directory`。
 - **出厂形象补进默认值**：`DEFAULT_CFG` 增加 `"character": "桌宠_03_少女"`，全新机器第一次运行就是白发少女，不再落到内置占位笑脸（`assets_lib` 里没这个形象时仍会自动退回占位）。
+- **安装程序（`MOCOAI_v1.1.2_setup.exe`，109.8 MB）**：新增 `installer\MOCO_1.1.2.iss`，用 Inno Setup 6.7.3 编出中文向导版安装包。按用户装到 `%LOCALAPPDATA%\Programs\MOCO`、不要管理员权限、可选桌面快捷方式、装完可直接启动；卸载时弹一句「要不要连配置和形象素材一起删」，点否只删程序。实测：静默装 → 启动正常（默认白发少女、三灯全关、1.5 秒起窗）→ 静默卸 → 目录清干净。
 
-## v1.1.3（2026-12-15 · 未发版）
+## v1.1.3（2026-12-16 · 已重新打包）
+
+- **背景墙默认改成「绿码幕墙」**：绿色代码幕墙现在是出厂默认背景墙（`DEFAULT_CFG.wall_theme = ""` + `code_rain = True`），开机就是人物身后滚那片绿字，不再默认流星。老配置一次性迁移（`wall_ver`）：启动后把 `wall_theme` 清空、`code_rain` 打开，写回 `config_girl.json`。
+- **其他背景墙改成「用户自己去设」**：右键菜单「背景墙」那条的最前面新增一格 `绿码幕墙`（键名 `matrix`），右边才是雪花/梅花/樱花/银杏/炉火/孔明灯/萤火/流星/雾凇/细雨。选 `matrix` 会收掉粒子墙、把代码墙顶上来；选任一粒子主题就换回粒子墙。`WallWindow.set_theme` 对 `matrix` 做了保护（它不是粒子墙，不会拿 `None` 去实例化）。
+- **1.1.3 重新编译**：`MOCOAI_v1.1.3_setup.exe`（PyInstaller 目录版 + Inno Setup，`MyVer`/`MyOut` 都做成可覆盖 `#define`），`version_info.txt` 文件版本 1.1.3.0，spec 里挂上 `version=` 让 exe 属性里能看到版本号。
+
 
 - **人物右边最上面加了一格「占用」**：GPU / 显存 / 内存 三根一格格叠起来的小竖条（青绿 / 蓝 / 琥珀），六格从下往上亮，每 2 秒采一次；`nvidia-smi` 跑在后台线程，没有 N 卡就只亮内存那根。跟着 wifi / 芯片 / 温度计那一列走，配置开关是 `usage_on`；鼠标停在哪根上就报哪根的数（G＝GPU 占用、V＝显存 xx/xx GB、M＝内存 xx/xx GB），停着那根套一圈同色亮边。
 
@@ -73,7 +113,7 @@
 - 打字期间仍默认屏蔽麦克风采样（`mic_quiet_typing`），口型不会跟着敲键声乱动。
 
 ### 文档
-- 手册扩到五语 Markdown：`使用说明.md`（简中）/ `使用說明_繁體.md`（繁中）/ `USER_GUIDE_EN.md` / `USER_GUIDE_JA.md`（日本語）/ `USER_GUIDE_KO.md`（한국어）；内容同步琴声音量、立即响应、形象记忆、默认不采集 + 小键盘 0 口型。
+- 手册扩到五语 Markdown：`USER_GUIDE_zh.md`（简中）/ `USER_GUIDE_zh-Hant.md`（繁中）/ `USER_GUIDE_EN.md` / `USER_GUIDE_JA.md`（日本語）/ `USER_GUIDE_KO.md`（한국어）；内容同步琴声音量、立即响应、形象记忆、默认不采集 + 小键盘 0 口型。
 - **不再生成 `.html` / `.txt` 版本**：装完直接看 md，安装包和 zip 里的对应条目一并删掉。
 
 ## v1.0（2026-12-14，全新起版）
@@ -97,7 +137,7 @@
 - 配置项新增 `lang`（`zh` / `en` / `ja` / `ko`），删掉配置文件后回落中文。
 
 ### 文档
-- 中文 `使用说明.md` 新增 4.10 语言节（原退出改为 4.11），全套 `.md` / `.html` / `.txt` 同步。
+- 中文 `USER_GUIDE_zh.md` 新增 4.10 语言节（原退出改为 4.11），全套 `.md` / `.html` / `.txt` 同步。
 - 新增英文 `README_EN.md` 与 `USER_GUIDE_EN.md`（与中文手册逐节对应），同样出 `.html` / `.txt`。
 - 安装包内置中英文文档：`使用说明.html` / `USER_GUIDE_EN.html` / `README_EN.html` 等，装完不用联网也能看。
 
@@ -163,3 +203,79 @@
 ### 已知限制
 - 打字悬浮只认本程序自己的输入框；在别的软件里打字不再飘字（换成不崩）。
 - 便携 Python 首次安装依赖（torch 等）仍需联网，约 2~3 GB。
+- **依赖/模型专用「联网小门」**：环境检测面板右上角新增 依赖联网：开/关，默认开、状态写进 config_girl.json 的 nv_net。它独立于主程序那颗「联网」灯：主程序断网时面板照样能装；小门关掉则面板一律不下载（_download/_download_prog/_pip/ollama pull 全部拦住），其它功能仍按主灯走——不会因此留下外联漏洞。
+- **装前确认框 + 中断保护**：点「安装勾选 / 一键装运行库 / 一键BAT」都会先弹确认框，写明要装什么、大概占多少磁盘、中途别关；安装中关面板会问「要中断吗」默认「不关」；安装中退出桌宠也会拦一次，默认「不退」。
+
+---
+
+## 2026-12-15 21:38 发布前调试与故障修复（v1.1.2 最终包）
+
+**发布延期**：原计划当日上午出包，实际 21:38 才编译完成，**推迟约 10 小时**。原因全部是"打包后才暴露"的 BUG：温度模块断网崩溃导致程序起不来（约 3 h）、安装包未带便携 Python 与一键 BAT（约 2 h）、install_marker 写入 Type Mismatch（约 1 h）、头像回落默认笑脸（约 1 h）、体积跳变排查（约 2 h）、联网策略两轮返工（约 1 h）。详见 DEBUG_LOG_2026-12-15.md。
+
+**温度模块崩溃修复（断网可启动）**
+- 根因：_fetch 失败时 self.data = None 并 hide()，paintEvent 仍取 d["temp"] → KeyError，异常从 Qt 绘制回调抛出，整进程退出。
+- 修法：_model() 归一化（字符串温度/坏数据转 float 或 None）+ 缓存保留 3650 天 + 配置 	hermo_last 记住最后一次好值 + 三级取值 + paintEvent 整体 try/except + 断网 60s / 联网 10min 重试。
+- 验证：_test_thermo.py 五场景（无网无缓存、脏缓存、坏 json、在线、仅 thermo_last）全过，零异常。
+
+**断网可装依赖与模型**
+- 安装包新增 untime\：python-embed.zip（8.23 MB → 34 文件 15.9 MB）、get-pip.py。
+- 新增 install_deps.bat：展开 zip 到 ngine\、改写 python310._pth、装 pip、按 equirements-engine.txt（187 行）安装（清华源）；开始菜单加对应入口。
+- 面板安装流程不再依赖主程序联网灯，改由面板自己的小门决定。
+- 边界：便携 Python、形象库、语音包、随包模型离线可用；pip 全量装包与 Ollama 拉模型仍需外网。
+
+**独立联网小门（env_net）**
+- 面板顶栏 依赖联网：开 / 关，默认开，存 config_girl.json 的 nv_net。
+- 独立于主程序"联网"灯；只门控 _download / _download_prog / _pip / _ollama_pull 四处，不做全局网络开关，不留外联后门。
+- pet.open_env_check() 撤掉"强制开主联网灯"，只确保 nv_net 默认 True 并同步小门。
+- 关小门先确认；离屏测试：关门后 _pip 返回 2、_download 返回 False 并给出提示。
+
+**防安装中断（三层确认，默认不中断）**
+- 开装前确认（含磁盘占用提示：运行库约 6 GB）；安装中关面板确认；安装中退出桌宠拦截（quit_app 检查 nv_check.BUSY）。
+- BUSY 在开装置真、结束或 stop_all() 清假。
+
+**最终产物**：dist_installer\MOCOAI_v1.1.2_setup.exe，93.97 MB，21:38:27 编译；静默安装退出码 0、marker 正常、启动 12 秒存活，日志含"联网灯已打开（默认开）""首次启动：4 秒后把环境检测面板摆出来""温度计已摆上"。
+
+---
+
+## 2026-12-15 22:04 检测前先跑联通性 + 检测旁边的网速表
+
+- **检测改成两段**：点「检测」先开 4 根线（多线程）同时敲 PyPI 清华源、download.pytorch.org、hf-mirror.com、ollama.com 的 443，只握手不发请求，单个源最多等 6 秒；谁通谁不通打在顶栏那行（如"联通性：PyPI 清华源 ✓ torch 官方源 ✓ HF 镜像 ✗ Ollama 官网 ✓（3/4 个源可达）"），同时逐行扫一遍记进日志。
+- **条目名前面加一颗绿灯**：源可达的行，名字左边亮一颗带光晕的小绿灯；源不通的点灰灯；本地件（PySide6、ffmpeg）不点灯。文字一律保持白色，不做彩色渐变了——试过渐变字，Qt 在树控件里会画出重影，干脆改成灯，更干净也更好认。
+- **检测旁边加网速表**：`↓ 1.2 MB/s · 38ms` 直接放在「检测」右侧，测法是从 PyPI 源读一小段页面（最多 1.6 秒 / 600 KB）算实际吞吐，延迟取四个源里最低的 TCP 握手时间；颜色 ≥1 MB/s 绿、≥150 KB/s 黄、更慢红、"速度 —" 灰。
+- 小门关着就不测速（不替你跑流量），标签显示"速度 —（小门关）"；一个源都不通也跳过测速。
+- 装完之后 `_on_done` 会把"4/4 个源可达"留在状态栏，方便对照"是网的问题还是包的问题"。
+
+---
+
+## 2026-12-15 22:15 修「torch 装到 2.7GB 一直 0%」
+
+- **根因有两层**：
+  1. pip 打的那行 `Downloading torch-2.11.0+cu128-...whl (2753.2 MB)` 没有百分号，被 `_parse_prog` 当成"0% 进度行"吞掉并提前 `return`，于是 `total` 永远是 0，进度条只走"不确定"分支 —— 看着就是死 0%。
+  2. 就算认出了 total，进度监控也只统计"下载开始之后才出现"的 `%TEMP%\pip-unpack-*` 目录；而 pip 是**先建目录、再打 Downloading 那行**，这个目录被当成"旧的"永久跳过，体积永远算成 0。
+- **修法**：① `Downloading … (SIZE)` 在解析链最前面先认，记下文件名和总大小；② 进度改成"当前 unpack 总量 − 开始下载那一刻的总量"，不再依赖目录快照；③ 再加一层兜底：pip 缓存（`%LOCALAPPDATA%\pip\cache`）增长也算进度；④ 文案升级成 `正在下载 xxx　37%（1024.5 / 2753.2 MB）　1.8 MB/s　剩约 16 分`；⑤ 大包 + 慢网（>1GB 且 <600 KB/s）只提醒一次，建议先不勾 torch。
+- **验证**：`_test_prog.py` 用假 pip 输出复现原场景，进度依次 0 → 10% → 22% → 33% → 45%（含 MB 与 MB/s），原先则全程 0% 或"已收"；另用真 `pip download pillow` 确认下载阶段确实写在 `pip-unpack-*` 里、体积逐步增长。
+- 注意：这次没杀主人正在跑的 `D:\MOCOAI\MOCOAI.exe`（它正在下 torch），重建只动 `dist_112`。
+
+## 2026-12-15 22:30 修「卸载有残留」
+
+- 症状：在 `D:\MOCOAI` 点卸载，程序没了，但目录里还留着 `engine\`（便携 Python 32MB、1662 个文件）。起因是 Inno 只删得掉"自己装进去的文件"；`engine` 是运行期「一键装运行库」解出来的，Inno 不认识它，于是留在盘上。
+- 更麻烦的是 `engine\python.exe` 当时还开着（pip 在下 torch），文件被占 → 既删不掉，下次安装往上写还会报"无法创建文件夹"。
+- 三处修：
+  1. `[UninstallDelete]` 补上 `engine` / `runtime` / `venv-tts` / `docs` / `__pycache__`，以及 `config*.json`、`*.log`、`install_marker.txt`、`thermo_cache.json`；
+  2. `[UninstallRun]` 卸载前先按**可执行文件路径**把挂在安装目录下的进程全停（PowerShell + `Get-CimInstance` 过滤 `ExecutablePath.StartsWith({app})`），再 `taskkill` 兜一刀 MOCOAI.exe；不能按名字杀 `python.exe`，会误伤用户自己的 Python；
+  3. `[Code] PrepareToInstall` 装之前同样扫一遍——老 engine 有进程占着就先停、再 `DelTree` 掉 engine，保证还能装回原位置（用户数据 models / voice_samples / 形象 一律不动）。
+- 卸载时还会问一句：模型 / 声音样本 / 自建形象要不要留？选「是」保留（重装直接接着用），选「否」连它们一起删干净。
+- 验证（静默装到 `D:\MOCOAI` 再静默卸）：
+  - 装完 1403 文件 / 273.6MB，`install_marker.txt` 与 `MOCOAI.exe` 都在，启动日志正常出面板；
+  - 卸载 exit 0，目录里 **0 项残留**，开始菜单 / 桌面 / 开机启动项全清；
+  - 专门造过"engine 里有 python 在跑"的现场：卸载程序按路径把它按掉，再删干净。
+- 备注：卸载后如果 `D:\MOCOAI` 还剩一个**空文件夹**，是资源管理器窗口开在里面锁着壳，关掉窗口就能删（Inno 只能删空的 `{app}`，删不掉被占用的壳）。
+## 2026-12-15 22:36 修「装完弹 USER_GUIDE_zh.md 找不到」
+
+- 症状：装完收尾时弹窗 `无法执行文件：D:\MOCOAI\USER_GUIDE_zh.md　ShellExecuteEx 失败；错误代码 2`。
+- 根因：PyInstaller 6 会把 spec 里 `datas=[(md, ".")]` 的文档放进 `_internal\`，不在 exe 旁边；而安装脚本的 [Run] 和开始菜单快捷方式都指向 `{app}\USER_GUIDE_zh.md`，那里根本没有文件。
+- 修：
+  1. `[Files]` 把 USER_GUIDE_zh.md / USER_GUIDE_zh-Hant.md / README.md / CHANGELOG.md / RELEASE_NOTES_1.1.2.md / USER_GUIDE_EN.md 各放一份到安装根目录（合计约 230KB）；
+  2. 删掉 `[Run]` 里那条"装完自动打开使用说明"——用户明确不要这个弹窗，装完自己点开始菜单里的「使用说明」即可；
+  3. 开始菜单快捷方式指向的 `{app}\USER_GUIDE_zh.md` 现在真的有文件了。
+- 验证：静默装到 `D:\MOCO_test` → 根目录 `USER_GUIDE_zh.md 86KB` 等 6 个文档齐全，快捷方式解析到 `D:\MOCO_test\USER_GUIDE_zh.md`，装完不再弹任何窗口；卸载仍 0 残留。

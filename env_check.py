@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -20,7 +21,7 @@ import urllib.request
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal, QObject, QTimer
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton,
                                QProgressBar, QTextEdit, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout)
@@ -38,6 +39,31 @@ MODELS = BASE / "models"
 HF_HUB = Path.home() / ".cache" / "huggingface" / "hub"
 PIP_MIRROR = "https://pypi.tuna.tsinghua.edu.cn/simple"
 CUDA_INDEX = "https://download.pytorch.org/whl/cu128"
+# pip 自己的下载缓存（大 whl 有时会先落到这里，再解到 pip-unpack-*）
+PIP_CACHE = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "pip" / "cache"
+
+# ── 依赖/模型专用的「联网小门」 ────────────────────────────────────────
+# 它只放行本面板里的下载（pip、便携 Python、模型权重、ollama pull），
+# 跟主程序那颗「联网」灯完全独立：
+#   · 主程序断网 → 面板照样能装（小门开着就行）
+#   · 这个小门关掉 → 面板一律不联网，其它功能仍按主程序那颗灯走
+# 默认是开的；状态记在 config_girl.json 的 env_net 里。
+NET_DOOR = {"on": True}
+# 面板是否正在装东西：主程序退出、面板关闭时要靠它拦一下，避免装一半被砍
+BUSY = {"on": False}
+
+
+def env_net_on():
+    return bool(NET_DOOR.get("on", True))
+
+
+def _door_closed(log, what=""):
+    """小门关着时的统一说法（返回 True 表示已经拦下了）"""
+    if env_net_on():
+        return False
+    if log:
+        log("✘ 面板联网关着，%s不会下载。要装就先把界面上的「依赖联网」点开" % (what or ""))
+    return True
 
 
 def python_exe():
@@ -61,6 +87,8 @@ GET_PIP_URL = "https://bootstrap.pypa.io/get-pip.py"
 
 def _download(url, dst, log=None, timeout=180):
     """下载到 dst；成功返回 True。"""
+    if _door_closed(log, "这个文件"):
+        return False
     try:
         import urllib.request
         if log:
@@ -80,6 +108,8 @@ def _download(url, dst, log=None, timeout=180):
 
 def _download_prog(url, dst, log=None, label="", timeout=60):
     """大文件下载：边走边报百分比（面板实时行 + 代码墙都看得到）"""
+    if _door_closed(log, "这个文件"):
+        return False
     try:
         import urllib.request
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -586,6 +616,8 @@ def _ollama_pull(tag, log=None):
     只有 /api/pull 的流里有真实字节数，才能算百分比。"""
     import json as _j
     import urllib.request as _u
+    if _door_closed(log, "模型"):
+        return 2
     try:
         req = _u.Request("http://127.0.0.1:11434/api/pull",
                          data=_j.dumps({"model": tag, "stream": True}).encode(),
@@ -804,7 +836,7 @@ def _run_stream(cmd, log, timeout=None):
     buf = ""
     tmpdir = tempfile.gettempdir()
     st = {"total": 0, "name": "", "peak": 0, "last": -2, "t": 0.0, "done": False,
-          "lb": 0, "sp": 0.0,
+          "lb": 0, "sp": 0.0, "ubase": 0,
           "known": set(glob.glob(os.path.join(tmpdir, "pip-unpack-*")))}
 
     def _sz(txt):
@@ -816,6 +848,30 @@ def _run_stream(cmd, log, timeout=None):
                                          "G": 1073741824}.get(u, 1))
 
     st["last_out"] = time.time()
+    # pip 26 是先把大 whl 下到自己的 http 缓存里（%LOCALAPPDATA%\pip\cache\http-v2），
+    # 下完才解开到 pip-unpack-*。只盯 unpack 目录的话，2.7 GB 的 torch 从头到尾都是 0%。
+    # 所以再记一份缓存体积当底数，拿增长量算百分比。
+    st["base"] = None
+    st["cache_t"] = 0.0
+    st["cache_v"] = 0
+
+    def _cache_bytes():
+        now = time.time()
+        if now - st["cache_t"] < 1.2:          # 1.2 秒量一次，别把磁盘刷爆
+            return st["cache_v"]
+        st["cache_t"] = now
+        tot = 0
+        try:
+            for root, _d, files in os.walk(str(PIP_CACHE)):
+                for f in files:
+                    try:
+                        tot += os.path.getsize(os.path.join(root, f))
+                    except OSError:
+                        pass
+        except Exception:
+            pass
+        st["cache_v"] = tot
+        return tot
 
     def _watch():
         _quiet = 0
@@ -829,9 +885,10 @@ def _run_stream(cmd, log, timeout=None):
                 _quiet = 0
             cur = 0
             try:
+                # 不排除「已经存在」的目录：pip 是先建 pip-unpack-XXXX 再打
+                # "Downloading …"，按快照排除的话那个目录永远被跳过 → 一直 0%。
+                # 改成「总量 - 开始下载那一刻的总量」，涨多少算多少。
                 for dd in glob.glob(os.path.join(tmpdir, "pip-unpack-*")):
-                    if dd in st["known"]:
-                        continue
                     for root, _dirs, files in os.walk(dd):
                         for f in files:
                             try:
@@ -840,6 +897,10 @@ def _run_stream(cmd, log, timeout=None):
                                 pass
             except Exception:
                 pass
+            cur = max(0, cur - (st["ubase"] or 0))
+            # unpack 目录还没动静，就拿 pip 缓存增长当进度（大文件下载主要卡在这一段）
+            if st["peak"] == 0 and st["total"] > 0 and st["base"] is not None:
+                cur = max(cur, max(0, _cache_bytes() - st["base"]))
             if cur > st["peak"]:
                 st["peak"] = cur
             now = time.time()
@@ -856,8 +917,19 @@ def _run_stream(cmd, log, timeout=None):
                 if tot > 0:
                     pct = max(0, min(99, int(st["peak"] * 100.0 / tot)))
                     st["last"] = pct
-                    _emit_prog(pct, "正在下载 %s　%d%%（%.1f / %.1f MB）%s"
-                               % (st["name"] or "", pct, mb, tot / 1048576.0, sp_txt))
+                    eta = ""
+                    if spd > 0:
+                        left = int((tot - st["peak"]) / spd)
+                        eta = "　剩约 %d 分 %d 秒" % (left // 60, left % 60) if left >= 60 else "　剩约 %d 秒" % left
+                    _emit_prog(pct, "正在下载 %s　%d%%（%.1f / %.1f MB）%s%s"
+                               % (st["name"] or "", pct, mb, tot / 1048576.0, sp_txt, eta))
+                    # 大包 + 慢网：只提醒一次，别让人干等四个小时
+                    if (pct >= 1 and tot > 1024 * 1048576 and spd > 0
+                            and spd < 600 * 1024 and not st.get("hinted")):
+                        st["hinted"] = True
+                        log("· 这个包 %.1f GB，按现在 %.0f KB/s 大概要 %.0f 分钟。"
+                            "嫌慢可以先取消勾选 torch、用 CPU 版，或换个时间段再装。"
+                            % (tot / 1073741824.0, spd / 1024.0, tot / spd / 60.0))
                 else:
                     _emit_prog(-1, "正在下载 %s…　已收 %.1f MB%s" % (st["name"] or "", mb, sp_txt))
             time.sleep(0.4)
@@ -870,6 +942,37 @@ def _run_stream(cmd, log, timeout=None):
         if s:
             st["last_out"] = time.time()
         if not s:
+            return
+        # ⓪ 「Downloading xxx.whl (2753.2 MB)」先认：这行没有百分号，
+        # 但被 _parse_prog 当成 0% 吞掉过，结果 total 永远为 0、进度条死活 0%。
+        mm = re.search(r"Downloading\s+(\S+?)\s*\(([0-9.]+\s*[kKMG]?i?B)\)", s)
+        if mm:
+            last_dl = mm.group(1)[:46]
+            last_pct = -3
+            st["name"] = last_dl
+            st["total"] = _sz(mm.group(2))
+            st["peak"] = 0
+            st["last"] = -2
+            st["known"] = set(glob.glob(os.path.join(tmpdir, "pip-unpack-*")))
+            st["base"] = _cache_bytes()        # 以此刻的缓存体积为 0 点
+            st["cache_t"] = 0.0
+            st["cache_v"] = st["base"] or 0
+            ub = 0                             # unpack 目录此刻的总量（可能已经建好了）
+            try:
+                for dd in glob.glob(os.path.join(tmpdir, "pip-unpack-*")):
+                    for root, _d, files in os.walk(dd):
+                        for f in files:
+                            try:
+                                ub += os.path.getsize(os.path.join(root, f))
+                            except OSError:
+                                pass
+            except Exception:
+                pass
+            st["ubase"] = ub
+            st["lb"] = 0
+            st["t"] = time.time()
+            _emit_prog(0, "正在下载 %s（%s）" % (last_dl, mm.group(2)))
+            log(s[-200:])
             return
         # ① tqdm 那一类（pip / huggingface / ollama）：只喂实时进度行，不往日志刷屏
         p_pct, p_txt = _parse_prog(s)
@@ -896,18 +999,6 @@ def _run_stream(cmd, log, timeout=None):
         tail.append(s)
         if len(tail) > 40:
             tail.pop(0)
-        mm = re.search(r"Downloading\s+(\S+?)\s*\(([0-9.]+\s*[kKMG]?i?B)\)", s)
-        if mm:
-            last_dl = mm.group(1)[:46]
-            last_pct = -3
-            st["name"] = last_dl
-            st["total"] = _sz(mm.group(2))
-            st["peak"] = 0
-            st["last"] = -2
-            st["known"] = set(glob.glob(os.path.join(tmpdir, "pip-unpack-*")))
-            _emit_prog(-1, "正在下载 %s（%s）" % (last_dl, mm.group(2)))
-            log(s[-200:])
-            return
         if ("%" in s or "MB" in s or "GB" in s or "Successfully" in s
                 or "ERROR" in s or "error" in s or "Downloading" in s
                 or "Installing" in s or "Collecting" in s or "Building" in s):
@@ -948,10 +1039,15 @@ def _run_stream(cmd, log, timeout=None):
 
 
 REQ_FILE = BASE / "requirements-engine.txt"     # 照源码版 .venv 导出的全量清单
+WHL_CACHE = BASE / "_whl_cache"                 # torch 这类大轮子先在这里落地，重跑不重下
+_PIP_LOCK = threading.Lock()                    # 同一套 site-packages 不能被两条 pip 同时写
+_PROCS_LOCK = threading.Lock()
 
 
 def _pip(args, log, timeout=1800):
     """跑一次 pip install，参数拼在后面。"""
+    if _door_closed(log, "pip 安装"):
+        return 2
     py = python_exe()
     if not py:
         log("✘ 还没有便携 Python，先勾第一项装上它")
@@ -960,8 +1056,98 @@ def _pip(args, log, timeout=1800):
                         "--timeout", "60", "--retries", "5"] + list(args), log, timeout)
 
 
+TORCH_VER = "2.11.0"
+TORCH_TAG = "cp310-cp310-win_amd64"
+
+
+def _torch_filename(pkg):
+    return "%s-%s+cu128-%s.whl" % (pkg, TORCH_VER, TORCH_TAG)
+
+
+def _torch_sources(pkg):
+    """torch 轮子的几个下载源，按「国内镜像优先」排。
+
+    download.pytorch.org 单连接常常只有 0.2~0.5 MB/s，有时干脆卡住不动（面板表现为「没反应」），
+    所以给几个镜像兜底；列表里排前面的先试，探速后再决定从哪个下。
+    """
+    whl = urllib.parse.quote(_torch_filename(pkg))
+    return [
+        ("上交镜像", "https://mirror.sjtu.edu.cn/pytorch-wheels/cu128/" + whl),
+        ("阿里镜像", "https://mirrors.aliyun.com/pytorch-wheels/cu128/" + whl),
+        ("清华镜像", "https://mirrors.tuna.tsinghua.edu.cn/pytorch-wheels/cu128/" + whl),
+        ("官方源", "https://download.pytorch.org/whl/cu128/" + whl),
+        ("官方 R2", "https://download-r2.pytorch.org/whl/cu128/" + whl),
+    ]
+
+
+def _probe_speed(url, timeout=12, nbytes=2 * 1048576):
+    """拉前 2 MB 量一下速度（MB/s），不通就抛异常。"""
+    t0 = time.time()
+    req = urllib.request.Request(url, headers={"Range": "bytes=0-%d" % (nbytes - 1)})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        data = r.read(nbytes)
+    if len(data) < 1024:
+        raise IOError("空响应")
+    return len(data) / 1048576.0 / max(time.time() - t0, 0.01)
+
+
+def _rank_sources(pkg, log):
+    """给每个源探一次速，快的排前面；全不通返回空表。"""
+    alive = []
+    for label, url in _torch_sources(pkg):
+        try:
+            sp = _probe_speed(url)
+        except Exception as e:
+            log("· %s 连不上（%s），跳过" % (label, type(e).__name__))
+            continue
+        log("· %s 试速 %.1f MB/s" % (label, sp))
+        alive.append((sp, label, url))
+    alive.sort(reverse=True)
+    return [(l, u) for sp, l, u in alive]
+
+
+def _dl_whl(url, out, log, threads=16):
+    """多线程分段下载（dl_whl.py）：单连接 0.2~0.5 MB/s，16 线程能到 10~15 MB/s。"""
+    py = python_exe()
+    cands = [BASE / "dl_whl.py", BASE / "_internal" / "dl_whl.py"]
+    mp = getattr(sys, "_MEIPASS", "")
+    if mp:
+        cands.append(Path(mp) / "dl_whl.py")
+    dl = next((p for p in cands if p.exists()), None)
+    if not (py and dl):
+        log("· 没带 dl_whl.py，改用 pip 自带下载（会慢）")
+        return False
+    log("▶ 多线程下载 %s（%d 线程，断了重跑自动续传）" % (Path(out).name, threads))
+    rc = _run_stream([py, str(dl), url, str(out), str(threads)], log, timeout=7200)
+    p = Path(out)
+    return rc == 0 and p.exists() and p.stat().st_size > 10 * 1024 * 1024
+
+
+def _fetch_torch(pkg, log):
+    """把一个 torch 轮子弄到本地缓存：多源探速 → 16 线程分段下 → 不行换下一个源。"""
+    name = _torch_filename(pkg)
+    dst = WHL_CACHE / name
+    if dst.exists() and dst.stat().st_size > 10 * 1048576:
+        log("· %s 本地已有（%.0f MB），跳过下载" % (name, dst.stat().st_size / 1048576.0))
+        return True
+    order = _rank_sources(pkg, log)
+    if not order:
+        log("✘ %s：所有下载源都连不上（先看看网络/代理）" % pkg)
+        return False
+    for label, url in order:
+        log("· 从 %s 下 %s" % (label, name))
+        if _dl_whl(url, dst, log):
+            return True
+        log("· %s 这次没下完，换下一个源接着来" % label)
+    return False
+
+
 def _fix_torch(log=None):
-    """torch + torchaudio，CUDA 12.8 版；已经装好 CUDA 版就跳过。"""
+    """torch + torchaudio，CUDA 12.8 版。
+
+    顺序：先看装没装（装过 CUDA 版就直接跳过，不重下 2.7 GB）→ 探速挑最快的源
+    → 16 线程分段把轮子拽到本地 → pip 离线装本地文件 → 实在不行才回落到 pip 直连。
+    """
     log = log or (lambda s: None)
     py = python_exe()
     if py:
@@ -975,27 +1161,41 @@ def _fix_torch(log=None):
         if got and got.get("c"):
             log("· torch 已经是 CUDA 版（%s），这一步跳过" % got.get("v"))
             return True
-    log("▶ 装 torch + torchaudio（CUDA 12.8，约 2.5GB，慢）")
-    rc = _pip(["--no-deps", "torch==2.11.0+cu128", "torchaudio==2.11.0+cu128",
-               "--index-url", CUDA_INDEX], log, timeout=3600)
+
+    try:
+        WHL_CACHE.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        pass
+
+    allok = all([_fetch_torch(p, log) for p in ("torch", "torchaudio")])
+    if allok:
+        log("▶ 本地装 torch + torchaudio（CUDA 12.8）")
+        rc = _pip(["--no-index", "--find-links", str(WHL_CACHE), "--no-deps",
+                   "torch==%s+cu128" % TORCH_VER, "torchaudio==%s+cu128" % TORCH_VER], log, timeout=3600)
+        if rc == 0:
+            log("✔ torch / torchaudio 装好了（本地文件，没再走网络）")
+            return True
+        log("⚠ 本地文件装不上，改用官方源直连")
+    log("▶ 走 pip 直连官方源（单连接，慢，别关窗口）")
+    rc = _pip(["--no-deps", "torch==%s+cu128" % TORCH_VER, "torchaudio==%s+cu128" % TORCH_VER,
+               "--index-url", CUDA_INDEX], log, timeout=7200)
     if rc != 0:
         log("⚠ CUDA 版没装上，退回 CPU 版（能用，但慢）")
         rc = _pip(["--no-deps", "torch", "torchaudio",
-                   "--index-url", "https://download.pytorch.org/whl/cpu"], log, timeout=3600)
+                   "--index-url", "https://download.pytorch.org/whl/cpu"], log, timeout=7200)
     return rc == 0
 
 
 def _fix_all(log=None):
-    """照源码版把整套依赖联网装齐（requirements-engine.txt，179 个包）。"""
+    """照源码版把整套依赖联网装齐（requirements-engine.txt），torch 留到最后。"""
     log = log or (lambda s: None)
     if not python_exe():
         ensure_engine(log)
     if not python_exe():
         log("✘ 便携 Python 没准备好，先装第一项")
         return False
-    ok_t = _fix_torch(log)
     if REQ_FILE.exists():
-        log("▶ 装全部依赖（照源码版清单，179 个包，慢慢等）")
+        log("▶ 装全部依赖（照源码版清单，179 个包，慢慢等；torch 最后单独装）")
         rc = _pip(["-r", str(REQ_FILE), "-i", PIP_MIRROR], log, timeout=5400)
         if rc != 0:
             log("⚠ 整单没全成（个别包网络失败很常见），再补一遍常用件")
@@ -1007,8 +1207,10 @@ def _fix_all(log=None):
         rc = _pip(F5_DEPS + ["edge-tts", "soundcard", "faster-whisper",
                              "transformers", "PySide6"], log, timeout=3600)
     _MOD_CACHE.clear()
+    # torch / torchaudio 放最后：小件先落地，立刻就能用；2.7 GB 的巨无霸最后慢慢下
+    ok_t = _fix_torch(log)
     if rc != 0:
-        log("✘ 有包没装上，往上看报错；也可以去跑「一键安装依赖.bat」")
+        log("✘ 有包没装上，往上看报错；也可以去跑「install_deps.bat」")
         return False
     log("✔ 依赖装完了（和源码版同一套）")
     return ok_t or True
@@ -1048,10 +1250,6 @@ def _build_items():
     ITEMS.clear()
     ITEMS.append(("环境  ·  运行库", "① 便携 Python + pip（第一个装它）", _chk_engine_env,
                   _fix_engine, "没它什么都装不了；点安装会自动从 runtime 展开，不用你动手"))
-    ITEMS.append(("环境  ·  运行库", "torch（CUDA 版）", _chk_torch,
-                  ["{PY}", "-m", "pip", "install", "--force-reinstall", "--no-deps",
-                   "torch==2.11.0+cu128", "torchaudio==2.11.0+cu128", "--index-url", CUDA_INDEX],
-                  "显卡算力，装错了会退回 CPU"))
     ITEMS.append(("环境  ·  运行库", "语音读写（torchaudio / soundfile）", _chk_audio,
                   ["{PY}", "-m", "pip", "install", "soundfile", "-i", PIP_MIRROR], "克隆和播放要用"))
     ITEMS.append(("环境  ·  运行库", "② 全部依赖（照源码版一次装齐）", _chk_all,
@@ -1070,6 +1268,9 @@ def _build_items():
                   ["winget", "install", "--id", "Gyan.FFmpeg", "-e", "--silent",
                    "--accept-package-agreements", "--accept-source-agreements"],
                   "音视频转码；用 winget 装，装完要重开程序才认 PATH"))
+    ITEMS.append(("环境  ·  运行库", "torch（CUDA 版，排在最后装）", _chk_torch,
+                  _fix_torch,
+                  "显卡算力；16 线程分段下载，装过 CUDA 版就跳过不重下"))
 
     ITEMS.append(("环境  ·  运行库", "ollama（本地大模型运行时）", _chk_ollama, _fix_ollama,
                   "7B/14B/32B 本地模型都靠它跑；点安装会静默装好并把服务拉起来"))
@@ -1138,6 +1339,108 @@ class _Sig(QObject):
     log = Signal(str)
     done = Signal(str)
     prog = Signal(int, str)          # 下载百分比(-1=不确定), 文案
+    probe = Signal(dict)             # 联通性结果：{"pypi": True, "hf": False, ...}
+    speed = Signal(float)            # 实测网速 KB/s（-1=测不出/已跳过）
+
+
+# 装东西要用到的几个外网站点。检测前先各开一根线去敲一下 443，
+# 敲通了才说明"这个源在外网上够得着"，敲不通就别白等下载。
+PROBE = {
+    "pypi":   ("pypi.tuna.tsinghua.edu.cn", 443, "PyPI 清华源"),
+    "torch":  ("download.pytorch.org", 443, "torch 官方源"),
+    "hf":     ("hf-mirror.com", 443, "HF 镜像（模型权重）"),
+    "ollama": ("ollama.com", 443, "Ollama 官网"),
+}
+# 每行归到哪个源（空字符串＝本地件，不用联网）
+_PROBE_OF = {}
+
+
+def _probe_key(i):
+    """按条目判它要从哪个源下东西"""
+    try:
+        grp, name = ITEMS[i][0], ITEMS[i][1]
+    except Exception:
+        return ""
+    if "模型" in grp:
+        return "hf"                    # 权重全走 HF 镜像
+    if "torch" in name.lower():
+        return "torch"
+    if "ollama" in name.lower():
+        return "ollama"
+    if name.startswith("PySide6") or "ffmpeg" in name.lower():
+        return ""                      # 自带 / 系统件
+    return "pypi"
+
+
+def _tcp_ok(host, port=443, timeout=3.0):
+    """最轻的联通性检查：只握手，不发请求，3 秒够不着就算不通"""
+    try:
+        s = socket.create_connection((host, port), timeout)
+        try:
+            s.settimeout(0.2)
+        except Exception:
+            pass
+        s.close()
+        return True
+    except Exception:
+        return False
+
+
+def _measure_speed(limit_sec=1.6, cap_kb=600):
+    """粗测外网速度：从 PyPI 清华源拉一小段页面，按实际字节/耗时算 KB/s。
+    只读 1.6 秒、最多 600 KB，不会拖慢面板，也不会把流量跑满。"""
+    url = PIP_MIRROR.rstrip("/") + "/pip/"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 MOCOAI"})
+        t0 = time.time()
+        got = 0
+        with urllib.request.urlopen(req, timeout=5) as r:
+            while time.time() - t0 < limit_sec:
+                b = r.read(32768)
+                if not b:
+                    break
+                got += len(b)
+                if got >= cap_kb * 1024:
+                    break
+        el = max(0.25, time.time() - t0)
+        return got / 1024.0 / el            # KB/s
+    except Exception:
+        return -1.0
+
+
+def _fmt_speed(kb):
+    if kb is None or kb < 0:
+        return "速度 —"
+    if kb >= 1024:
+        return "↓ %.1f MB/s" % (kb / 1024.0)
+    return "↓ %d KB/s" % int(kb)
+
+
+_LAMPS = {}
+
+
+def _lamp(color):
+    """条目名前面那颗小灯：一个带光晕的圆点，绿=能装，灰=源不通"""
+    ic = _LAMPS.get(color)
+    if ic is not None:
+        return ic
+    pm = QPixmap(14, 14)
+    pm.fill(Qt.transparent)
+    pt = QPainter(pm)
+    try:
+        pt.setRenderHint(QPainter.Antialiasing, True)
+        pt.setPen(Qt.NoPen)
+        glow = QColor(color)
+        glow.setAlpha(70)
+        pt.setBrush(glow)
+        pt.drawEllipse(1, 1, 12, 12)
+        pt.setBrush(QColor(color))
+        pt.drawEllipse(4, 4, 6, 6)
+    finally:
+        pt.end()
+    ic = QIcon(pm)
+    _LAMPS[color] = ic
+    return ic
 
 
 class EnvDialog(QDialog):
@@ -1151,12 +1454,17 @@ class EnvDialog(QDialog):
         self.resize(860, 620)
         self.setStyleSheet(DARK)
         self._proc = None
+        self._procs = set()          # 并行装时同时有好几条命令在跑，停的时候要全掐
         self._stop_flag = False
         self.sig = _Sig()
         self.sig.row.connect(self._set_row)
         self.sig.log.connect(self._log)
         self.sig.done.connect(self._on_done)
         self.sig.prog.connect(self._on_prog)
+        self.sig.probe.connect(self._on_probe)
+        self.sig.speed.connect(self._on_speed)
+        # 条目名前面那颗小灯（联通性通过亮绿）
+        self._online = {}
         self._busy = False
         self._beat_sec = 0
         self._beat_text = ""
@@ -1189,10 +1497,27 @@ class EnvDialog(QDialog):
         self.b_del.setToolTip("删掉勾选的模型权重，腾磁盘；以后能重新下")
         self.b_bat = QPushButton("一键BAT")
         self.b_bat.setObjectName("go2")
-        self.b_bat.setToolTip("面板装不上时用这个：直接运行安装目录里的「一键安装依赖.bat」")
+        self.b_bat.setToolTip("面板装不上时用这个：直接运行安装目录里的「install_deps.bat」")
         self.b_bat.setMinimumWidth(90)
         for b in (self.b_check, self.b_stop, self.b_one, self.b_bat, self.b_del, self.b_go):
             bar.addWidget(b)
+
+        # 检测旁边的小表：联网速度 + 最低延迟
+        self.lb_speed = QLabel("速度 —")
+        self.lb_speed.setMinimumWidth(126)
+        self.lb_speed.setStyleSheet("color:#8fa3bd;font-size:12px;")
+        self.lb_speed.setToolTip("点「检测」时顺手测：各下载源通不通、通得有多快（拿 PyPI 源下 ~0.5 MB 估算）")
+        bar.insertWidget(2, self.lb_speed)
+
+        # 依赖/模型专用的联网小门（独立于主程序那颗灯，默认开）
+        self.b_net = QPushButton("")
+        self.b_net.setObjectName("go2")
+        self.b_net.setMinimumWidth(118)
+        self.b_net.setToolTip("只给「装依赖 / 下模型」用的联网开关，默认开。\n"
+                              "它独立于主程序那颗「联网」灯：主程序断网也能在这儿装；\n"
+                              "这个关掉，面板就一律不下载（其它功能照旧按主程序那颗灯走）。")
+        self.b_net.clicked.connect(self.toggle_net_door)
+        bar.addWidget(self.b_net)
         lay.addLayout(bar)
 
         self.plive = QLabel("")
@@ -1239,10 +1564,20 @@ class EnvDialog(QDialog):
         self.b_go.clicked.connect(self.install_checked)
         if FROZEN:
             self.b_one.setText("一键装运行库")
-            self.lb.setText("面板装不上就点「一键BAT」，跑安装目录里的 一键安装依赖.bat")
+            self.lb.setText("面板装不上就点「一键BAT」，跑安装目录里的 install_deps.bat")
 
         self._rows = []
         self._build_tree()
+        # 小门状态从配置里恢复（默认开）
+        try:
+            p = self.parent()
+            cfg0 = getattr(p, "cfg", None)
+            if isinstance(cfg0, dict):
+                NET_DOOR["on"] = bool(cfg0.get("env_net", True))
+        except Exception:
+            NET_DOOR["on"] = True
+        self._sync_net_btn()
+        BUSY["on"] = False
         py0 = python_exe()
         if py0:
             self._log("下载环境：%s" % py0)
@@ -1389,8 +1724,116 @@ class EnvDialog(QDialog):
 
     # ---- 检测 ----
     def check_all(self):
-        self.lb.setText("正在检测…")
+        """点「检测」：先多线程敲一遍各下载源，通了把条目点亮，再逐条查缺什么"""
+        self.lb.setText("先测联通性…（PyPI / torch / 模型镜像 / Ollama 同时敲）")
         self.b_check.setEnabled(False)
+        self._online = {}
+
+        def probe_work():
+            keys = [k for k in PROBE]
+            res, lat = {}, {}
+            lock = threading.Lock()
+
+            def one(k):
+                host, port, _ = PROBE[k]
+                t0 = time.time()
+                v = _tcp_ok(host, port)
+                with lock:
+                    res[k] = v
+                    lat[k] = int((time.time() - t0) * 1000) if v else -1
+
+            ths = [threading.Thread(target=one, args=(k,), daemon=True) for k in keys]
+            for t in ths:
+                t.start()
+            for t in ths:
+                t.join(timeout=6.0)        # 单个源最多等 6 秒，不拖住整轮
+            spd = None
+            with lock:
+                snap = dict(res)
+                snap["__lat__"] = dict(lat)
+            if not NET_DOOR.get("on"):
+                spd = -1.0                 # 小门关着：不测速，不替你跑流量
+                snap["__nodoor__"] = True
+            elif any(snap.get(k) for k in keys):
+                spd = _measure_speed()     # 一个源都不通就不用测速了
+                self.sig.speed.emit(spd if spd is not None else -1.0)
+            snap["__speed__"] = spd if spd is not None else -1.0
+            self.sig.probe.emit(snap)
+
+        threading.Thread(target=probe_work, daemon=True).start()
+
+    def _on_speed(self, kb):
+        """测速先回来就先亮出来，不用等联通性那轮收尾"""
+        try:
+            self._paint_speed(kb, None, None)
+        except Exception:
+            pass
+
+    def _paint_speed(self, kb, best_ms=None, note=None):
+        txt = _fmt_speed(kb)
+        if best_ms:
+            txt += " · %dms" % best_ms
+        if note:
+            txt += note
+        try:
+            self.lb_speed.setText(txt)
+            if kb is None or kb < 0:
+                col = "#8b90a0"
+            elif kb >= 1024:
+                col = "#63d68b"
+            elif kb >= 150:
+                col = "#ffd479"
+            else:
+                col = "#ff8f8f"
+            self.lb_speed.setStyleSheet("color:%s;font-size:12px;" % col)
+        except Exception:
+            pass
+
+    def _on_probe(self, res):
+        """联通性结果回来了：给每行记上「源可达」，通了的行点上彩色并扫一道光"""
+        try:
+            self._online = {k: bool((res or {}).get(k)) for k in PROBE}
+            bits = []
+            for k, (host, port, label) in PROBE.items():
+                ok = bool(self._online.get(k))
+                bits.append("%s %s" % (label.split("（")[0], "✓" if ok else "✗"))
+                self._log("联通性 %-16s %s  (%s:%d)"
+                          % (label, "可达" if ok else "不可达", host, port))
+            okn = sum(1 for v in self._online.values() if v)
+            self._probe_note = "%d/%d 个源可达" % (okn, len(PROBE))
+            lat = res.get("__lat__") or {}
+            spd = res.get("__speed__")
+            best = min([v for v in lat.values() if isinstance(v, int) and v > 0], default=None)
+            self._paint_speed(spd, best, "（小门关）" if res.get("__nodoor__") else None)
+            if lat:
+                self._log("延迟：" + "　".join("%s %s"
+                                          % (PROBE[k][2].split("（")[0],
+                                             ("%dms" % lat[k]) if lat.get(k, -1) > 0 else "不通")
+                                          for k in PROBE))
+            self.lb.setText("联通性：%s　（%s）" % ("　".join(bits), self._probe_note))
+            # 逐行点灯：源可达的那行，名字前面亮一颗绿灯；本地件不点；源不通点灰灯
+            for i, it in enumerate(self._rows):
+                if ITEMS[i][2] is None:        # 分隔行
+                    continue
+                key = _probe_key(i)
+                if not key:
+                    it.setIcon(1, QIcon())
+                    it.setData(1, Qt.UserRole, None)
+                    continue
+                ok = bool(self._online.get(key))
+                it.setIcon(1, _lamp("#3ddc7f" if ok else "#5a6172"))
+                it.setData(1, Qt.UserRole, ok)
+                it.setToolTip(1, "%s\n下载源：%s（%s）"
+                              % (ITEMS[i][1], PROBE[key][2], "可达" if ok else "不可达"))
+        except Exception:
+            self._log("联通性点灯失败：" + str(sys.exc_info()[1])[:60])
+        finally:
+            self._start_checks()
+
+    def _start_checks(self):
+        """真正的逐条体检（起子进程那套），跑完发 done"""
+        note = getattr(self, "_probe_note", "")
+        self.lb.setText("正在检测…" + ("　" + note if note else ""))
 
         def work():
             for i, (grp, name, fn, fix, note) in enumerate(ITEMS):
@@ -1415,7 +1858,8 @@ class EnvDialog(QDialog):
             self._live_pct = None
         except Exception:
             pass
-        self.lb.setText(msg)
+        note = getattr(self, "_probe_note", "")
+        self.lb.setText(msg + ("　" + note if note else ""))
         self.b_check.setEnabled(True)
         try:
             self.tree.scrollToTop()
@@ -1428,12 +1872,12 @@ class EnvDialog(QDialog):
 
     # ---- 装不上时，指路到一键 BAT ----
     def _bat_file(self):
-        """安装版找 一键安装依赖.bat，源码版退回原来的 一键安装.bat。"""
-        for n in ("一键安装依赖.bat", "一键安装.bat"):
+        """安装版找 install_deps.bat，源码版退回原来的 install.bat。"""
+        for n in ("install_deps.bat", "install.bat"):
             p = BASE / n
             if p.exists():
                 return p
-        return BASE / "一键安装依赖.bat"
+        return BASE / "install_deps.bat"
 
     def _offer_bat(self, names):
         from PySide6.QtWidgets import QMessageBox
@@ -1444,7 +1888,7 @@ class EnvDialog(QDialog):
         box.setText("面板里有 %d 项没装成功：\n\n· %s" % (len(names), "\n· ".join(names[:6])))
         box.setInformativeText(
             "面板是一条命令跑到底，网络一抖就容易断。\n"
-            "最稳的办法：双击安装目录里的「一键安装依赖.bat」，卡在哪一步黑窗口会写清楚。\n\n"
+            "最稳的办法：双击安装目录里的「install_deps.bat」，卡在哪一步黑窗口会写清楚。\n\n"
             "文件就在：\n%s" % str(bat))
         if bat.exists():
             b_run = box.addButton("现在帮我运行它", QMessageBox.AcceptRole)
@@ -1458,7 +1902,7 @@ class EnvDialog(QDialog):
                 if btn is b_run:
                     if bat.exists():
                         os.startfile(str(bat))
-                        self._log("已启动 一键安装依赖.bat")
+                        self._log("已启动 install_deps.bat")
                     else:
                         os.startfile(str(BASE))
             except Exception as e:
@@ -1480,11 +1924,20 @@ class EnvDialog(QDialog):
             from PySide6.QtWidgets import QMessageBox
             QMessageBox.information(
                 self, "没找到备用脚本",
-                "这个安装包里没有「一键安装依赖.bat」。\n\n"
+                "这个安装包里没有「install_deps.bat」。\n\n"
                 "两个办法：\n"
                 "1) 重新装一次新版安装包（带 bat 的那个）；\n"
                 "2) 或者就在这个面板里点「安装勾选」，一项一项装。")
             self._log("没找到 %s" % bat)
+            return
+        r = QMessageBox.question(
+            self, "确认运行一键安装脚本",
+            "会打开一个黑窗口跑「install_deps.bat」：\n"
+            "展开便携 Python → 装 pip → 按清单装 100 多个包。\n\n"
+            "黑窗口里会一步步写进度，装完按任意键关闭；中途别关它。\n\n继续吗？",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if r != QMessageBox.Yes:
+            self.lb.setText("没运行")
             return
         try:
             os.startfile(str(bat))
@@ -1495,15 +1948,15 @@ class EnvDialog(QDialog):
 
     # ---- 安装 ----
     def one_click(self):
-        """源码版：直接拉 一键安装.bat。
+        """源码版：直接拉 install.bat。
         安装包版：没有 bat，就把该装的运行库全勾上，在这儿一条条联网装。"""
-        bat = BASE / "一键安装.bat"
+        bat = BASE / "install.bat"
         if bat.exists() and not FROZEN:
             if self._proc is not None and self._proc.poll() is None:
                 self.lb.setText("还有任务在跑，先点「停止」")
                 return
             self.lb.setText("已打开一键安装窗口")
-            self._log("\n▶ 启动 一键安装.bat —— 弹出黑窗口，跟着里面的提示按回车就行")
+            self._log("\n▶ 启动 install.bat —— 弹出黑窗口，跟着里面的提示按回车就行")
             try:
                 os.startfile(str(bat))
             except Exception as e:
@@ -1511,6 +1964,8 @@ class EnvDialog(QDialog):
                 self.lb.setText("启动失败，见下面日志")
             return
         # —— 安装包版 ——
+        if not self._confirm_start("一键装运行库（整套环境依赖，含 torch 约 2.5 GB）", "约 6 GB"):
+            return
         if not python_exe():
             self.lb.setText("第一次装：正在准备下载环境…")
             ensure_engine(self._log)
@@ -1587,6 +2042,95 @@ class EnvDialog(QDialog):
                         % (ok, total / 1024, ("，%d 个没删掉" % fail) if fail else ""))
         self.check_all()
 
+    # ---- 依赖/模型专用联网小门 ----
+    def _sync_net_btn(self):
+        on = env_net_on()
+        self.b_net.setText("依赖联网：开" if on else "依赖联网：关")
+        self.b_net.setStyleSheet(
+            "QPushButton{background:%s;color:%s;border:1px solid %s;border-radius:7px;"
+            "padding:5px 10px;font-weight:bold;}"
+            % (("#1d3a2a", "#a9f0c4", "#2f6b4a") if on else ("#3a1f24", "#f0b3b8", "#6b2f38")))
+        self.b_net.update()
+
+    def toggle_net_door(self):
+        want = not env_net_on()
+        if not want:
+            r = QMessageBox.question(
+                self, "关掉依赖联网？",
+                "关掉之后，这个面板里的「安装勾选」「一键装运行库」「下载模型」都不会联网，"
+                "一律装不上。\n\n它只影响本面板，不影响主程序那颗「联网」灯。\n\n确定关掉吗？",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if r != QMessageBox.Yes:
+                self.lb.setText("依赖联网还是开着的")
+                return
+        NET_DOOR["on"] = want
+        cfg = getattr(self.parent(), "cfg", None)
+        if isinstance(cfg, dict):
+            cfg["env_net"] = bool(want)
+            try:
+                import pet as _p
+                _p.save_cfg(cfg)
+            except Exception:
+                pass
+        self._sync_net_btn()
+        if want:
+            self._log("· 依赖联网已打开：面板可以下载 / 安装了（主程序联网灯不受影响）")
+            self.lb.setText("依赖联网已打开")
+        else:
+            self._log("· 依赖联网已关闭：面板不再联网，装不了任何东西")
+            self.lb.setText("依赖联网已关闭（要装东西先点开它）")
+
+    def _confirm_start(self, what, gb_hint=""):
+        """开始装之前先确认一次：既防误点，也把「别中途关」说在前面。"""
+        if not env_net_on():
+            r = QMessageBox.question(
+                self, "依赖联网是关的",
+                "「依赖联网」现在是关的，装不了任何东西。\n\n要不要先打开它？",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+            if r != QMessageBox.Yes:
+                return False
+            NET_DOOR["on"] = True
+            cfg = getattr(self.parent(), "cfg", None)
+            if isinstance(cfg, dict):
+                cfg["env_net"] = True
+                try:
+                    import pet as _p
+                    _p.save_cfg(cfg)
+                except Exception:
+                    pass
+            self._sync_net_btn()
+        extra = ("\n预计占用磁盘：%s" % gb_hint) if gb_hint else ""
+        r = QMessageBox.question(
+            self, "确认开始安装",
+            "即将开始：%s%s\n\n"
+            "装的过程中程序要一直联网下载、解包，可能很久（torch 一项就有 2.5 GB）。\n"
+            "请别关掉这个面板、也别退出桌宠——中途断开会留下装一半的环境，下次还得重来。\n\n"
+            "现在开始吗？" % (what, extra),
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if r != QMessageBox.Yes:
+            self.lb.setText("已取消")
+            return False
+        return True
+
+    def closeEvent(self, e):
+        """正在装的时候关窗口要先问一句，默认「不关」。"""
+        if BUSY.get("on") or self._busy:
+            r = QMessageBox.question(
+                self, "正在安装",
+                "依赖 / 模型还在装，现在关掉会中断，可能留下装一半的文件。\n\n"
+                "要中断并关闭吗？",
+                QMessageBox.No, QMessageBox.No)
+            if r != QMessageBox.Yes:
+                e.ignore()
+                self._log("· 正在安装，窗口先不关")
+                return
+            try:
+                self.stop_all()
+            except Exception:
+                pass
+            BUSY["on"] = False
+        e.accept()
+
     def install_checked(self):
         # 先保证有个能 pip 的 python：全功能版第一次点安装会自动展开便携环境
         py = python_exe()
@@ -1617,6 +2161,10 @@ class EnvDialog(QDialog):
         if not picks:
             self.lb.setText("下载环境没准备好，装不了" if exe_only else "没勾任何可自动安装的条目")
             return
+        # 装之前确认一次（防误点 + 提前说清「别中途关」）
+        _names = "、".join(n for _gi, n, _f in picks)
+        if not self._confirm_start(_names[:110] + ("…" if len(_names) > 110 else "")):
+            return
         self._stop_flag = False
         self.b_go.setEnabled(False)
         global _PROG_FN
@@ -1626,6 +2174,7 @@ class EnvDialog(QDialog):
         self._live_text = ""
         self._live_line = ""
         self._busy = True
+        BUSY["on"] = True
         self._beat_sec = 0
         self._beat_text = ""
         self.prg.setRange(0, 0)
@@ -1635,38 +2184,46 @@ class EnvDialog(QDialog):
 
         def work():
             fails = []
-            for gi, name, fix in picks:
-                if self._stop_flag:
-                    self.sig.log.emit("已停止")
-                    break
-                if callable(fix):
-                    self.sig.log.emit("\n▶ %s" % name)
-                    try:
-                        ok = bool(fix(self.sig.log.emit))
-                    except Exception as e:
-                        self.sig.log.emit("✘ %s 失败：%s" % (name, e))
-                        fails.append(name)
-                    else:
-                        self.sig.log.emit("✔ %s 结束" % name if ok else "✘ %s 没成功" % name)
-                        if not ok:
-                            fails.append(name)
-                    continue
-                cmd = [py if str(x) == "{PY}" else str(x) for x in fix]
-                # pip 默认超时太短，虚拟机动不动就断；这里统一放宽
+
+            # 排序：① 便携 Python + pip 最先（后面全靠它）→ 其它件并行跑 → torch 压到最后（2.7 GB）
+            def rank(it):
+                nm = it[1]
+                if nm.startswith("①") or "便携 Python" in nm:
+                    return 0
+                if "torch" in nm.lower():
+                    return 9
+                return 5
+
+            seq = sorted(picks, key=rank)
+            first = [x for x in seq if rank(x) == 0]
+            mids = [x for x in seq if rank(x) == 5]
+            last = [x for x in seq if rank(x) == 9]
+            if last:
+                self.sig.log.emit("· 顺序：先把小件装完（%d 项，最多 3 路同时跑），torch 最后单独装" % len(mids))
+
+            def run_cmd(name, cmd):
+                """跑一条命令，边跑边把进度行打到日志里。"""
+                cmd = [py if str(x) == "{PY}" else str(x) for x in cmd]
                 if "pip" in cmd and "install" in cmd:
                     if "--timeout" not in cmd:
                         cmd += ["--timeout", "60", "--retries", "5"]
+                pip_like = ("pip" in cmd and "install" in cmd)
+                lock = _PIP_LOCK if pip_like else None
+                if lock:
+                    lock.acquire()          # 同一套 site-packages 不能被两条 pip 同时写
                 self.sig.log.emit("\n▶ %s\n$ %s" % (name, " ".join(cmd)))
                 tail = []
                 try:
                     env = dict(os.environ, PYTHONIOENCODING="utf-8",
                                HF_ENDPOINT="https://hf-mirror.com")
-                    self._proc = subprocess.Popen(cmd, cwd=str(BASE), env=env,
-                                                  stdout=subprocess.PIPE,
-                                                  stderr=subprocess.STDOUT, text=True,
-                                                  encoding="utf-8", errors="replace",
-                                                  creationflags=0x08000000)
-                    for line in self._proc.stdout:
+                    p = subprocess.Popen(cmd, cwd=str(BASE), env=env,
+                                         stdout=subprocess.PIPE,
+                                         stderr=subprocess.STDOUT, text=True,
+                                         encoding="utf-8", errors="replace",
+                                         creationflags=0x08000000)
+                    with _PROCS_LOCK:
+                        self._procs.add(p)
+                    for line in p.stdout:
                         if self._stop_flag:
                             break
                         line = line.rstrip()
@@ -1681,33 +2238,73 @@ class EnvDialog(QDialog):
                                 or "Installing" in line):
                             self.sig.log.emit(line[-200:])
                     try:
-                        self._proc.wait(timeout=8)
+                        p.wait(timeout=8)
                     except subprocess.TimeoutExpired:
-                        if self._stop_flag:
-                            pass
                         self.sig.log.emit("（这条命令自己没退出，已经掐掉）")
                         try:
-                            subprocess.run(["taskkill", "/PID", str(self._proc.pid), "/T", "/F"],
+                            subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"],
                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                         except Exception:
                             pass
-                    rc = self._proc.returncode
+                    rc = p.returncode
                     self.sig.log.emit("✔ %s 结束（返回码 %s）" % (name, rc))
                     if rc != 0:
-                        fails.append(name)
                         self.sig.log.emit("---- 最后几行（真正的原因就在这）----")
                         for t in tail[-25:]:
                             self.sig.log.emit("   " + t[-200:])
                         self.sig.log.emit("---- 上面就是报错 ----")
+                    return rc == 0
                 except Exception as e:
                     self.sig.log.emit("✘ %s 失败：%s" % (name, e))
-                    fails.append(name)
+                    return False
                 finally:
-                    self._proc = None
+                    with _PROCS_LOCK:
+                        self._procs.discard(locals().get("p"))
+                    if lock:
+                        lock.release()
+
+            def run_one(gi, name, fix):
+                if self._stop_flag:
+                    return None
+                if callable(fix):
+                    self.sig.log.emit("\n▶ %s" % name)
+                    try:
+                        ok = bool(fix(self.sig.log.emit))
+                    except Exception as e:
+                        self.sig.log.emit("✘ %s 失败：%s" % (name, e))
+                        return False
+                    self.sig.log.emit("✔ %s 结束" % name if ok else "✘ %s 没成功" % name)
+                    return ok
+                return run_cmd(name, fix)
+
+            def collect(pairs):
+                for nm, ok in pairs:
+                    if ok is None:
+                        continue
+                    if not ok:
+                        fails.append(nm)
+
+            # ① 先单独装便携 Python
+            collect([(n, run_one(g, n, f)) for g, n, f in first])
+            # ② 中间的并行：最多 3 路（pip 之间会因为锁排队，纯下载的各跑各的）
+            if mids and not self._stop_flag:
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(max_workers=min(3, len(mids))) as ex:
+                    futs = [(n, ex.submit(run_one, g, n, f)) for g, n, f in mids]
+                    collect([(n, fu.result()) for n, fu in futs])
+            # ③ torch 最后
+            for g, n, f in last:
+                if self._stop_flag:
+                    break
+                collect([(n, run_one(g, n, f))])
+            if self._stop_flag:
+                self.sig.log.emit("已停止")
             self._last_fails = fails
+            self._busy = False
+            BUSY["on"] = False
             if fails:
                 self.sig.log.emit("\n有 %d 项没装上：%s" % (len(fails), "、".join(fails)))
-                self.sig.log.emit("→ 最稳的补装办法：点上面的「一键BAT」，或双击安装目录里的 一键安装依赖.bat")
+                self.sig.log.emit("→ 最稳的补装办法：点上面的「一键BAT」，或双击安装目录里的 install_deps.bat")
                 self.sig.done.emit("有 %d 项没装上，建议改用「一键BAT」" % len(fails))
             else:
                 self.sig.log.emit("\n全部处理完，重新检测一遍看结果")
@@ -1718,16 +2315,23 @@ class EnvDialog(QDialog):
 
     def stop_all(self):
         self._stop_flag = True
-        p = self._proc
-        if p and p.poll() is None:
+        self._busy = False
+        BUSY["on"] = False
+        killed = 0
+        with _PROCS_LOCK:
+            procs = list(self._procs)
+        if self._proc is not None:
+            procs.append(self._proc)
+        for p in procs:
+            if p is None or p.poll() is not None:
+                continue
             try:
                 subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                killed += 1
             except Exception:
                 pass
-            self._log("已发停止信号")
-        else:
-            self._log("当前没有在跑的任务")
+        self._log("已发停止信号（掐掉 %d 条命令）" % killed if killed else "当前没有在跑的任务")
         self.b_go.setEnabled(True)
         self.lb.setText("已停止")
 
