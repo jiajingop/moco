@@ -1,6 +1,7 @@
-# 可选：语音识别 + 读屏 OCR（弹幕 / 聊天助手要用）
-# 没装也能跑，只是"听我说话"和读屏那几项会跳过。
-
-faster-whisper==1.2.1
-onnxruntime==1.23.2
-rapidocr-onnxruntime==1.4.4
+# 本地大模型服务（可选）：只跑推理，不训练
+# 有独立显卡建议装 CUDA 版 torch（见 README）
+torch
+transformers>=4.40
+accelerate
+safetensors
+huggingface_hub

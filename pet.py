@@ -8,12 +8,13 @@
 * 动作：敲键盘（飘字母）、发怒砸键盘；默认绑小键盘 1 / 2，可自行改键
 * 形象：默认内置矢量占位角色；放入 assets/character.png（可加 character_open.png）即换成自己的立绘
 """
-APP_VERSION = "1.1.3"    # 内部版本号（跟安装包版本一致）
+APP_VERSION = "1.1.4"    # 内部版本号（跟安装包版本一致）
 THERMO_ENABLED = True    # 桌面温度计模块：已恢复（窗口、菜单入口、时钟一起回来）
 HINTS_ENABLED = True     # 各种引导提示卡（滚轮放大 / 菜单排序演示 / 气泡纸条）：已按用户要求恢复
 WALL_K = 0.60            # 人物身后那片背景墙（代码墙 / 雪花墙）占多大：0.6 = 原来的 60%
 UPDATE_REPO = "jiajingop/moco"      # 更新走这个 GitHub 仓库的 Releases
-UPDATE_FOLDER_LOCK = "1.1.1"        # 早期几个包都塞在 1.1.1 这个 tag 下面，兜底用
+UPDATE_FOLDER_LOCK = "1.1.3"        # 历史兜底目录（原 1.1.1 改名而来，躺着 1.1.0/1.1.1/1.1.3 三个旧包）
+TEST_SUFFIX = "_test"               # 同版本测试包：MOCOAI_v1.1.3_test.exe（版本号不变，专用来测更新链路）
 
 
 def ver_tuple(v):
@@ -46,7 +47,10 @@ def next_version(v=None):
 
 
 def update_exe_url(ver, folder=None):
-    """安装包地址：releases/download/<tag>/MOCOAI_v<ver>.exe"""
+    """安装包地址：releases/download/<tag>/MOCOAI_v<ver>.exe
+
+    新规矩：每个版本一个 tag，tag 名就是版本号（1.1.4 → /download/1.1.4/MOCOAI_v1.1.4.exe）。
+    只有历史那些堆在一起的老包还留在 UPDATE_FOLDER_LOCK（1.1.3）目录里。"""
     ver = str(ver or "").strip().lstrip("vV")
     tag = str(folder or ver).strip().lstrip("vV")
     return "https://github.com/%s/releases/download/%s/MOCOAI_v%s.exe" % (UPDATE_REPO, tag, ver)
@@ -85,10 +89,62 @@ def check_update(timeout=6):
     return ""
 
 
+def _release_json(tag, timeout=6):
+    """取某个 tag 的 release JSON；取不到返回 {}"""
+    import urllib.request
+    api = "https://api.github.com/repos/%s/releases/tags/%s" % (UPDATE_REPO, tag)
+    for tmo in (timeout, timeout + 4):
+        try:
+            req = urllib.request.Request(api, headers={
+                "User-Agent": "MOCO/%s" % APP_VERSION,
+                "Accept": "application/vnd.github+json"})
+            with urllib.request.urlopen(req, timeout=tmo) as r:
+                return json.loads(r.read().decode("utf-8", "ignore")) or {}
+        except Exception:
+            continue
+    return {}
+
+
+def _ver_exe_asset(rel, ver):
+    """从 release 的资产里挑出这个版本的安装包（名字里带 v<ver> 的优先，否则挑最大的 exe）"""
+    exes = [a for a in (rel.get("assets") or [])
+            if str(a.get("name") or "").lower().endswith(".exe")
+            and "moco" in str(a.get("name") or "").lower()
+            and not str(a.get("state") or "").lower() == "starter"]
+    if not exes:
+        return None
+    want = ("v%s" % str(ver).lstrip("vV")).lower()
+    hit = [a for a in exes if want in str(a.get("name") or "").lower()]
+    if hit:
+        return hit[0]
+    # 名字对不上时，只有「这一版目录里就一个 exe」才敢认，多个就绝不能猜（会把 1.1.1 当成 1.1.4）
+    return exes[0] if len(exes) == 1 else None
+
+
+def _test_base_ver(name):
+    """MOCOAI_v1.1.3_test.exe → '1.1.3'；不是测试包就返回 ''"""
+    n = str(name or "").strip().lower()
+    if not n.endswith(".exe") or TEST_SUFFIX not in n or "moco" not in n:
+        return ""
+    m = re.search(r"v?(\d+\.\d+(?:\.\d+)?)", n)
+    if not m:
+        return ""
+    v = m.group(1)
+    return v if v.count(".") == 2 else (v + ".0")
+
+
+def test_exe_url(ver, folder=None):
+    """同版本测试包的直链：<tag>/MOCOAI_v<版本>_test.exe（tag 默认＝版本号）"""
+    tag = str(folder or ver).strip().lstrip("vV")
+    v = str(ver or "").strip().lstrip("vV")
+    return "https://github.com/%s/releases/download/%s/MOCOAI_v%s%s.exe" % (UPDATE_REPO, tag, v, TEST_SUFFIX)
+
+
 def probe_release(ver, timeout=6):
     """联网嗅一下：这个版本在 GitHub 上到底有没有那个安装包。
 
-    只看 API 的 releases/tags/<版本>（HEAD 探测在这台机器上全被挡，别走那条路）。
+    先问 releases/tags/<版本>（tag 名＝版本号）；没有才回落到历史目录 UPDATE_FOLDER_LOCK（1.1.3），
+    因为 1.1.0/1.1.1/1.1.3 这几个老包都还堆在那一处。
     返回 {ver, ok, name, url, size}：ok=True 才算「文件真的挂在那儿，点了能下」。"""
     ver = str(ver or "").strip().lstrip("vV")
     out = {"ver": ver, "ok": False, "name": "", "url": "", "size": 0}
@@ -99,31 +155,33 @@ def probe_release(ver, timeout=6):
             return out
     except Exception:
         return out
-    import urllib.request
-    api = "https://api.github.com/repos/%s/releases/tags/%s" % (UPDATE_REPO, ver)
-    for tmo in (timeout, timeout + 4):          # 第一次慢就再给一次机会
-        try:
-            req = urllib.request.Request(api, headers={
-                "User-Agent": "MOCO/%s" % APP_VERSION,
-                "Accept": "application/vnd.github+json"})
-            with urllib.request.urlopen(req, timeout=tmo) as r:
-                rel = json.loads(r.read().decode("utf-8", "ignore")) or {}
-            exes = [a for a in (rel.get("assets") or [])
-                    if str(a.get("name") or "").lower().endswith(".exe")
-                    and "moco" in str(a.get("name") or "").lower()
-                    and not str(a.get("state") or "").lower() == "starter"]
-            if exes:
-                want = ("v%s" % ver).lower()
-                hit = [a for a in exes if want in str(a.get("name") or "").lower()]
-                a = (hit or sorted(exes, key=lambda x: int(x.get("size") or 0), reverse=True))[0]
-                out.update(ok=True,
-                           name=str(a.get("name") or ""),
-                           url=str(a.get("browser_download_url") or ""),
-                           size=int(a.get("size") or 0))
+    tags = [ver]
+    lock = str(UPDATE_FOLDER_LOCK or "").strip().lstrip("vV")
+    if lock and lock not in tags:
+        tags.append(lock)
+    for tag in tags:
+        a = _ver_exe_asset(_release_json(tag, timeout), ver)
+        if a:
+            out.update(ok=True,
+                       name=str(a.get("name") or ""),
+                       url=str(a.get("browser_download_url") or ""),
+                       size=int(a.get("size") or 0))
             return out
-        except Exception:
-            continue
     return out
+
+
+def _head_url(url, timeout=6):
+    """HEAD 一下下载直链：返回 (在不在, 字节数)。不占 GitHub API 次数"""
+    import urllib.request
+    try:
+        req = urllib.request.Request(str(url), method="HEAD",
+                                     headers={"User-Agent": "MOCO/%s" % APP_VERSION})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            n = int(r.headers.get("Content-Length") or 0)
+            code = int(getattr(r, "status", 200) or 200)
+            return (200 <= code < 400), n
+    except Exception:
+        return False, 0
 
 
 def probe_range(base_ver=None, span=4, timeout=9):
@@ -133,7 +191,7 @@ def probe_range(base_ver=None, span=4, timeout=9):
     也不会因为嗅得太勤把 GitHub 惹烦。
     返回 {"base": 起始版本, "scanned": [版本...], "ok": {版本: {name,url,size}}, "newest": 最高的有效版本}
     """
-    out = {"base": "", "scanned": [], "ok": {}, "newest": ""}
+    out = {"base": "", "scanned": [], "ok": {}, "test": {}, "newest": "", "test_newest": ""}
     try:
         if not net_on():
             return out
@@ -165,25 +223,78 @@ def probe_range(base_ver=None, span=4, timeout=9):
             rels = None
             continue
     if not isinstance(rels, list):
-        return out
+        rels = []                       # API 挂了（比如匿名额度用完 403）不慌，下面用 HEAD 兜
     for rel in rels:
         if not isinstance(rel, dict) or rel.get("draft"):
             continue
         tag = str(rel.get("tag_name") or "").strip().lstrip("vV")
         if not tag:
             continue
+        # 测试包单独收：「同名版本 + _test」不算正式版本，只用来验更新链路
+        for a3 in (rel.get("assets") or []):
+            tv = _test_base_ver(a3.get("name"))
+            if not tv or int(a3.get("size") or 0) <= 0:
+                continue
+            out["test"][tv] = {"name": str(a3.get("name") or ""),
+                               "url": str(a3.get("browser_download_url") or ""),
+                               "size": int(a3.get("size") or 0)}
         exes = [a for a in (rel.get("assets") or [])
                 if str(a.get("name") or "").lower().endswith(".exe")
                 and "moco" in str(a.get("name") or "").lower()
+                and not _test_base_ver(a.get("name"))
                 and int(a.get("size") or 0) > 0]
         if not exes:
             continue
         want = ("v%s" % tag).lower()
         hit = [a for a in exes if want in str(a.get("name") or "").lower()]
         a = (hit or sorted(exes, key=lambda x: int(x.get("size") or 0), reverse=True))[0]
-        out["ok"][tag] = {"name": str(a.get("name") or ""),
-                          "url": str(a.get("browser_download_url") or ""),
-                          "size": int(a.get("size") or 0)}
+        out["ok"].setdefault(tag, {"name": str(a.get("name") or ""),
+                                   "url": str(a.get("browser_download_url") or ""),
+                                   "size": int(a.get("size") or 0)})
+        # ★ 所有版本的包都堆在 1.1.1 这个目录里：光看 tag 只能认出 1.1.1，
+        #   所以还要按资产文件名把版本号抠出来（MOCOAI_v1.1.4.exe → 1.1.4）
+        for a2 in exes:
+            try:
+                m2 = re.search(r"v?(\d+\.\d+(?:\.\d+)?)", str(a2.get("name") or "").lower())
+            except Exception:
+                m2 = None
+            if not m2:
+                continue
+            v2 = m2.group(1)
+            if v2.count(".") == 1:
+                v2 = v2 + ".0"
+            prev = out["ok"].get(v2)
+            if prev is None or int(a2.get("size") or 0) > int(prev.get("size") or 0):
+                out["ok"][v2] = {"name": str(a2.get("name") or ""),
+                                 "url": str(a2.get("browser_download_url") or ""),
+                                 "size": int(a2.get("size") or 0)}
+    # ★ 第二层保险：直接 HEAD 下载直链（含镜像）。github.com 网页有时连不上、
+    #   API 匿名额度又只有 60 次/小时，这条能救急；两条都不通就等下一轮。
+    try:
+        from concurrent.futures import ThreadPoolExecutor
+        todo = []
+        for v in vers:
+            if v not in out["ok"]:
+                todo.append((v, False, update_exe_url(v)))
+            if v not in out["test"]:
+                todo.append((v, True, test_exe_url(v)))
+        if todo and not out["ok"] and not out["test"]:
+            # 只有 API 一条都没拿到（限流/断网）才走它，平时别白等
+            def _probe_one(item):
+                v, is_test, u = item
+                for cand in mirror_urls(u):
+                    ok, n = _head_url(cand, timeout=5)
+                    if ok:
+                        return v, is_test, True, int(n or 0), u
+                return v, is_test, False, 0, u
+            with ThreadPoolExecutor(max_workers=min(8, len(todo))) as ex:
+                for v, is_test, ok, n, u in ex.map(_probe_one, todo):
+                    if not ok:
+                        continue
+                    nm = ("MOCOAI_v%s%s.exe" % (v, TEST_SUFFIX)) if is_test else ("MOCOAI_v%s.exe" % v)
+                    (out["test"] if is_test else out["ok"])[v] = {"name": nm, "url": u, "size": n}
+    except Exception:
+        pass
     got = [v for v in vers if v in out["ok"]]
     if got:
         out["newest"] = max(got, key=ver_tuple)
@@ -191,6 +302,14 @@ def probe_range(base_ver=None, span=4, timeout=9):
         allnew = [v for v in out["ok"] if ver_newer(v, APP_VERSION)]
         if allnew:
             out["newest"] = max(allnew, key=ver_tuple)
+    # 测试包：优先「跟本机同一个版本号」的那个，没有再取比本机新的最高一个
+    same_t = [v for v in out["test"] if ver_tuple(v) == ver_tuple(APP_VERSION)]
+    if same_t:
+        out["test_newest"] = same_t[0]
+    else:
+        newer_t = [v for v in out["test"] if ver_newer(v, APP_VERSION)]
+        if newer_t:
+            out["test_newest"] = max(newer_t, key=ver_tuple)
     return out
 
 
@@ -216,7 +335,7 @@ def mirror_urls(url):
 
 def release_asset(ver, timeout=6):
     """这个版本 release 里的安装包：{name, url, size, digest}
-    先问 API 拿真实文件名/大小/校验值；问不到就按约定拼一个（size=0，没法校验）"""
+    先问 API（tags/<ver> → 回落 tags/1.1.1）拿真实文件名/大小/校验值；问不到就按约定拼一个（size=0，没法校验）"""
     ver = str(ver or "").strip().lstrip("vV")
     info = {"name": ("MOCOAI_v%s.exe" % ver), "url": update_exe_url(ver), "size": 0, "digest": ""}
     if not ver:
@@ -226,27 +345,18 @@ def release_asset(ver, timeout=6):
             return info
     except Exception:
         return info
-    import urllib.request
-    api = "https://api.github.com/repos/%s/releases/tags/%s" % (UPDATE_REPO, ver)
-    try:
-        req = urllib.request.Request(api, headers={
-            "User-Agent": "MOCO/%s" % APP_VERSION,
-            "Accept": "application/vnd.github+json"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            rel = json.loads(r.read().decode("utf-8", "ignore")) or {}
-        exes = [a for a in (rel.get("assets") or [])
-                if str(a.get("name") or "").lower().endswith(".exe")
-                and "moco" in str(a.get("name") or "").lower()]
-        if exes:
-            want = ("v%s" % ver).lower()
-            hit = [a for a in exes if want in str(a.get("name") or "").lower()]
-            a = (hit or sorted(exes, key=lambda x: int(x.get("size") or 0), reverse=True))[0]
+    tags = [ver]
+    lock = str(UPDATE_FOLDER_LOCK or "").strip().lstrip("vV")
+    if lock and lock not in tags:
+        tags.append(lock)
+    for tag in tags:
+        a = _ver_exe_asset(_release_json(tag, timeout), ver)
+        if a:
             info["name"] = str(a.get("name") or info["name"])
             info["url"] = str(a.get("browser_download_url") or info["url"])
             info["size"] = int(a.get("size") or 0)
             info["digest"] = str(a.get("digest") or "")
-    except Exception:
-        pass
+            break
     return info
 
 
@@ -275,7 +385,8 @@ except Exception:      # 没装 numpy 时敲键声等功能自动降级
 
 from PySide6.QtCore import (Qt, QTimer, QRectF, QRect, QPointF, QPoint, QSize, Signal, QObject,
                             QAbstractNativeEventFilter,
-                            QPropertyAnimation, QVariantAnimation, QEasingCurve, QThread, QEvent, QLockFile)
+                            QPropertyAnimation, QVariantAnimation, QEasingCurve, QThread, QEvent, QLockFile,
+                     QAbstractAnimation)
 from PySide6.QtGui import (QPainter, QColor, QPen, QBrush, QPainterPath, QLinearGradient, QFontMetricsF,
                            QRadialGradient, QConicalGradient, QPixmap, QImage, QIcon, QFont, QCursor,
                            QGuiApplication,  QFontMetrics, QPolygonF)
@@ -953,6 +1064,8 @@ LANG_EN = {
     "声音与口型": "Voice & lip sync",
     "形象与外观": "Appearance",
     "AI 对话": "AI chat",
+    "AI剪切板": "AI clipboard",
+    "打开目录": "Open folder",
     "剪贴板外语自动翻译": "Auto-translate foreign clipboard text",
     "划词翻译（选中停1秒自动翻）": "Select-to-translate (1s)",
     "翻译结果直接念出来（不弹窗）": "Speak the translation (no popup)",
@@ -994,6 +1107,7 @@ LANG_EN = {
     "保持在最上层": "Always on top",
     "🔒 固定位置（萌宠和温度计都不许拖）": "🔒 Lock position (no dragging)",
     "温度计（固定方形小卡）": "Thermometer (fixed square card)",
+    "温度计": "Thermometer",
     "绿色代码墙（人物身后，不占地方）": "Green code rain (behind the pet)",
     "　└ 模型思考时把想法滚到墙上": "　└ Scroll model thoughts onto the wall",
     # ---- 动作与快捷键 ----
@@ -1052,6 +1166,7 @@ LANG_EN = {
     "重播入场动画": "Replay the intro animation",
     # ---- 环境 ----
     "环境（检测 / 装模型，联网下）": "Environment (check / install models)",
+    "环境和模型": "Environment & models",
     "启动时预热本地模型（占显存约 1~2GB，默认关）": "Preload the local model at startup (~1-2 GB VRAM, off)",
     "打开本地模型（先起 ollama，再加载模型）": "Start the local model (launch ollama, then load)",
     "重启本地模型（先关干净，再重新开）": "Restart the local model",
@@ -1097,6 +1212,8 @@ LANG_JA = {
     "声音与口型": "声と口パク",
     "形象与外观": "キャラと見た目",
     "AI 会話": "AI 会話",
+    "AI剪切板": "AIクリップボード",
+    "打开目录": "フォルダを開く",
     "剪贴板外语自动翻译": "クリップボードの外国語を自動翻訳",
     "划词翻译（选中停1秒自动翻）": "選択テキストを翻訳（1秒で自動）",
     "翻译结果直接念出来（不弹窗）": "翻訳結果を読み上げる（窓なし）",
@@ -1135,6 +1252,7 @@ LANG_JA = {
     "保持在最上层": "常に最前面",
     "🔒 固定位置（萌宠和温度计都不许拖）": "🔒 位置を固定（ペットも温度計も移動不可）",
     "温度计（固定方形小卡）": "温度計（固定の四角カード）",
+    "温度计": "温度計",
     "绿色代码墙（人物身后，不占地方）": "緑のコードの壁（後ろ、場所を取らない）",
     "　└ 模型思考时把想法滚到墙上": "　└ モデルの思考を壁に流す",
     "聊天窗（打字聊，开着不关）…": "チャット窓（入力して会話、開いたまま）…",
@@ -1188,6 +1306,7 @@ LANG_JA = {
     "启动时从右边探头打招呼": "起動時に右からひょっこり挨拶",
     "重播入场动画": "登場アニメを再生",
     "环境（检测 / 装模型，联网下）": "環境（検査・モデル導入）",
+    "环境和模型": "環境とモデル",
     "启动时预热本地模型（占显存约 1~2GB，默认关）": "起動時にローカルモデルを先読み（約1〜2GB、既定オフ）",
     "打开本地模型（先起 ollama，再加载模型）": "ローカルモデルを起動",
     "重启本地模型（先关干净，再重新开）": "ローカルモデルを再起動",
@@ -1232,6 +1351,8 @@ LANG_KO = {
     "声音与口型": "목소리와 입모양",
     "形象与外观": "캐릭터와 겉모습",
     "AI 对话": "AI 대화",
+    "AI剪切板": "AI 클립보드",
+    "打开目录": "폴더 열기",
     "剪贴板外语自动翻译": "클립보드 외국어 자동 번역",
     "划词翻译（选中停1秒自动翻）": "선택 번역(1초 뒤 자동)",
     "翻译结果直接念出来（不弹窗）": "번역 결과 바로 읽기(창 없음)",
@@ -1270,6 +1391,7 @@ LANG_KO = {
     "保持在最上层": "항상 위에",
     "🔒 固定位置（萌宠和温度计都不许拖）": "🔒 위치 고정 (펫·온도계 모두 이동 불가)",
     "温度计（固定方形小卡）": "온도계 (고정 정사각 카드)",
+    "温度计": "온도계",
     "绿色代码墙（人物身后，不占地方）": "초록 코드 벽 (뒤쪽, 자리 차지 없음)",
     "　└ 模型思考时把想法滚到墙上": "　└ 모델 생각을 벽에 흘리기",
     "聊天窗（打字聊，开着不关）…": "채팅 창 (입력해서 대화, 항상 열기)…",
@@ -1323,6 +1445,7 @@ LANG_KO = {
     "启动时从右边探头打招呼": "시작 시 오른쪽에서 인사",
     "重播入场动画": "등장 애니메이션 재생",
     "环境（检测 / 装模型，联网下）": "환경 (점검·모델 설치)",
+    "环境和模型": "환경과 모델",
     "启动时预热本地模型（占显存约 1~2GB，默认关）": "시작 시 로컬 모델 예열 (약 1~2GB, 기본 꺼짐)",
     "打开本地模型（先起 ollama，再加载模型）": "로컬 모델 켜기",
     "重启本地模型（先关干净，再重新开）": "로컬 모델 재시작",
@@ -1632,6 +1755,7 @@ DEFAULT_CFG = {
     "lip_on": False,         # 对口型默认关：麦克风不采集；按小键盘 0 才开（只听不说话、不存文件）
     "lip_vk": 96,            # 小键盘 0
     "kb_vol": 0.02,          # 敲键声音量 0~1（默认很轻，嫌吵就 0）
+    "clip_on": False,        # AI剪切板总闸（2026-12-16）：关＝物理隔绝，剪贴板一个字都不读
     "clip_trans": True,      # 剪贴板里出现外语（跟界面语言不同）就自动弹翻译窗
     "select_trans": True,    # 划词翻译：选中文字停 1 秒，不是界面语言就自动翻
     "trans_speak_only": True,  # 翻译结果不弹窗，直接念出来
@@ -6075,6 +6199,7 @@ class MenuGlowItem(QWidget):
     """
 
     clicked = Signal()
+    hovered = Signal()        # 鼠标停上来（一级菜单里那些「居中的二级入口」用它自动展开）
     renamed = Signal(str)     # 原地改完名字（editable=True 时才用）
 
     _H = 27
@@ -6120,6 +6245,10 @@ class MenuGlowItem(QWidget):
     def enterEvent(self, _e):
         self._hover = True
         self.update()
+        try:
+            self.hovered.emit()          # 停上来就展开（「居中的二级入口」靠它自动开）
+        except Exception:
+            pass
 
     def leaveEvent(self, _e):
         self._hover = False
@@ -7557,6 +7686,189 @@ class MenuSwitchItem(QWidget):
         p.end()
 
 
+class MenuSplitItem(QWidget):
+    """一条「一半一半」的入口：左半边是开关，右半边是进二级菜单的「设置 ›」。
+
+    现在用在「聊天助手」（2026-12-16 用户要求：一条里切两半，上面那条单独的开关删掉）：
+    左半边点一下就开 / 关，开着才跑马灯；关着的时候右半边进不去（光标直接变禁止，
+    点了只提示一句），里面那些功能项也会一并归零。
+    """
+
+    toggled = Signal(bool)
+    opened = Signal()       # 点了右半边
+    hovered = Signal()      # 鼠标停在右半边 0.25 秒也自动开（不用一个个点）
+    blocked = Signal()      # 关着还去点右半边
+
+    _H = 27
+
+    def __init__(self, text="", on=False, rtext="设置", parent=None):
+        super().__init__(parent)
+        self.text, self.rtext = str(text), str(rtext)
+        self._on = bool(on)
+        self._hover = 0              # -1 左半 / 1 右半 / 0 都没指到
+        self._phase = 0.0
+        self._dark = menu_is_dark()
+        self.setFixedHeight(self._H)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        f = self.font()
+        f.setPointSizeF(8.8)
+        self.setFont(f)
+        self.setMinimumWidth(300)
+        self._hvw = QTimer(self)      # 停在右半边不点也开
+        self._hvw.setSingleShot(True)
+        self._hvw.setInterval(250)
+        self._hvw.timeout.connect(self._hover_open)
+        self._hover_armed = False
+        self._tm = QTimer(self)
+        self._tm.setInterval(40)
+        self._tm.timeout.connect(self._tick)
+        self._sync_timer()
+
+    def set_on(self, on):
+        on = bool(on)
+        if on == self._on:
+            return
+        self._on = on
+        self._sync_timer()
+        self.update()
+
+    def _hover_open(self):
+        """停够 250ms：当成「我要进右边那一层」，自动开一次"""
+        if self._on and self._hover_armed and not getattr(self, "_opened_once", False):
+            self._opened_once = True
+            self.hovered.emit()
+            QTimer.singleShot(600, lambda: setattr(self, "_opened_once", False))
+
+    def _sync_timer(self):
+        if self._on and not self._tm.isActive():
+            self._tm.start()
+        elif not self._on and self._tm.isActive():
+            self._tm.stop()
+            self._phase = 0.0
+
+    def _tick(self):
+        self._phase = (self._phase + 0.018) % 1.0
+        self.update()
+
+    def sizeHint(self):
+        fm = self.fontMetrics()
+        return QSize(max(self.minimumWidth(), fm.horizontalAdvance(self.text) + 128), self._H)
+
+    def _cells(self):
+        # 左边占 62%（字 + 开/关），右边 38% 是「设置 ›」——右边留宽一点，好点中
+        r = QRectF(self.rect()).adjusted(5.0, 3.5, -5.0, -4.5)
+        sx = r.left() + r.width() * 0.62
+        left = QRectF(r.left(), r.top(), sx - r.left() - 0.5, r.height())
+        right = QRectF(sx + 0.5, r.top(), r.right() - sx - 0.5, r.height())
+        return r, left, right
+
+    def enterEvent(self, _e):
+        self.update()
+
+    def leaveEvent(self, _e):
+        self._hover = 0
+        self.setCursor(Qt.PointingHandCursor)
+        self.update()
+
+    def mouseMoveEvent(self, e):
+        _r, left, right = self._cells()
+        p = e.position()
+        h = -1 if left.contains(p) else (1 if right.contains(p) else 0)
+        if h != self._hover:
+            self._hover = h
+            self.update()
+        self.setCursor(Qt.PointingHandCursor)   # 关着也能点进右半边（里面全灰）
+        # 开着才自动开；关着也能点进去看（只是里面全灰），免得像「打不开」
+        if h == 1 and self._on:
+            if not self._hvw.isActive():
+                self._hover_armed = True
+                self._hvw.start()
+        else:
+            self._hvw.stop()
+            self._hover_armed = False
+
+    def mouseReleaseEvent(self, e):
+        if e.button() != Qt.LeftButton:
+            return
+        _r, left, _right = self._cells()
+        p = e.position()
+        # 按比例判断，别死抠矩形：贴到边框一点点也算右边（之前右侧被挤窄，点了像没反应）
+        if left.contains(p) and p.x() < self.width() * 0.60:
+            self._on = not self._on
+            self._sync_timer()
+            self.update()
+            self.toggled.emit(self._on)
+        else:
+            # 左半边关着也让进（里面全灰），不然用户会以为「打不开了」
+            self.opened.emit()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        r, left, right = self._cells()
+        paint_menu_card(p, self.width(), self.height(), self._dark).adjusted(1.5, 1.5, -1.5, -1.5)
+        dim = QColor(150, 156, 168) if self._dark else QColor(140, 136, 150)
+        base_bg = QColor(255, 255, 255, 10) if self._dark else QColor(0, 0, 0, 9)
+        hov_bg = QColor(255, 255, 255, 22) if self._dark else QColor(60, 50, 80, 28)
+        for box, hov in ((left, -1), (right, 1)):
+            p.setPen(Qt.NoPen)
+            if hov == self._hover:
+                p.setBrush(hov_bg)
+            else:
+                p.setBrush(base_bg)
+            p.drawRoundedRect(box, 5.5, 5.5)
+        # 中间那道竖线：把一条切成两半
+        p.setPen(QPen(QColor(255, 255, 255, 26) if self._dark else QColor(30, 30, 40, 30), 1.0))
+        _sx = r.left() + r.width() * 0.62
+        p.drawLine(QPointF(_sx, r.top() + 3.0), QPointF(_sx, r.bottom() - 3.0))
+        # 左半边：开关（开着跑马灯 + 「开」，关着灰掉 + 「关」）
+        if self._on:
+            c = left.center()
+            head = QColor(150, 200, 255, 245) if self._dark else QColor(52, 104, 214, 235)
+            mid = QColor(122, 172, 255, 170) if self._dark else QColor(66, 124, 226, 165)
+            soft = QColor(170, 215, 255, 190) if self._dark else QColor(96, 148, 236, 185)
+            g = QConicalGradient(c, -(self._phase * 360.0))
+            g.setColorAt(0.00, head)
+            g.setColorAt(0.10, mid)
+            g.setColorAt(0.22, QColor(mid.red(), mid.green(), mid.blue(), 0))
+            g.setColorAt(0.76, QColor(mid.red(), mid.green(), mid.blue(), 0))
+            g.setColorAt(0.90, soft)
+            g.setColorAt(1.00, head)
+            ring = left.adjusted(0.8, 1.0, -0.8, -1.0)
+            p.save()
+            p.setOpacity(0.30)
+            pen = QPen(QBrush(g), 4.4)
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(ring, 5.5, 5.5)
+            p.restore()
+            pen = QPen(QBrush(g), 1.7)
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(ring, 5.5, 5.5)
+        p.setFont(self.font())
+        p.setPen((QColor(232, 236, 244) if self._dark else QColor(38, 42, 52)) if self._on else dim)
+        txt = self.fontMetrics().elidedText(self.text, Qt.ElideRight,
+                                            max(24, int(left.width()) - 52))
+        p.drawText(left.adjusted(13, 0, -36, 0), Qt.AlignLeft | Qt.AlignVCenter, txt)
+        p.setPen(QColor(122, 172, 255) if self._on else dim)
+        p.drawText(left.adjusted(0, 0, -9, 0), Qt.AlignRight | Qt.AlignVCenter, "开" if self._on else "关")
+        # 右半边：「设置 ›」，关着的时候整块灰掉（进不去）
+        rcol = QColor(226, 232, 242) if (self._on and self._dark) else (
+            QColor(38, 42, 52) if self._on else dim)
+        p.setPen(rcol)
+        rt = self.fontMetrics().elidedText(self.rtext, Qt.ElideRight,
+                                           max(20, int(right.width()) - 34))
+        p.drawText(right.adjusted(11, 0, -22, 0), Qt.AlignLeft | Qt.AlignVCenter, rt)
+        p.setPen(QColor(150, 156, 168) if self._on else dim)
+        p.drawText(right.adjusted(0, 0, -8, 0), Qt.AlignRight | Qt.AlignVCenter, "›")
+        p.end()
+
+
 class MenuDualSwitchItem(QWidget):
     """一级菜单里一条「一半一半」的双开关：左半边「本地」，右半边「OLLAMA」。
 
@@ -8854,7 +9166,7 @@ class BindDialog(QDialog):
     def __init__(self, binds, parent=None):
         super().__init__(parent)
         self.setWindowTitle("改键位")
-        self.setMinimumWidth(360)
+        self.setMinimumWidth(300)
         lay = QVBoxLayout(self)
         lay.addWidget(QLabel("点一下按钮，再按下你想用的键（Esc 放弃这次录入）。\n"
                              "建议用小键盘数字或 F 键，免得和日常打字抢键。"))
@@ -11923,6 +12235,11 @@ class PetWindow(QWidget):
         _t_build = time.time()
         self.preview = preview
         self.tray = None
+        self.chat_sw = None             # 一级菜单里「聊天助手」那条半开关半分栏（菜单建好才填上）
+        self._chat_menu = None          # 「聊天助手 设置…」那张菜单（点右半边弹它）
+        self.clip_sw = None             # 「AI 对话 → AI剪切板」那条半开关半分栏
+        self._root_menu = None         # 固定住的一级菜单面板
+        self._r_open = False
         self.cfg = cfg
         # 版本 / 更新：上一次问到的最新版本、有没有正在查、这次是不是用户主动查的
         self._latest_ver = str(cfg.get("latest_ver") or "")
@@ -11930,6 +12247,19 @@ class PetWindow(QWidget):
         self.ASSET_SPAN = 4              # 1.1.3 → 1.1.6 这样连看四个
         self.ASSET_TTL = 600             # 十分钟内不重复嗅，别把 GitHub 敲烦
         self._assets = {}                # {版本: {name,url,size}} 真有包的那些
+        self._assets_test = {}           # {版本: {...}} 同版本测试包（MOCOAI_v<版本>_test.exe）
+        # 上次探到的结果落盘：这一轮就算 API 被限流 / 断一下网，绿点也还亮着
+        try:
+            _cache = self.cfg.get("assets_cache") or {}
+            if isinstance(_cache, dict) and (time.time() - float(_cache.get("at") or 0) < 7 * 86400):
+                for _k, _v in (_cache.get("ok") or {}).items():
+                    if isinstance(_v, dict):
+                        self._assets[str(_k)] = _v
+                for _k, _v in (_cache.get("test") or {}).items():
+                    if isinstance(_v, dict):
+                        self._assets_test[str(_k)] = _v
+        except Exception:
+            pass
         self._assets_at = 0.0            # 上次嗅完的时间戳
         self._assets_scanned = []        # 上次扫过哪几个版本
         self._asset_checking = False
@@ -12212,19 +12542,157 @@ class PetWindow(QWidget):
             dbg("右键菜单弹不出来：" + traceback.format_exc()[-800:])
 
     def _popup_menu(self, global_pos):
-        """开右键菜单。global_pos 是屏幕坐标。建菜单时任何一步出错都要留痕。"""
+        """开右键菜单。global_pos 是屏幕坐标。建菜单时任何一步出错都要留痕。
+
+        回到原来的 popup 行为（2026-12-16 用户要求回滚「固定模式」）：点别处、按 Esc、
+        再点一下都会自己收；子菜单鼠标移上去就展开，不用一个个点。
+        """
         if getattr(self, "_r_open", False):
             return
         try:
             m = self.menu()
             self._r_open = True
+            self._root_menu = m
+            self._menu_anchor = QPoint(global_pos)
             try:
                 m.exec(global_pos)
             finally:
                 self._r_open = False
+                self._root_menu = None
+                # 一级收掉时，贴在旁边那个「居中的二级入口」也一起收
+                _sp = getattr(self, "_sub_pop", None)
+                if _sp is not None:
+                    try:
+                        _sp.close()
+                    except Exception:
+                        pass
+                    self._sub_pop = None
         except Exception:
             self._r_open = False
+            self._root_menu = None
             dbg("右键菜单弹不出来：" + traceback.format_exc()[-800:])
+
+    # ---- 固定面板：点别处才收 + 渐隐缩回 ----
+    def _menu_watch_start(self):
+        try:
+            if getattr(self, "_menu_watch", None) is None:
+                self._menu_watch = QTimer(self)
+                self._menu_watch.setInterval(70)
+                self._menu_watch.timeout.connect(self._menu_watch_tick)
+            self._menu_click_armed = False       # 等一次「新的按下」，别把开菜单那一下当成点外面
+            self._menu_watch.start()
+        except Exception:
+            pass
+
+    def _menu_watch_tick(self):
+        """看全局鼠标键：在菜单外面按下左键或右键 → 收菜单（缩回右键那点 + 渐隐）"""
+        try:
+            u = ctypes.windll.user32
+            down = bool(u.GetAsyncKeyState(0x01) & 0x8000) or bool(u.GetAsyncKeyState(0x02) & 0x8000)
+            if not down:
+                self._menu_click_armed = True
+                return
+            if not getattr(self, "_menu_click_armed", False):
+                return
+            self._menu_click_armed = False
+            p = QCursor.pos()
+            if not self._menu_hit(p):
+                self._close_root_menu()
+        except Exception:
+            pass
+
+    def _menu_hit(self, pos):
+        """这个点是不是落在我们任何一层菜单上（一级 + 子菜单 + 设置面板）"""
+        try:
+            for w in QApplication.topLevelWidgets():
+                if isinstance(w, QMenu) and w.isVisible() and w.geometry().contains(pos):
+                    return True
+            for w in (getattr(self, "_root_menu", None), getattr(self, "_chat_menu", None)):
+                if w is not None and w.isVisible() and w.geometry().contains(pos):
+                    return True
+        except Exception:
+            pass
+        return False
+
+    def _fade(self, w, a0, a1, ms):
+        """窗口渐变（菜单渐显 / 渐隐都用它）"""
+        try:
+            an = QPropertyAnimation(w, b"windowOpacity", w)
+            an.setDuration(ms)
+            an.setStartValue(float(a0))
+            an.setEndValue(float(a1))
+            an.start(QAbstractAnimation.DeleteWhenStopped)
+            return an
+        except Exception:
+            try:
+                w.setWindowOpacity(float(a1))
+            except Exception:
+                pass
+            return None
+
+    def _close_root_menu(self):
+        """收掉固定住的那块菜单：缩回当初右键那一点 + 渐隐，收完连子菜单一起清掉"""
+        m = getattr(self, "_root_menu", None)
+        self._root_menu = None
+        self._r_open = False
+        self._menu_closed_t = time.time()      # 记一下：这一下别紧接着又弹出新的
+        try:
+            self._menu_watch.stop()
+        except Exception:
+            pass
+        try:
+            if getattr(self, "_chat_menu", None) is not None and self._chat_menu.isVisible():
+                self._chat_menu.hide()
+        except Exception:
+            pass
+        if m is None:
+            return
+        try:
+            m.removeEventFilter(self)
+        except Exception:
+            pass
+        try:
+            anchor = getattr(self, "_menu_anchor", None) or m.geometry().center()
+            g0 = m.geometry()
+            w = max(70, int(g0.width() * 0.5))
+            h = max(40, int(g0.height() * 0.5))
+            g1 = QRect(anchor.x() - w // 2, anchor.y() - h // 2, w, h)
+            a1 = QPropertyAnimation(m, b"geometry", m)
+            a1.setDuration(150)
+            a1.setStartValue(g0)
+            a1.setEndValue(g1)
+            a1.setEasingCurve(QEasingCurve.InCubic)
+            a2 = QPropertyAnimation(m, b"windowOpacity", m)
+            a2.setDuration(150)
+            a2.setStartValue(float(m.windowOpacity() or 1.0))
+            a2.setEndValue(0.0)
+            a2.finished.connect(m.deleteLater)
+            a1.start(QAbstractAnimation.DeleteWhenStopped)
+            a2.start(QAbstractAnimation.DeleteWhenStopped)
+        except Exception:
+            try:
+                m.hide()
+                m.deleteLater()
+            except Exception:
+                pass
+
+    def eventFilter(self, obj, ev):
+        """固定的右键菜单：Esc 收，点到外面也收（不然会一直挂在那儿）"""
+        try:
+            if obj is not None and obj is getattr(self, "_root_menu", None):
+                t = ev.type()
+                if t == QEvent.KeyPress and ev.key() == Qt.Key_Escape:
+                    self._close_root_menu()
+                    return True
+                if t == QEvent.WindowDeactivate:
+                    pass      # 固定模式：失焦不关
+            # 窗口被别的操作收掉时同步一下状态
+            if getattr(self, "_root_menu", None) is not None and not self._root_menu.isVisible():
+                self._root_menu = None
+                self._r_open = False
+        except Exception:
+            pass
+        return False
 
     def contextMenuEvent(self, e):
         """键盘菜单键 / 系统合成的右键事件也走到同一个入口"""
@@ -12586,7 +13054,8 @@ class PetWindow(QWidget):
         try:
             dark = menu_is_dark()
             for cls in ("MenuGlowItem", "MenuLangItem", "MenuWallItem",
-                        "MenuPortraitItem", "MenuSwitchItem", "MenuDualSwitchItem"):
+                        "MenuPortraitItem", "MenuSwitchItem", "MenuDualSwitchItem",
+                        "MenuSplitItem"):
                 cc = globals().get(cls)
                 if cc is None:
                     continue
@@ -13230,6 +13699,7 @@ class PetWindow(QWidget):
         except Exception:
             pass
         self._asset_checking = True
+        self._assets_say = bool(say)        # 用户自己点出来的才回话，后台静默嗅不打扰
         if say:
             self.toast("嗅一下 v%s 往后几个版本的安装包…" % str(ver or self._target_ver()), 3000)
         base = str(ver or self._target_ver()).strip().lstrip("vV")
@@ -13253,8 +13723,11 @@ class PetWindow(QWidget):
         try:
             data = json.loads(payload or "")
         except Exception:
-            return
+            data = None
         if not isinstance(data, dict):
+            # 一条都没拿到：多半是连不上 GitHub，或者匿名 API 额度用完了
+            if getattr(self, "_assets_say", False):
+                self.toast("没连上 GitHub（网络不通或 API 额度用完），过几分钟再点一次", 5000)
             return
         ok = data.get("ok") or {}
         if isinstance(ok, dict):
@@ -13262,8 +13735,22 @@ class PetWindow(QWidget):
                 v = str(v or "").strip().lstrip("vV")
                 if v and isinstance(info, dict):
                     self._assets[v] = info
+        tv = data.get("test") or {}
+        if isinstance(tv, dict):
+            self._assets_test = {}
+            for v, info in tv.items():
+                v = str(v or "").strip().lstrip("vV")
+                if v and isinstance(info, dict):
+                    self._assets_test[v] = info
         self._assets_at = time.time()
         self._assets_scanned = [str(v) for v in (data.get("scanned") or [])]
+        try:
+            self.cfg["assets_cache"] = {"at": int(time.time()),
+                                        "ok": dict(self._assets),
+                                        "test": dict(self._assets_test)}
+            save_cfg(self.cfg)
+        except Exception:
+            pass
         newest = str(data.get("newest") or "").strip().lstrip("vV")
         if newest and ver_newer(newest, APP_VERSION) and ver_newer(newest, self._latest_ver or ""):
             # GitHub 的 latest 接口偶尔抽风，这里按「真有包的最高版本」补一刀
@@ -13364,23 +13851,26 @@ class PetWindow(QWidget):
             self.toast("已经是最新版 v%s 啦" % APP_VERSION)
         self.probe_asset_async(ver if new else next_version(APP_VERSION))   # 顺手嗅一下包在不在，好在菜单上点绿点
 
-    def update_download(self, ver=None):
-        """点版本这一条：直接开浏览器，跳到这个版本的安装包"""
+    def update_download(self, ver=None, test=False):
+        """点版本这一条：直接开浏览器，跳到这个版本的安装包（test=True 就下同版本测试包）"""
         ver = str(ver or getattr(self, "_latest_ver", "") or next_version(APP_VERSION)).strip().lstrip("vV")
         if not net_on() and not self._ask_turn_net_on():
             self.toast("联网关着，先打开联网再下安装包")
             return
-        self.toast("打开浏览器，去下 v%s 的安装包…" % ver, 3600)
+        self.toast(("打开浏览器，去下 v%s 的测试包…" if test else "打开浏览器，去下 v%s 的安装包…") % ver, 3600)
         self._update_url_ver = ver            # 万一浏览器打不开，退回来用程序自己下
 
         def work():
             url = ""
             try:
-                url = pick_download_url(ver)
+                if test:
+                    url = (getattr(self, "_assets_test", {}) or {}).get(ver, {}).get("url") or test_exe_url(ver)
+                else:
+                    url = pick_download_url(ver)
             except Exception:
-                url = update_exe_url(ver)
+                url = test_exe_url(ver) if test else update_exe_url(ver)
             try:
-                self.sig_open_url.emit(url or update_exe_url(ver))
+                self.sig_open_url.emit(url or (test_exe_url(ver) if test else update_exe_url(ver)))
             except Exception:
                 pass
 
@@ -13589,9 +14079,35 @@ class PetWindow(QWidget):
         wa.setProperty("mkey", "版本")
         m.addAction(wa)
         if dot == "no":
-            gi.clicked.connect(lambda: None)   # 红点：点它不干任何事（无更新 / 包还没传）
+            # 红点不再是个死按钮：点一下 = 立刻重查一次（绕开 10 分钟冷却），有包当场变绿
+            gi.clicked.connect(lambda v=target: self.probe_asset_async(v, say=True, force=True))
         else:
             gi.clicked.connect(lambda: self.update_download(target))
+        # ── 第二条：同版本测试包 ─────────────────────────────────────────
+        # 版本号不变，只多一个 _test 包（MOCOAI_v<当前版本>_test.exe），
+        # 专门用来验「有没有新版 → 绿点 → 点开下载」这一整条链路，不用真发新版。
+        tver = ""
+        _tests = getattr(self, "_assets_test", {}) or {}
+        if APP_VERSION in _tests:
+            tver = APP_VERSION                       # 同版本测试包优先
+        else:
+            _cand = [v for v in _tests if ver_newer(v, APP_VERSION)]
+            if _cand:
+                tver = max(_cand, key=ver_tuple)
+        if tver:
+            gi2 = MenuGlowItem("▲ 版本 v%s 测试" % tver, m)
+            gi2.fixed = True
+            gi2.center_text = True
+            gi2.marquee = False
+            gi2.dot = "ok"
+            gi2.setToolTip("自测包（v%s 同版本，文件名 MOCOAI_v%s%s.exe）：点一下去下它，"
+                           "装完版本号不变，专门用来验更新链路" % (tver, tver, TEST_SUFFIX))
+            wa2 = QWidgetAction(m)
+            wa2.setDefaultWidget(gi2)
+            wa2.setProperty("fixed", True)
+            wa2.setProperty("mkey", "版本测试")
+            m.addAction(wa2)
+            gi2.clicked.connect(lambda v=tver: self.update_download(v, test=True))
         if net_on() and not self._asset_checking:
             # 菜单一打开顺手嗅一次（内部十分钟才真发请求）：一直挂着的人也能等到新版
             QTimer.singleShot(400, lambda v=target: self.probe_asset_async(v))
@@ -13726,6 +14242,48 @@ class PetWindow(QWidget):
             parent.addAction(sm.menuAction())
         return sm
 
+    def _sub_row(self, parent, title):
+        """一级菜单里「文字居中 + 右边 ›」的二级入口（用户要求：声音与口型 / AI 对话 居中）。
+
+        做法：子菜单照旧用 DragMenu（同一套镂空皮肤），但不挂成普通菜单项，
+        而是用一个居中的发光条当门面；点它（或停住）就把子菜单弹在右边。
+        """
+        sm = DragMenu(title, self)
+        sm.setProperty("mkey", title)
+        try:
+            sm.orderChanged.connect(self._on_menu_order)
+        except Exception:
+            pass
+        row = MenuGlowItem(title, parent)
+        row.marquee = False              # 静态就好，别一直在那儿转
+        row.center_text = True
+        row.setToolTip("点一下展开「%s」" % title)
+        wa = QWidgetAction(parent)
+        wa.setDefaultWidget(row)
+        parent.addAction(wa)
+        row.clicked.connect(lambda s=sm, w=row: self._popup_sub_row(s, w))
+        # 停 0.18 秒（人还在这一条上）才展开，划过去不至于一路乱弹
+        row.hovered.connect(lambda s=sm, w=row: QTimer.singleShot(
+            180, lambda: self._popup_sub_row(s, w) if getattr(w, "_hover", False) else None))
+        return sm
+
+    def _popup_sub_row(self, sub, w):
+        """把二级菜单贴在居中那一条的右边弹出来（一级菜单收掉时一起收）"""
+        try:
+            if sub.isVisible():
+                return
+            prev = getattr(self, "_sub_pop", None)
+            if prev is not None and prev is not sub:
+                try:
+                    prev.close()
+                except Exception:
+                    pass
+            pos = w.mapToGlobal(w.rect().topRight()) + QPoint(-6, 0)
+            self._sub_pop = sub
+            sub.popup(pos)
+        except Exception as e:
+            dbg("二级菜单弹不出来：%r" % (e,))
+
     def _menu_prepare(self, root):
         """给每一项打上"不随语言变"的标记，再按存下来的顺序排一遍"""
         order = self.cfg.get("menu_order") or {}
@@ -13787,7 +14345,7 @@ class PetWindow(QWidget):
         m.addSeparator()
 
         # ---- 声音与口型 ----
-        m_sv = self._sub_menu(m, "声音与口型")
+        m_sv = self._sub_row(m, "声音与口型")      # 居中显示（用户要求）
         # 「打个招呼（试口型）」这条按用户要求撤掉（2026-12-15）：试口型没必要占一条，
         # say_hello() 还留着（开机/解锁时的招呼还用它），只是菜单里不再入口
         m_v = self._sub_menu(m_sv, "声音（在用：%s）" % self._voice_label())
@@ -13867,50 +14425,82 @@ class PetWindow(QWidget):
         # 「保持在最上层」「固定位置」两条已删（2026-12-15）：她本来就钉在最上层；
         # 锁不锁直接点桌面右前角那颗锁图标，不用再占一行。
         if THERMO_ENABLED:
-            _sw("温度计（固定方形小卡）", self.cfg.get("thermo_on", True),
-                self.toggle_thermo, "开：她身边挂一块温度小卡")
+            _ti = _sw("温度计", self.cfg.get("thermo_on", True),
+                      self.toggle_thermo, "开：她身边挂一块温度小卡（固定方形）")
+            try:
+                _ti.center_text = True      # 就写「温度计」三个字，居中
+                _ti.update()
+            except Exception:
+                pass
         m.addSeparator()
-        # 绿色代码墙也升到一级（原来埋在「形象与外观」最底下，找不到）
-        # 「└ 模型思考时把想法滚到墙上」那条已删（2026-12-15）：墙开着就照配置里的
-        # wall_think 走，不再占一行；toggle_wall_think() 还留着，改配置或脚本都能用
-        _sw("绿色代码墙（人物身后，不占地方）", self.cfg.get("code_rain"),
-            self.toggle_code_rain, "开：她身后滚一片绿字；AI 思考时想法也滚到墙上")
-        m.addSeparator()
+        # 「绿色代码墙（人物身后，不占地方）」这条一级开关删了（2026-12-16 用户要求）：
+        # 它和「形象与外观 → 绿码幕墙」是同一个东西，控制入口只留在绿码幕墙那层，
+        # 默认就是绿码幕墙（matrix）。toggle_code_rain() 还留着，脚本/配置照样能改。
 
         # ---- AI 对话 ----
-        m_ai = self._sub_menu(m, "AI 对话")
-        chat_key = self.cfg.get("binds", {}).get("chat", {}).get("label", "未绑定")
-        a_chat = m_ai.addAction(f"呼出聊天窗（{chat_key}）")
-        a_chat.triggered.connect(self.open_chat_panel)
-        # 「聊天窗」已提到一级（带跑马灯那条），这里不再重复放
+        m_ai = self._sub_row(m, "AI 对话")         # 居中显示（用户要求）
+        # 「呼出聊天窗（小键盘 .）」这条删了（2026-12-16 用户要求）：一级菜单已经有
+        # 带跑马灯的「AI聊天窗（小键盘.）」，小键盘点号也能直接开，这里重复占一行没意义
         a_ais = m_ai.addAction("回答念出来")
         a_ais.setCheckable(True)
         a_ais.setChecked(bool(self.cfg.get("ai_speak", True)))
         a_ais.triggered.connect(self.toggle_ai_speak)
         m_ai.addSeparator()
+        # AI剪切板（2026-12-16 用户要求）：放在「AI 对话」二级里，跟下面那 5 条剪贴板功能
+        # 合成一组 6 条（这几条挨在一起，不再被分隔线或旧顺序拆开）。整行就是总闸；
+        # 关着＝物理隔绝（剪贴板一个字都不读），下面五条灰掉；开总闸后还要各自再打钩。
+        self.clip_sw = MenuSwitchItem("AI剪切板", bool(self.cfg.get("clip_on")), m_ai)
+        self.clip_sw.setToolTip("总闸，默认关。关着的时候剪贴板一个字都不读，"
+                                "下面翻译 / 划词 / 念出来 / 同语种发 AI 全部停用；"
+                                "打开之后还要各自再打钩才生效。"
+                                "存下来的原文和译文在程序目录的「AI剪切板」文件夹")
+        wa_clip = QWidgetAction(m_ai)
+        wa_clip.setDefaultWidget(self.clip_sw)
+        m_ai.addAction(wa_clip)
+        self.clip_sw.toggled.connect(self.toggle_clip_on)
+        clip_on = bool(self.cfg.get("clip_on"))
+
         a_tr = m_ai.addAction("剪贴板外语自动翻译")
         a_tr.setCheckable(True)
         a_tr.setChecked(bool(self.cfg.get("clip_trans", True)))
+        a_tr.setEnabled(clip_on)          # 总闸关着：灰掉，勾也勾不动
         a_tr.triggered.connect(self.toggle_clip_trans)
         a_tr.setToolTip("复制到剪贴板的文字如果不是界面语言，自动弹窗翻成界面语言")
         a_trn = m_ai.addAction("翻译剪贴板（现在就翻）")
+        a_trn.setEnabled(clip_on)
         a_trn.triggered.connect(lambda: self.translate_clip())
         a_trn.setToolTip("不用等它自动判断，直接把剪贴板里的内容翻成界面语言")
         a_sel = m_ai.addAction("划词翻译（选中停1秒自动翻）")
         a_sel.setCheckable(True)
         a_sel.setChecked(bool(self.cfg.get("select_trans", True)))
+        a_sel.setEnabled(clip_on)
         a_sel.triggered.connect(self.toggle_sel_trans)
         a_sel.setToolTip("在任何软件里拖选一段外文，停 1 秒不动，自动复制并翻成界面语言")
         a_ts = m_ai.addAction("翻译结果直接念出来（不弹窗）")
         a_ts.setCheckable(True)
         a_ts.setChecked(bool(self.cfg.get("trans_speak_only", True)))
+        a_ts.setEnabled(clip_on)
         a_ts.triggered.connect(self.toggle_trans_speak)
         a_ts.setToolTip("勾上：翻完直接读出来，不弹小窗；取消：弹翻译小窗看文字")
         a_cs = m_ai.addAction("剪贴板同语种：念出来就发给 AI")
         a_cs.setCheckable(True)
         a_cs.setChecked(bool(self.cfg.get("clip_same_ask", True)))
+        a_cs.setEnabled(clip_on)
         a_cs.triggered.connect(self.toggle_clip_same_ask)
         a_cs.setToolTip("复制的是跟界面同一个语言时：先念一遍内容，再原样发给我，让我接着答")
+        # 这 6 条绑成一组（用户要求）：AI剪切板 + 下面五条剪贴板功能，按这个顺序挨在一起，
+        # 中间不插分隔线，也不许旧的拖动顺序把它们拆散
+        try:
+            _group = [wa_clip, a_tr, a_trn, a_sel, a_ts, a_cs]
+            _acts = m_ai.actions()
+            _i = _acts.index(a_ais) if a_ais in _acts else -1
+            _before = _acts[_i + 1] if 0 <= _i < len(_acts) - 1 else None
+            for _a in _group:
+                m_ai.removeAction(_a)
+            for _a in _group:
+                m_ai.insertAction(_before, _a)
+        except Exception as e:
+            dbg("AI剪切板 分组没排上：%r" % (e,))
         m_ai.addSeparator()
 
         a_key = m_ai.addAction("云端 KEY…（填 / 换智谱的 Key）")
@@ -13922,21 +14512,39 @@ class PetWindow(QWidget):
         m_srv = self._sub_menu(m_ai, "连接与设置")
         a_aio = m_srv.addAction("服务地址…")
         a_aio.triggered.connect(self.ask_ai_url)
-        a_aip = m_srv.addAction("给它起个名字…")
-        a_aip.triggered.connect(self.ask_ai_name)
+        # 「给它起个名字…」「第一步：双击 启动AI大脑.bat」两条按用户要求删掉（2026-12-16）
         a_ait2 = m_srv.addAction("测试连接")
         a_ait2.triggered.connect(self.test_ai)
         a_aicl = m_srv.addAction("清空对话记忆")
         a_aicl.triggered.connect(self.clear_ai_hist)
-        m_srv.addSeparator()
-        a_aist = m_srv.addAction("第一步：双击 启动AI大脑.bat（要手动开）")
-        a_aist.setEnabled(False)
 
-        m_chat = self._sub_menu(m, "聊天助手（微信/QQ）")
-        a_chon = m_chat.addAction("盯着聊天窗口，来消息就回")
-        a_chon.setCheckable(True)
-        a_chon.setChecked(bool(self.cfg.get("chat_watch_on")))
-        a_chon.triggered.connect(self.toggle_chat_watch)
+        # 聊天助手（2026-12-16 用户要求）：一条切成两半——左半边是开关（默认关），
+        # 右半边进「设置 ›」；左边关着时右边进不去，关掉的那一刻里面功能项也一并归零。
+        # 原来那条单独的「聊天助手（微信/QQ）」开关已删，不再占上面一行。
+        m.addSeparator()
+        self.chat_sw = MenuSplitItem("聊天助手（微信/QQ）", bool(self.cfg.get("chat_watch_on")),
+                                     "设置", m)
+        self.chat_sw.setToolTip("左半边：开＝盯着微信/QQ 窗口，来消息交给 AI（默认先问我一下）；"
+                                "默认关，关着完全不碰你的聊天窗口。"
+                                "右半边：设置（不用先开左边也能进去看，关着时里面全灰）")
+        wa_chatsw = QWidgetAction(m)
+        wa_chatsw.setDefaultWidget(self.chat_sw)
+        m.addAction(wa_chatsw)
+        self.chat_sw.toggled.connect(self.toggle_chat_watch)
+        self.chat_sw.blocked.connect(lambda: self.toast("左边那颗先打开，才用得了里面的功能", 3000))
+        # 设置菜单单独建（不挂在右键菜单里）：点/停右半边时自己弹出来，路径最简单，
+        # 也不会出现「从父菜单摘掉 → 连带被删 → 点了没反应」那种坑
+        m_chat = DragMenu("聊天助手 设置…", self)      # 用同一套镂空皮肤，看着跟别的菜单一致
+        m_chat.setProperty("mkey", "聊天助手 设置…")
+        self._chat_menu = m_chat
+        a_chhint = m_chat.addAction("左边那颗关着 —— 先打开，里面的功能才会亮")
+        a_chhint.setEnabled(False)
+        self._chat_hint = a_chhint
+        m_chat.addSeparator()
+        self.chat_sw.opened.connect(self._open_chat_settings_safe)
+        # 鼠标停在右半边也自动开（用户要「移过去就开」，不用一个个点）
+        self.chat_sw.hovered.connect(self._open_chat_settings_safe)
+        # 主开关已经升到一级了，这里不再重复放一份
         a_boxv = m_chat.addAction("显示识别框（绿框＝我现在看的地方）")
         a_boxv.setCheckable(True)
         a_boxv.setChecked(bool(self.cfg.get("chat_box_show", True)))
@@ -14010,10 +14618,16 @@ class PetWindow(QWidget):
         a_bub.setCheckable(True)
         a_bub.setChecked(bool(self.cfg.get("bubble_on", True)))
         a_bub.triggered.connect(self.toggle_bubble)
+        # 一级那颗关着：这一层能打开看，但里面的项一律灰掉（功能等同全关）
+        if not bool(self.cfg.get("chat_watch_on")):
+            for _a in m_chat.actions():
+                if not _a.isSeparator():
+                    _a.setEnabled(False)
 
         # ---- 启动与系统 ----
         # ---- 开机启动（一级，单键开关；原来「启动与系统」整层已撤）----
         gi_boot = MenuSwitchItem("开机启动", self.autostart_on(), m)
+        gi_boot.center_text = True                                # 居中显示（用户要求）
         gi_boot.setToolTip("开 = 开机自动出现；关 = 手动打开（只挂在当前用户的启动项，不写系统目录）")
         wa_boot = QWidgetAction(m)
         wa_boot.setDefaultWidget(gi_boot)
@@ -14028,13 +14642,19 @@ class PetWindow(QWidget):
         # ---- 聊天窗（一级入口，带跑马灯：一眼能看见它该点）----
         wa_chat = QWidgetAction(m)
         gi_chat = MenuGlowItem("AI聊天窗（小键盘.）", m)
+        gi_chat.center_text = True          # 文字居中（用户要求：这两条居中显示）
         gi_chat.clicked.connect(self._menu_open_chat)
         wa_chat.setDefaultWidget(gi_chat)
         m.addAction(wa_chat)
 
         # ---- 环境（一级入口：点一下直接开检测窗，没有二级菜单）----
-        a_env = m.addAction("环境（检测 / 装模型，联网下）")
-        a_env.triggered.connect(self.open_env_check)
+        # 用户要求：这一栏只写「环境和模型」，并且居中
+        a_env = QWidgetAction(m)
+        gi_env = MenuGlowItem("环境和模型", m)
+        gi_env.center_text = True
+        gi_env.clicked.connect(self.open_env_check)
+        a_env.setDefaultWidget(gi_env)
+        m.addAction(a_env)
 
         # ---- 两个一级开关：本地（左半＝自带大脑，右半＝OLLAMA，各管各的）、联网 ----
         _lo, _ol = (not LOCAL_OFF["on"]), (not OLLAMA_OFF["on"])
@@ -14147,6 +14767,13 @@ class PetWindow(QWidget):
         m.addSeparator()
         a_quit = m.addAction("退出")
         a_quit.triggered.connect(self.quit_app)
+        # 「AI 对话」这一层的旧顺序不再套用：不然那 6 条剪贴板功能会被甩到最下面去
+        try:
+            _mo = self.cfg.get("menu_order") or {}
+            if _mo.pop("AI 对话", None) is not None:
+                save_cfg(self.cfg)
+        except Exception:
+            pass
         self._menu_prepare(m)       # 打标记 + 套用存下来的顺序
         # 名字条永远钉在最上面：就算存下来的顺序把它挤开了，也按回去
         try:
@@ -14357,6 +14984,7 @@ class PetWindow(QWidget):
             QTimer.singleShot(2600, lambda: self.probe_asset_async())  # 顺手嗅一下包在不在，好点绿点
         else:
             self._assets = {}          # 断网了就别再显示「有包」，那点绿点已经没有意义
+            self._assets_test = {}
             self._assets_at = 0.0
             self._assets_scanned = []
 
@@ -17193,7 +17821,9 @@ class PetWindow(QWidget):
     def on_clip_changed(self):
         """剪贴板变了：不是界面语言就自带翻译。任何异常都不许影响主循环。"""
         try:
-            if self.preview or not self.cfg.get("clip_trans", True):
+            if self.preview or not self.cfg.get("clip_on"):
+                return                    # 总闸关着：剪贴板一个字都不读（物理隔绝）
+            if not self.cfg.get("clip_trans", True):
                 return
             if getattr(self, "_sel_guard", False):
                 return                    # 这一条是"划词"自己按 Ctrl+C 取的，交给划词那条路处理
@@ -17232,6 +17862,7 @@ class PetWindow(QWidget):
     def _clip_read_then_ask(self, text):
         """同语种：念一遍剪贴板里的字，念出口的同时立刻把这句发给 AI"""
         try:
+            self._clip_save(text)           # 总闸开着才落 txt
             self.speak(text)
             self.sig_toast.emit("念出来，同时问它：%s" % text[:40])
             # 不等念完：张嘴就把这句丢给 AI，回答在后面接上
@@ -17240,12 +17871,18 @@ class PetWindow(QWidget):
             dbg("念了再问出错：%r" % (e,))
 
     def toggle_clip_same_ask(self, checked):
+        if checked and not self.cfg.get("clip_on"):
+            self.toast("先打开 AI剪切板 总闸，再给这一条打钩", 3500)
+            return
         self.cfg["clip_same_ask"] = bool(checked)
         save_cfg(self.cfg)
         self.toast("剪贴板同语种：念出来就发给 AI" if checked else "剪贴板同语种：只念不问")
 
     def translate_clip(self, text=None, tgt=None):
         """把剪贴板（或指定文本）翻成界面语言。默认不弹窗，翻完直接念出来"""
+        if not self.cfg.get("clip_on"):
+            self.toast("AI剪切板关着：先到「AI 对话」里把它打开，再给翻译打钩", 4000)
+            return
         text = text if text is not None else (_clip_text_safe() or "").strip()
         if len(text) < 2:
             self.toast("剪贴板里没有可翻的文字")
@@ -17276,6 +17913,7 @@ class PetWindow(QWidget):
                 self.sig_toast.emit("没翻出来：%s" % (out or "模型没有返回内容"))
                 return
             out = out.replace("**", "").replace("`", "")
+            self._clip_save(text, out)      # 总闸开着才落 txt，右半边打开的就是这个目录
             self.sig_toast.emit("译文：%s" % out[:60])
             head = TRANS_PREFIX.get(tgt, TRANS_PREFIX["zh"])
             self.speak(head + out)
@@ -17289,6 +17927,9 @@ class PetWindow(QWidget):
         self.toast("翻译结果：直接念出来" if checked else "翻译结果：弹小窗显示")
 
     def toggle_clip_trans(self, checked):
+        if checked and not self.cfg.get("clip_on"):
+            self.toast("先打开 AI剪切板 总闸，再给这一条打钩", 3500)
+            return
         self.cfg["clip_trans"] = bool(checked)
         save_cfg(self.cfg)
         self.toast("剪贴板外语自动翻译：%s" % ("开" if checked else "关"))
@@ -17395,6 +18036,9 @@ class PetWindow(QWidget):
         self._sel_guard = False
 
     def toggle_sel_trans(self, checked):
+        if checked and not self.cfg.get("clip_on"):
+            self.toast("先打开 AI剪切板 总闸，再给这一条打钩", 3500)
+            return
         self.cfg["select_trans"] = bool(checked)
         save_cfg(self.cfg)
         if checked and getattr(self, "_sel_hook", None) is None:
@@ -17434,19 +18078,147 @@ class PetWindow(QWidget):
         self._chat_app_now = app
         return ch.main_window(app)
 
+    def _open_chat_settings(self, root=None):
+        """点（或停住）「聊天助手」右半边：先把一级菜单收掉，再把设置菜单按在原位弹出来。
+
+        设置菜单是单独建的 QMenu（不挂在右键菜单里），这里直接 exec 它；
+        出错要 toast 出来，别静悄悄什么都不发生（之前「打不开」就是被静默吞了）。
+        """
+        sm = getattr(self, "_chat_menu", None)
+        if sm is None or self.chat_sw is None:
+            self.toast("聊天助手设置菜单没建起来，右键重新开一次菜单", 3500)
+            return
+        try:
+            if sm.isVisible():
+                return
+        except Exception:
+            self._chat_menu = None
+            self.toast("聊天助手设置菜单失效了，右键重新开一次菜单", 3500)
+            return
+        try:
+            pos = self.chat_sw.mapToGlobal(self.chat_sw.rect().bottomRight())
+        except Exception:
+            pos = QCursor.pos()
+        root = root if root is not None else getattr(self, "_root_menu", None)
+
+        def _go():
+            try:
+                _on = bool(self.cfg.get("chat_watch_on"))
+                _hint = getattr(self, "_chat_hint", None)
+                if _hint is not None:
+                    _hint.setVisible(not _on)
+                if not _on:
+                    for _a in sm.actions():
+                        if not _a.isSeparator():
+                            _a.setEnabled(False)     # 总闸关着：能看不能点
+                sm.popup(pos)                        # popup 比 exec 宽容：不会卡住、失败也能看见
+                sm.raise_()
+                sm.activateWindow()
+                dbg("聊天助手设置已弹出 @%s" % (pos,))
+            except Exception as e:
+                dbg("聊天助手设置弹不出来：%r" % (e,))
+                self.toast("聊天助手设置弹不出来：%r" % (e,), 4000)
+
+        try:
+            if root is not None:
+                root.close()
+        except Exception:
+            pass
+        QTimer.singleShot(150, _go)
+
+    def _open_chat_settings_safe(self):
+        """给信号用：任何异常都 toast 出来，绝不静默失败（「打不开」就是这么来的）"""
+        try:
+            self._open_chat_settings()
+        except Exception as e:
+            dbg("聊天助手入口异常：%r" % (e,))
+            self.toast("聊天助手入口异常：%r" % (e,), 4000)
+
+    def _chat_settings_all_off(self):
+        """一级开关一关，里面也全关：自动回复 / 署名 / 识别框 / 气泡 / 弹幕这些一并归零。
+
+        「盯哪个软件」「回复后收窗时间」属于选项不是开关，保留不动，下次打开不用重设。
+        """
+        keys = ("chat_auto", "chat_declare", "chat_sign", "chat_box_show",
+                "bubble_on", "danmu_on", "danmu_scan_on", "danmu_only_q", "danmu_gift")
+        hit = [k for k in keys if self.cfg.get(k)]
+        if not hit:
+            return False
+        for k in hit:
+            self.cfg[k] = False
+        save_cfg(self.cfg)
+        return True
+
+    # ---------------- AI剪切板（总闸 + 存稿目录） ---------------- #
+    def clip_dir(self):
+        """AI剪切板的存稿目录：程序目录下的「AI剪切板\\」，一天一个 txt"""
+        d = Path(BASE) / "AI剪切板"
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+        except Exception as e:
+            dbg("建 AI剪切板 目录失败：%r" % (e,))
+        return str(d)
+
+    def open_clip_dir(self):
+        """点右半边：打开存稿目录（没有就先建出来）"""
+        d = self.clip_dir()
+        try:
+            os.startfile(d)
+            self.toast("AI剪切板 目录：%s" % d, 4000)
+        except Exception as e:
+            self.toast("打不开目录：%r" % (e,), 4000)
+
+    def _clip_save(self, text, out=""):
+        """总闸开着就把这一条落成 txt（原文 + 译文），关着一个字都不写"""
+        if not self.cfg.get("clip_on"):
+            return
+        try:
+            path = os.path.join(self.clip_dir(), "AI剪切板_%s.txt" % time.strftime("%Y-%m-%d"))
+            with open(path, "a", encoding="utf-8") as f:
+                f.write("[%s]\n原文：%s\n" % (time.strftime("%H:%M:%S"), text))
+                if out:
+                    f.write("译文：%s\n" % out)
+                f.write("\n")
+        except Exception as e:
+            dbg("存 AI剪切板 失败：%r" % (e,))
+
+    def toggle_clip_on(self, checked):
+        """AI剪切板总闸：关＝物理隔绝（剪贴板一概不读），并把下面几个功能打回未勾选"""
+        self.cfg["clip_on"] = bool(checked)
+        if not checked:
+            # 关就全关：下次要用得先开总闸，再自己重新打钩
+            for k in ("clip_trans", "select_trans", "clip_same_ask"):
+                self.cfg[k] = False
+        save_cfg(self.cfg)
+        if checked:
+            self.toast("AI剪切板已打开：下面的翻译 / 划词 / 念出来，要再各自打钩才生效", 4500)
+        else:
+            self.toast("AI剪切板已关：剪贴板一个字都不读了，翻译 / 划词 / 同语种全停", 4500)
+
     def toggle_chat_watch(self, checked):
         self.cfg["chat_watch_on"] = bool(checked)
         save_cfg(self.cfg)
         if checked:
             win = self.chat_target()
             if not win:
+                # 没找到窗口就别假装开着：开关自己弹回去，配置也改回关
+                self.cfg["chat_watch_on"] = False
+                save_cfg(self.cfg)
+                try:
+                    self.chat_sw.set_on(False)
+                except Exception:
+                    pass
                 self.toast("没找到聊天软件窗口：把微信/QQ 打开、别最小化，再试一次")
             else:
                 self.toast(f"开始盯着「{self.chat_app_name()}」窗口（默认先给你确认）")
                 self.chat_seen = set()
                 self.chat_tick()
         else:
-            self.toast("已停止盯聊天窗口")
+            # 关 = 全关（用户要求）：设置里那些功能项也一起归零，右半边也进不去了
+            if self._chat_settings_all_off():
+                self.toast("已停止盯聊天窗口：自动回复 / 署名 / 识别框 / 气泡 / 弹幕也一起关了")
+            else:
+                self.toast("已停止盯聊天窗口")
 
     def _prime_chat_seen(self):
         """开机/开盯先认一遍屏幕上的旧消息，别把历史消息当成新消息自动回出去"""

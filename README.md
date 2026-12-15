@@ -1,14 +1,14 @@
-﻿# MOCO 桌面萌宠（v1.1.3）
+﻿# MOCO 桌面萌宠（v1.1.4）
 
 <img src="icon_girl.png" width="88" align="right" alt="MOCO">
 
-[中文](README.md) · [English](README_EN.md) · [完整使用手册](使用说明.md) · [繁體中文](使用說明_繁體.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md) · [更新日志](CHANGELOG.md) · [版本说明](RELEASE_NOTES_1.1.3.md)
+[中文](README.md) · [English](README_EN.md) · [完整使用手册](USER_GUIDE_zh.md) · [繁體中文](USER_GUIDE_zh-Hant.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md) · [更新日志](CHANGELOG.md) · [版本说明](RELEASE_NOTES_1.1.3.md)
 
 一只会敲键盘的白发小女娃，坐在 Windows 桌面角陪你干活：你打字，她双手跟着敲；你说话，她听得懂、会回答；她的嘴能对齐你给的立绘，声音可以是你的。
 
 全部在本机跑（云端大模型为可选项），除了 edge-tts 在线音色和天气需要联网，其它都能离线。
 
-> **只想用、不想配环境？** 直接下 **[MOCOAI_v1.1.3.exe（95.4 MB）](https://github.com/jiajingop/moco/releases/download/1.1.1/MOCOAI_v1.1.3.exe)**，双击一路下一步；装完 241 MB / 1192 个文件，自带便携 Python，系统不用装 Python。
+> **只想用、不想配环境？** 直接下 **[MOCOAI_v1.1.4.exe（95.4 MB）](https://github.com/jiajingop/moco/releases/download/1.1.4/MOCOAI_v1.1.4.exe)**，双击一路下一步；装完 241 MB / 1192 个文件，自带便携 Python，系统不用装 Python。
 > **想改代码？** 往下看「快速开始」。
 
 ---
@@ -16,14 +16,15 @@
 ## 功能
 
 - **耗能**：空闲约 5% CPU、约 180 MB 内存，不占显存；只有切到本地模型聊天时才吃约 1.5 GB 显存。
-- **出厂默认**：形象＝白发少女（`桌宠_03_少女`）、菜单＝暮光皮肤 47%、背景＝**绿色代码幕墙**、云端 KEY 为空。
+- **出厂默认**：形象＝白发少女（`桌宠_03_少女`）、菜单＝暮光皮肤 47%、背景＝**绿色代码幕墙**、三盏灯（本地／OLLAMA／联网）全关、云端 KEY 为空。
 - **立绘桌宠**：任意 PNG 拖到人物身上即可换上。程序自动去背、找嘴、找键盘四角，双手落在你自己的键盘上。
 - **口型对齐**：麦克风音量或 TTS 音频驱动嘴型；支持「闭嘴 + 张口」两张图。
 - **打字联动**：真实键盘事件驱动双手敲键、头顶飘字、字母从键帽冒出；敲键声五种可选。
 - **语音对话**：edge-tts 五个在线音色 → faster-whisper 本地识别 → 本地 ollama / 自带 `ai_brain.py` / 云端 OpenAI 兼容接口，任选。
 - **声音克隆**：F5-TTS。现场录 12 秒，或拿现成录音复制音色；本地服务跑在 `11435`。
 - **断网也有声**：本地语音包 → 本机克隆引擎 → Windows 本机语音，三级兜底。
-- **聊天助手**：盯微信 / QQ 窗口，来新消息先拟一句（默认先问你，不自动发）。
+- **AI剪切板**：「AI 对话」里一条切两半——左半边总闸（**默认关**，关着剪贴板一个字都不读，翻译 / 划词 / 念出来全停），存下来的原文和译文在程序目录的 `AI剪切板\` 里。
+- **聊天助手**：一级菜单里一条切两半——左半边开关（**默认关**，关着完全不碰你的聊天窗口），右半边 `设置 ▸`（关着进不去，一关里面功能也全关）。开着才盯微信 / QQ 窗口，来新消息先拟一句问你要不要发。
 - **环境自检**：一屏看清缺哪个包、模型下到哪、torch 是不是 CUDA 版。
 - **五语言界面**：中文 / 繁體中文 / English / 日本語 / 한국어。右键「语言 Language」一行直接切，切完不用重启。
 - **右键菜单是浮在桌面上的卡片**：没有整片底板，一条条圆角小卡片飘在壁纸上；名字条钉在最上面，点一下就在菜单里改名。
@@ -37,16 +38,16 @@
 
 | 文件 | 体积 | 怎么用 |
 |---|---|---|
-| [MOCOAI_v1.1.3.exe](https://github.com/jiajingop/moco/releases/download/1.1.1/MOCOAI_v1.1.3.exe) | 95.4 MB | 安装程序：一路下一步，建快捷方式，装完 241 MB / 1192 文件，卸载零残留 |
-| `MOCOAI_v1.1.3_目录版.zip` | 122 MB | 免安装：解压出 `MOCOAI\`，双击 `启动MOCO.bat` 就跑，不写注册表 |
-| `MOCOAI_v1.1.3_portable.exe` | 109 MB | 单文件：只有 exe，拷 U 盘就走；首次启动慢 5~10 秒 |
-| `MOCO_v1.1.3_离线依赖包.zip` | 3.25 GB | 189 个 wheel + 脚本：断网也能把 torch / PySide6 / faster-whisper 装齐（多路并行，torch 最后装） |
+| [MOCOAI_v1.1.4.exe](https://github.com/jiajingop/moco/releases/download/1.1.4/MOCOAI_v1.1.4.exe) | 95.4 MB | 安装程序：一路下一步，建快捷方式，装完 241 MB / 1192 文件，卸载零残留 |
+| `MOCOAI_v1.1.4_目录版.zip` | 122 MB | 免安装：解压出 `MOCOAI\`，双击 `启动MOCO.bat` 就跑，不写注册表 |
+| `MOCOAI_v1.1.4_portable.exe` | 109 MB | 单文件：只有 exe，拷 U 盘就走；首次启动慢 5~10 秒 |
+| `MOCO_v1.1.4_离线依赖包.zip` | 3.25 GB | 189 个 wheel + 脚本：断网也能把 torch / PySide6 / faster-whisper 装齐（多路并行，torch 最后装） |
 
 安装包不放进仓库本体，只在 Releases 附件里；**离线依赖包 3.25 GB 超过 GitHub 单文件 2 GB 限制，走网盘**。
 
-> **发布位置固定**：所有版本的安装包都堆在 GitHub 上 **`1.1.1` 这个 Release 目录**里，不新建 tag，文件名必须是 `MOCOAI_v<版本>.exe`。程序的自动更新按 `releases/download/1.1.1/MOCOAI_v<版本>.exe` 取件（代码里 `UPDATE_FOLDER_LOCK = "1.1.1"`），换目录会让已装用户更新 404。
+> **发布位置**：从 1.1.4 起**每个版本一个 tag，tag 名＝版本号**（例：`1.1.4`），目录里放 `MOCOAI_v<版本>.exe` 与 `MOCOAI_v<版本>_test.exe`。历史的 `1.1.1` 目录已改名成 `1.1.3`（1.1.0 / 1.1.1 / 1.1.3 三个旧包在里面），**别删、别再改名**——老版本的直链还靠它。程序先问 `releases/tags/<版本>`，问不到才回落 `UPDATE_FOLDER_LOCK = "1.1.3"`。
 
-**依赖装不上怎么办**：把离线依赖包解压到程序目录（文件夹叫 `yilai` 或 `moco_offline` 都认），双击 `一键安装依赖.bat`：它会自动找 MOCO 装在哪儿、停掉占文件的进程，对着 `wheels_manifest.txt` 查缺 → **多路并行下载 + 多路并行安装** → **torch / torchaudio 最后单独装**；装过的自动跳过，重跑不重装。
+**依赖装不上怎么办**：把离线依赖包解压到程序目录（文件夹叫 `yilai` 或 `moco_offline` 都认），双击 `install_deps.bat`：它会自动找 MOCO 装在哪儿、停掉占文件的进程，对着 `wheels_manifest.txt` 查缺 → **多路并行下载 + 多路并行安装** → **torch / torchaudio 最后单独装**；装过的自动跳过，重跑不重装。
 
 **离线语音包（断网也能出声）**：官方音色 5 套 + 本地克隆参考，共 165 个文件 / 5.5 MB。
 
@@ -79,7 +80,7 @@ pip install -r requirements.txt
 python pet.py --slot girl --pos right
 ```
 
-或者建好 `.venv` 后直接双击 `启动桌宠.bat`。启动后**右键人物或托盘图标**打开菜单；日志在 `%TEMP%\pet_ask.log`。
+或者建好 `.venv` 后直接双击 `run.bat`。启动后**右键人物或托盘图标**打开菜单；日志在 `%TEMP%\pet_ask.log`。
 
 ### 换上你自己的立绘
 
@@ -153,13 +154,13 @@ MOCO-Desktop-Pet/
 ├─ assets_lib/          拖进来的形象，一个形象一个文件夹
 ├─ installer/           PyInstaller spec / Inno Setup 脚本 / 打包工具
 ├─ config.example.json  配置模板
-├─ 使用说明.md          完整手册（简体中文）
-├─ 使用說明_繁體.md     完整手册（繁體中文）
+├─ USER_GUIDE_zh.md          完整手册（简体中文）
+├─ USER_GUIDE_zh-Hant.md     完整手册（繁體中文）
 ├─ USER_GUIDE_EN.md     完整手册（English）
 ├─ USER_GUIDE_JA.md     取扱説明書（日本語）
 ├─ USER_GUIDE_KO.md     사용 안내서（한국어）
 ├─ README.md / README_EN.md
-├─ RELEASE_NOTES_1.1.3.md
+├─ RELEASE_NOTES_1.1.4.md
 └─ CHANGELOG.md         版本日志
 ```
 
@@ -173,7 +174,7 @@ MOCO-Desktop-Pet/
 copy config.example.json config_girl.json
 ```
 
-常用项（完整说明见 `使用说明.md` 第八节）：
+常用项（完整说明见 `USER_GUIDE_zh.md` 第八节）：
 
 | 键 | 说明 |
 |---|---|
@@ -194,7 +195,7 @@ copy config.example.json config_girl.json
 看 `%TEMP%\pet_ask.log` 和 `%TEMP%\pet_crash.log`；装的是安装包的话，用程序目录里的 `启动MOCO.bat` 跑一遍看控制台。
 
 **面板装依赖卡在 torch**
-torch 2.6 GB，以前单连接只有 0.19 MB/s，看着就是“没反应”。v1.1.3 改成五源测速 + 16 线程分片 + 90 秒无进展自动换源，实测 15 MB/s。实在不行就用离线依赖包。
+torch 2.6 GB，以前单连接只有 0.19 MB/s，看着就是“没反应”。v1.1.4 改成五源测速 + 16 线程分片 + 90 秒无进展自动换源，实测 15 MB/s。实在不行就用离线依赖包。
 
 **在别的窗口打字就崩**
 确认配置里 `ime_letters` 是 `false`。为 `true` 时会跨进程读输入框的 UIA 树，部分软件下会原生崩溃，所以默认关。
@@ -226,8 +227,8 @@ python pet.py [--slot girl|boy] [--pos left|right] [--allow-dup] [--preview 图�
 :: 1. 目录版
 .venv\Scripts\python.exe -m PyInstaller MOCO_112.spec --noconfirm --distpath dist_113 --workpath build_113
 
-:: 2. 安装包（Inno Setup 6；/DMyOut 决定文件名，发布时必须叫 MOCOAI_v1.1.3）
-ISCC.exe /DMyOut=MOCOAI_v1.1.3 installer\MOCO_1.1.2_final.iss
+:: 2. 安装包（Inno Setup 6；/DMyOut 决定文件名，发布时必须叫 MOCOAI_v1.1.4）
+ISCC.exe /DMyOut=MOCOAI_v1.1.4 installer\MOCO_1.1.2_final.iss
 
 :: 3. 单文件版
 .venv\Scripts\python.exe -m PyInstaller MOCO_113_onefile.spec --noconfirm --distpath dist_onefile

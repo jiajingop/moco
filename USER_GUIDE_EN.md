@@ -1,12 +1,12 @@
-# MOCO Desktop Pet — User Guide (v1.1.3)
+# MOCO Desktop Pet — User Guide (v1.1.4)
 
-> This file: **English** · [简体中文](使用说明.md) · [繁體中文](使用說明_繁體.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md)
+> This file: **English** · [简体中文](USER_GUIDE_zh.md) · [繁體中文](USER_GUIDE_zh-Hant.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md)
 > Switch the interface language on the right-click menu row "语言 Language" — no restart needed.
 
 A white-haired girl who lives on your desktop: she reads text aloud, talks, taps along with your keyboard, listens and answers, can speak with **your own voice**, and keeps a small column on her right with usage bars, Wi-Fi, chip and a thermometer.
 
 - Repository: `https://github.com/jiajingop/moco`
-- Version: `1.1.3` (2026-12-16)
+- Version: `1.1.4` (2026-12-16)
 - Requirements: Windows 10 / 11 64-bit. No Python, no administrator rights.
 
 ---
@@ -17,9 +17,9 @@ All three contain the same program. Pick exactly one — do not install two.
 
 | Form | File | Size | For |
 |---|---|---|---|
-| Installer | `MOCOAI_v1.1.3.exe` | 96 MB | Double-click and done (recommended) |
-| Portable folder | `MOCOAI_v1.1.3_目录版.zip` | 122 MB | USB stick, or a PC that forbids registry writes |
-| Single file | `MOCOAI_v1.1.3_portable.exe` | 109 MB | Just one exe to carry around |
+| Installer | `MOCOAI_v1.1.4.exe` | 96 MB | Double-click and done (recommended) |
+| Portable folder | `MOCOAI_v1.1.4_目录版.zip` | 122 MB | USB stick, or a PC that forbids registry writes |
+| Single file | `MOCOAI_v1.1.4_portable.exe` | 109 MB | Just one exe to carry around |
 
 None of them bundle the optional runtime libraries (torch, voice cloning, OCR, pitch analysis) — see section 3 — and none bundle local chat models; download those from the Environment panel.
 
@@ -29,7 +29,7 @@ None of them bundle the optional runtime libraries (torch, voice cloning, OCR, p
 
 ### 2.1 Installer
 
-1. Run `MOCOAI_v1.1.3.exe`, click Next through the wizard (the licence page is the full LICENSE).
+1. Run `MOCOAI_v1.1.4.exe`, click Next through the wizard (the licence page is the full LICENSE).
 2. Default target is `%LOCALAPPDATA%\Programs\MOCO` — **no admin rights needed**; change the drive at the folder step if you want.
 3. Choose the shortcuts: Desktop, Start Menu (program / guide / uninstall).
 4. Tick "Launch now" — she peeks in from the right edge, says hello, then parks in the bottom-right corner.
@@ -69,9 +69,9 @@ The pet runs out of the box: artwork, lip-sync, keyboard tapping, menu, backgrou
 
 ### 3.1 Recommended: the offline dependency pack (3.25 GB, one shot)
 
-1. Download `MOCO_v1.1.3_离线依赖包.zip` (Quark drive).
+1. Download `MOCO_v1.1.4_离线依赖包.zip` (Quark drive).
 2. Extract it **inside the `MOCOAI\` folder**; the folder may be named `yilai` or `moco_offline`.
-3. Run `MOCOAI\一键安装依赖.bat`.
+3. Run `MOCOAI\install_deps.bat`.
 
 What it does:
 
@@ -88,7 +88,7 @@ Do not close the window while it runs. If it is interrupted, just run it again �
 
 The panel installs 9 items in order: portable Python first, the middle items three at a time (pip calls queue up so they never collide), **torch last**.
 
-torch is a 2.6 GB download, and v1.1.3 rewrote this path:
+torch is a 2.6 GB download, and v1.1.4 rewrote this path:
 
 - Five sources (upstream, upstream R2, SJTU mirror, Aliyun, Tsinghua) are **speed-tested** with a 2 MB probe and ranked;
 - The fastest one is used with **16 parallel range requests** and resumable state (`.part` + `.state`);
@@ -122,13 +122,13 @@ Picture in menu · Always on top · Fixed position · Thermometer   ← four one
 Green code wall
 ────
 AI chat ▸
-Chat helper (WeChat/QQ) ▸
+Chat helper (WeChat/QQ)  OFF | Settings ▸   <- one row split in two: left = switch (off by default), right = settings (locked while off)
 Start with Windows
 AI chat window (numpad .)
 Environment
 Local | OLLAMA        Online
 Language
-Version v1.1.3
+Version v1.1.4
 ────
 Exit
 ```
@@ -160,10 +160,10 @@ The "Version" row shows a **red dot = no update** normally; it is green and clic
 How the update check works:
 
 1. When online it calls `releases?per_page=30` once and looks at the next 4 versions;
-2. To decide whether a version has a build it asks `releases/tags/<version>` first, then **falls back to the fixed `1.1.1` folder** and looks for an exe whose name contains `v<version>`;
-3. A green click downloads `releases/download/1.1.1/MOCOAI_v<version>.exe`, automatically prefixed with the `ghfast.top` / `gh-proxy.com` / `ghproxy.net` mirrors when the direct link is slow.
+2. To decide whether a version has a build it asks `releases/tags/<version>` first, then **falls back to the legacy `1.1.3` folder** and looks for an exe whose name contains `v<version>`;
+3. A green click downloads `releases/download/<version>/MOCOAI_v<version>.exe` (tag name = version);, automatically prefixed with the `ghfast.top` / `gh-proxy.com` / `ghproxy.net` mirrors when the direct link is slow.
 
-> **Publishing rule (do not change)**: every release keeps piling its installer into that **one `1.1.1` Release folder** on GitHub — no new tags. The file name must be `MOCOAI_v<version>.exe` (for example `MOCOAI_v1.1.3.exe`), otherwise the updater cannot find it. The folder is pinned in code as `UPDATE_FOLDER_LOCK = "1.1.1"`.
+> **Publishing rule**: from 1.1.4 on, **one tag per version, tag name = version number** (e.g. `1.1.4`), holding `MOCOAI_v<version>.exe` and `MOCOAI_v<version>_test.exe`. The old `1.1.1` folder has been renamed to `1.1.3` (it still carries the 1.1.0 / 1.1.1 / 1.1.3 builds) — **never delete or rename it again**, legacy direct links depend on it. The updater asks `releases/tags/<version>` first and only falls back to `UPDATE_FOLDER_LOCK = "1.1.3"`.
 
 ---
 
@@ -263,7 +263,7 @@ MOCOAI.exe --reset-config              # reset settings
 | Nothing happens on double-click / it flashes and exits | Run `启动MOCO.bat` and read the console; usually a missing VC++ runtime or antivirus blocking the unpack |
 | Panel install hangs on one step | Stop it and use the offline pack (3.1); install torch separately |
 | torch pinned at 100 KB/s | Bad source — use the offline pack; the panel re-tests sources on the next run |
-| Update check never leaves the red dot | Make sure the `1.1.1` Release really holds `MOCOAI_v<version>.exe`, and that Online is on |
+| Update check never leaves the red dot | Make sure the tag folder for that version really holds `MOCOAI_v<version>.exe`, and that Online is on. The red dot is clickable now and forces a re-check |
 | No sound | Check whether you are offline without local voices saved, and whether `voice_local` has the timbre |
 | Menu text looks doubled | Switch the menu skin and back; if it persists delete the `menu_*` keys in `config_girl.json` |
 | Clicking the guide says "cannot execute file" | Your system has no .md association — open the md in Notepad from the program folder |
@@ -285,7 +285,7 @@ MOCOAI.exe --reset-config              # reset settings
 MOCOAI\
 ├─ MOCOAI.exe                main program
 ├─ 启动MOCO.bat              launcher
-├─ 一键安装依赖.bat          offline dependency dispatcher
+├─ install_deps.bat          offline dependency dispatcher
 ├─ runtime\                  portable Python 3.10
 ├─ _internal\                internal files — do not edit
 ├─ assets_lib\               character library (16 characters)
@@ -294,17 +294,19 @@ MOCOAI\
 ├─ voices\                   your cloned voices
 ├─ models\                   local chat / transcription models
 ├─ config_girl.json          all settings
-├─ 使用说明.md · 使用說明_繁體.md · USER_GUIDE_EN.md · USER_GUIDE_JA.md · USER_GUIDE_KO.md
+├─ USER_GUIDE_zh.md · USER_GUIDE_zh-Hant.md · USER_GUIDE_EN.md · USER_GUIDE_JA.md · USER_GUIDE_KO.md
 └─ docs_assets\              guide images
 ```
 
 ---
 
-## 12. What changed in v1.1.3
+## 12. What changed in v1.1.4
 
-- **Dependency install no longer dies on torch**: multi-source speed test, 16-thread ranges, resume, 90-second stall guard — measured 15 MB/s.
-- **Stop actually stops**: the whole batch of pip/download processes is killed.
-- **Offline dependency pack**: 189 wheels, `wheels_manifest.txt`, parallel check/download/install, torch last, already-installed skipped.
-- **Exit crash fixed**: no more `AttributeError` on close.
-- **Update folder pinned to `1.1.1`**: every build lives in one Release folder, so auto-update no longer 404s.
-- **All five guides rewritten** to match v1.1.3.
+A small release - one real change:
+
+- **Chat assistant is now one row split in two: left half is the switch, off by default**: the row reads `Chat assistant (WeChat/QQ)  OFF | Settings ▸`. Click the left half to toggle; it ships off and never touches your chat window while off, and the left half gets a running marquee while it is on. **While off the right half is locked** (cursor turns into a no-entry sign, a click only shows a hint), and switching off also resets the items inside (auto-reply, signature, recognition box, bubble, danmaku) to off. Turn it on and it watches the window and drafts a reply for your approval (it does not send on its own); if WeChat/QQ cannot be found it flips back to off. The old separate switch row and the standalone `settings...` row are both gone.
+- Everything detailed (recognition box, which app to watch, auto-reply, signature, auto-close delay) lives under `Settings ▸` on the right half; `which app to watch` and `auto-close delay` are preferences, so they survive a switch-off.
+- All five guides and both READMEs were aligned with 1.1.4: one tag per version, how the `_test` package works, and the chat-assistant row in the menu map.
+
+- **The AI clipboard is also one row split in two** (inside `AI chat`): the left half is the master switch, **off by default** - while it is off the clipboard is never read at all and the items below (auto-translate foreign clipboard, translate now, select-to-translate, speak the result, same-language to AI) are greyed out and dead. After switching it on, each item still has to be ticked again. Saved originals and translations live in the `AI剪切板\` folder next to the program (one txt per day).
+Previous release notes (torch download, stop button, offline dependency pack, exit crash) are kept in `CHANGELOG.md`.

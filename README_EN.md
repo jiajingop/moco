@@ -1,14 +1,14 @@
-# MOCO Desktop Pet (v1.1.3)
+# MOCO Desktop Pet (v1.1.4)
 
 <img src="icon_girl.png" width="88" align="right" alt="MOCO">
 
-[中文](README.md) · [English](README_EN.md) · [Full guide (EN)](USER_GUIDE_EN.md) · [简体手册](使用说明.md) · [繁體手冊](使用說明_繁體.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md) · [Changelog](CHANGELOG.md)
+[中文](README.md) · [English](README_EN.md) · [Full guide (EN)](USER_GUIDE_EN.md) · [简体手册](USER_GUIDE_zh.md) · [繁體手冊](USER_GUIDE_zh-Hant.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md) · [Changelog](CHANGELOG.md)
 
 A white-haired chibi girl who sits in the corner of your Windows desktop and works with you: when you type, her hands tap along on her own little keyboard; when you talk, she understands, answers, and can reply in **your own voice**.
 
 Everything runs locally (the cloud LLM is optional). Only the edge-tts online voices and the weather need a network connection — everything else works offline.
 
-> **Just want to use it?** Download **[MOCOAI_v1.1.3.exe (95.4 MB)](https://github.com/jiajingop/moco/releases/download/1.1.1/MOCOAI_v1.1.3.exe)** and click Next a few times; installed size is 241 MB / 1192 files, portable Python included — no system Python needed.
+> **Just want to use it?** Download **[MOCOAI_v1.1.4.exe (95.4 MB)](https://github.com/jiajingop/moco/releases/download/1.1.4/MOCOAI_v1.1.4.exe)** and click Next a few times; installed size is 241 MB / 1192 files, portable Python included — no system Python needed.
 > **Want to change the code?** See Quick start below.
 
 ---
@@ -23,7 +23,7 @@ Everything runs locally (the cloud LLM is optional). Only the edge-tts online vo
 - **Voice chat**: five edge-tts online voices → faster-whisper local recognition → local ollama / bundled `ai_brain.py` / any OpenAI-compatible cloud endpoint.
 - **Voice cloning**: F5-TTS. Record 12 seconds on the spot, or clone from an existing recording. Local service on port `11435`.
 - **Sound without a network**: local voice pack → on-device cloning engine → Windows system voice, three fallbacks.
-- **Chat helper**: watches WeChat / QQ windows and drafts a reply first (asks you by default, never auto-sends).
+- **Chat helper**: one top-level row split in two - left half is the switch (**off by default**, never touches your chat window while off), right half is `Settings ▸` (locked while off; switching off also turns the items inside off). While on it watches WeChat / QQ windows and drafts a reply for you.
 - **Environment panel**: one screen shows which package is missing, where the models are, whether torch is the CUDA build.
 - **Five UI languages**: 中文 / 繁體中文 / English / 日本語 / 한국어, switched on the right-click row "语言 Language" — no restart.
 - **Card-style menu floating on the desktop**: no panel behind it, rounded cards hover over the wallpaper; the name row is pinned on top and can be renamed in place.
@@ -37,16 +37,16 @@ Everything runs locally (the cloud LLM is optional). Only the edge-tts online vo
 
 | File | Size | How |
 |---|---|---|
-| [MOCOAI_v1.1.3.exe](https://github.com/jiajingop/moco/releases/download/1.1.1/MOCOAI_v1.1.3.exe) | 95.4 MB | Installer: Next-Next, creates shortcuts, installs 241 MB / 1192 files, clean uninstall |
-| `MOCOAI_v1.1.3_目录版.zip` | 122 MB | Portable folder: extract `MOCOAI\`, run `启动MOCO.bat`, writes no registry |
-| `MOCOAI_v1.1.3_portable.exe` | 109 MB | Single exe: 5–10 s slower on first launch |
-| `MOCO_v1.1.3_离线依赖包.zip` | 3.25 GB | 189 wheels + scripts: installs torch / PySide6 / faster-whisper offline, parallel, torch last |
+| [MOCOAI_v1.1.4.exe](https://github.com/jiajingop/moco/releases/download/1.1.4/MOCOAI_v1.1.4.exe) | 95.4 MB | Installer: Next-Next, creates shortcuts, installs 241 MB / 1192 files, clean uninstall |
+| `MOCOAI_v1.1.4_目录版.zip` | 122 MB | Portable folder: extract `MOCOAI\`, run `启动MOCO.bat`, writes no registry |
+| `MOCOAI_v1.1.4_portable.exe` | 109 MB | Single exe: 5–10 s slower on first launch |
+| `MOCO_v1.1.4_离线依赖包.zip` | 3.25 GB | 189 wheels + scripts: installs torch / PySide6 / faster-whisper offline, parallel, torch last |
 
 Installers live only in Releases, not in the repository. **The 3.25 GB offline pack exceeds GitHub's 2 GB per-file limit, so it is hosted on a netdisk.**
 
-> **Publishing rule**: every build keeps piling into that **one `1.1.1` Release folder** on GitHub — no new tags — and the file must be named `MOCOAI_v<version>.exe`. The updater resolves `releases/download/1.1.1/MOCOAI_v<version>.exe` (pinned as `UPDATE_FOLDER_LOCK = "1.1.1"` in code); moving it would 404 every installed copy.
+> **Publishing**: from 1.1.4 on, **one tag per version, tag name = version number** (e.g. `1.1.4`), holding `MOCOAI_v<version>.exe` and `MOCOAI_v<version>_test.exe`. The old `1.1.1` folder has been renamed to `1.1.3` (it still carries the 1.1.0 / 1.1.1 / 1.1.3 builds) — **never delete or rename it again**, legacy direct links depend on it. The updater asks `releases/tags/<version>` first and only falls back to `UPDATE_FOLDER_LOCK = "1.1.3"`.
 
-**Dependencies won't install?** Extract the offline pack into the program folder (named `yilai` or `moco_offline`), then run `一键安装依赖.bat`: it locates the install, stops a running instance, checks `wheels_manifest.txt`, downloads and installs in parallel, and **installs torch / torchaudio last, on their own**. Already-installed packages are skipped.
+**Dependencies won't install?** Extract the offline pack into the program folder (named `yilai` or `moco_offline`), then run `install_deps.bat`: it locates the install, stops a running instance, checks `wheels_manifest.txt`, downloads and installs in parallel, and **installs torch / torchaudio last, on their own**. Already-installed packages are skipped.
 
 **Offline voice pack**: 5 official voices + local cloning references, 165 files / 5.5 MB.
 
@@ -79,7 +79,7 @@ pip install -r requirements.txt
 python pet.py --slot girl --pos right
 ```
 
-Or create `.venv` and double-click `启动桌宠.bat`. Right-click her or the tray icon for the menu; logs land in `%TEMP%\pet_ask.log`.
+Or create `.venv` and double-click `run.bat`. Right-click her or the tray icon for the menu; logs land in `%TEMP%\pet_ask.log`.
 
 ### Bring your own artwork
 
@@ -153,13 +153,13 @@ MOCO-Desktop-Pet/
 ├─ assets_lib/          dropped-in characters, one folder each
 ├─ installer/           PyInstaller specs / Inno Setup script / packaging tools
 ├─ config.example.json  config template
-├─ 使用说明.md           full guide (Simplified Chinese)
-├─ 使用說明_繁體.md      full guide (Traditional Chinese)
+├─ USER_GUIDE_zh.md           full guide (Simplified Chinese)
+├─ USER_GUIDE_zh-Hant.md      full guide (Traditional Chinese)
 ├─ USER_GUIDE_EN.md     full guide (English)
 ├─ USER_GUIDE_JA.md     取扱説明書 (Japanese)
 ├─ USER_GUIDE_KO.md     사용 안내서 (Korean)
 ├─ README.md / README_EN.md
-├─ RELEASE_NOTES_1.1.3.md
+├─ RELEASE_NOTES_1.1.4.md
 └─ CHANGELOG.md
 ```
 
@@ -194,7 +194,7 @@ Common keys (full table in `USER_GUIDE_EN.md`, section 8):
 Check `%TEMP%\pet_ask.log` and `%TEMP%\pet_crash.log`; with the installer build, run `启动MOCO.bat` to see the console.
 
 **Panel install hangs on torch**
-torch is 2.6 GB and used to crawl at 0.19 MB/s on a single connection — which looks like "nothing happening". v1.1.3 adds a five-source speed test, 16-thread ranges and a 90-second stall guard (measured 15 MB/s). If it still stalls, use the offline pack.
+torch is 2.6 GB and used to crawl at 0.19 MB/s on a single connection — which looks like "nothing happening". v1.1.4 adds a five-source speed test, 16-thread ranges and a 90-second stall guard (measured 15 MB/s). If it still stalls, use the offline pack.
 
 **Crash while typing in another window**
 Keep `ime_letters` at `false`. Setting it to `true` walks the UIA tree of the focused edit control across processes and can crash natively in some apps.
@@ -226,8 +226,8 @@ python pet.py [--slot girl|boy] [--pos left|right] [--allow-dup] [--preview <ima
 :: 1. folder build
 .venv\Scripts\python.exe -m PyInstaller MOCO_112.spec --noconfirm --distpath dist_113 --workpath build_113
 
-:: 2. installer (Inno Setup 6; /DMyOut sets the file name — must be MOCOAI_v1.1.3 for releases)
-ISCC.exe /DMyOut=MOCOAI_v1.1.3 installer\MOCO_1.1.2_final.iss
+:: 2. installer (Inno Setup 6; /DMyOut sets the file name — must be MOCOAI_v1.1.4 for releases)
+ISCC.exe /DMyOut=MOCOAI_v1.1.4 installer\MOCO_1.1.2_final.iss
 
 :: 3. single file
 .venv\Scripts\python.exe -m PyInstaller MOCO_113_onefile.spec --noconfirm --distpath dist_onefile

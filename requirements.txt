@@ -1,15 +1,14 @@
-# MOCO 桌面萌宠 —— 核心运行依赖
-# Python 3.10 / 3.11（3.12+ 上部分轮子不全）
-# 装完就能跑：python pet.py
+# 桌面宠物核心依赖（只装这些就能跑桌宠本体）
+PySide6>=6.6
+numpy<3
+rapidocr-onnxruntime>=1.3
+edge-tts>=6.1
+SoundCard>=0.4
+pillow>=10
+opencv-python
 
-PySide6==6.12.1
-edge-tts==7.4.2
-sounddevice==0.5.6
-soundfile==0.14.0
-numpy==1.26.4
-requests==2.34.2
-pillow==12.3.0
-psutil==7.2.2
-pypinyin==0.55.0
-comtypes==1.5.0
-uiautomation==2.0.29
+# 下面两组是可选的，体积大，装 install.bat 时会问你
+# 本地大模型（AI 对话 / 弹幕回答）
+#   requirements-ai.txt
+# 声音克隆（用你的声音说话）
+#   requirements-voice.txt

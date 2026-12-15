@@ -1,5 +1,16 @@
 # MOCO 桌宠 版本日志
 
+## v1.1.4（2026-12-16 · 小版本）
+
+- **聊天助手做成「一条切两半」，默认关**：一级菜单里一行 `聊天助手（微信/QQ）  关 │ 设置 ▸`——左半边单键开关（`chat_watch_on` 出厂 `False`，关着完全不碰聊天窗口，开着才有跑马灯），右半边点开 `设置 ▸`。**关着时右半边进不去**（光标变禁止圈，点了只 toast 提示）；一关就把里面的功能项（`chat_auto` / `chat_declare` / `chat_sign` / `chat_box_show` / `bubble_on` / `danmu_on` / `danmu_scan_on` / `danmu_only_q` / `danmu_gift`）一并归零，`chat_app` 与收窗时间这类选项保留。原来那条单独的开关行和单独占行的「聊天助手 设置…」都撤了；点右半边时先收一级菜单、120ms 后再弹设置菜单（两个 popup 同开会抢焦点）。新的 `MenuSplitItem` 画两格 + 中间竖线，开着左半跑马灯。
+- 打开时找不到微信/QQ 窗口仍会回滚成关并 toast，不假装开着。
+- **AI剪切板也做成「一条切两半」**（`AI 对话` 里）：左半边总闸 `clip_on`（默认 `False`），右半边「打开目录」开 `AI剪切板\` 存稿夹（一天一个 txt，原文+译文）。总闸关着＝物理隔绝：`on_clip_changed` 第一句就 return（剪贴板一个字不读），`translate_clip()` 直接拒绝，下面五条（剪贴板外语自动翻译 / 翻译剪贴板 / 划词翻译 / 念出来 / 同语种发 AI）在菜单里灰掉，`clip_trans` / `select_trans` / `clip_same_ask` 一并置 `False`；开总闸后要各自再打钩才生效。新增 `MenuSplitItem` 复用、`clip_dir()` / `open_clip_dir()` / `_clip_save()` / `toggle_clip_on()`，并给三种语言补了 `AI剪切板` / `打开目录` 词条。
+- **文档对齐 1.1.4**：五份手册 + 两份 README 全部改过（菜单图换成「一条切两半」那一行）；目录规则改成 tag＝版本号，补 `_test` 测试包说明（每次发版必须多传 `MOCOAI_v<版本>_test.exe`）。新增 `RELEASE_NOTES_1.1.4.md`。
+- **一级菜单还是原来的 popup**：中途试过改成「固定面板」（`Qt.Tool` 直接 `show()` + 点别处渐隐缩回），实测右键收不掉，按用户要求回滚回 `m.exec()`——点别处 / Esc / 再点一下都自己收，子菜单鼠标移上去就展开，不用一个个点。回滚后把「收掉菜单」那一条也撤了。
+- **悬停就开二级**：`MenuSplitItem` 加 `hovered` 信号，鼠标停在右半边 250ms 自动展开（聊天助手 → 设置菜单挂在旁边，一级面板不关）；分栏条加宽到 360px、左右文字都做 `elidedText`，不再出现「聊天助手（微信/C」这种截断。
+- 版本号：`pet.py` `APP_VERSION="1.1.4"`、安装器 `MyVer 1.1.4` / `VersionInfoVersion 1.1.4.0`。
+- 「AI 对话」里那条重复的「呼出聊天窗（小键盘 .）」删了（一级本来就有带跑马灯的「AI聊天窗（小键盘.）」，小键盘点号也能开）。
+
 ## v1.1.3 补充（2026-12-16 00:20 · 目录版 + 依赖全并行）
 
 - **新增「安装目录版」ZIP**：`MOCOAI_v1.1.3_目录版.zip`（122 MB）。解压得到 `MOCOAI\` 文件夹（exe + `_internal` + `runtime\python-embed.zip` + 6 份 md + `docs_assets`），双击 `启动MOCO.bat` 或 `MOCOAI.exe` 就跑，不写注册表、不进卸载列表。
@@ -218,8 +229,10 @@
 - 验证：_test_thermo.py 五场景（无网无缓存、脏缓存、坏 json、在线、仅 thermo_last）全过，零异常。
 
 **断网可装依赖与模型**
-- 安装包新增 untime\：python-embed.zip（8.23 MB → 34 文件 15.9 MB）、get-pip.py。
-- 新增 install_deps.bat：展开 zip 到 ngine\、改写 python310._pth、装 pip、按 equirements-engine.txt（187 行）安装（清华源）；开始菜单加对应入口。
+- 安装包新增 
+untime\：python-embed.zip（8.23 MB → 34 文件 15.9 MB）、get-pip.py。
+- 新增 install_deps.bat：展开 zip 到 ngine\、改写 python310._pth、装 pip、按 
+equirements-engine.txt（187 行）安装（清华源）；开始菜单加对应入口。
 - 面板安装流程不再依赖主程序联网灯，改由面板自己的小门决定。
 - 边界：便携 Python、形象库、语音包、随包模型离线可用；pip 全量装包与 Ollama 拉模型仍需外网。
 
