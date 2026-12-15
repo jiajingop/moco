@@ -1,28 +1,58 @@
-# MOCO Desktop Pet (v1.1.1)
+# MOCO Desktop Pet (v1.1.3)
 
 <img src="icon_girl.png" width="88" align="right" alt="MOCO">
 
-[中文](README.md) · [English](README_EN.md) · [繁體中文](USER_GUIDE_zh-Hant.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md) · [Full guide (ZH)](USER_GUIDE_zh.md) · [Full guide (EN)](USER_GUIDE_EN.md) · [Changelog](CHANGELOG.md)
+[中文](README.md) · [English](README_EN.md) · [Full guide (EN)](USER_GUIDE_EN.md) · [简体手册](使用说明.md) · [繁體手冊](使用說明_繁體.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md) · [Changelog](CHANGELOG.md)
 
 A white-haired chibi girl who sits in the corner of your Windows desktop and works with you: when you type, her hands tap along on her own little keyboard; when you talk, she understands, answers, and can reply in **your own voice**.
 
-Everything runs locally (the cloud LLM is optional). Only the edge-tts online voices need a network connection — everything else works offline.
+Everything runs locally (the cloud LLM is optional). Only the edge-tts online voices and the weather need a network connection — everything else works offline.
 
-> **Just want to use it?** Download **[MOCOAI_v1.1.1.exe (111 MB)](https://github.com/jiajingop/moco/releases/download/1.1.1/MOCOAI_v1.1.1.exe)** and click Next a few times; older builds live in [Releases](https://github.com/jiajingop/moco/releases).
-> **Want to change the code?** See Quick start below and run from source.
+> **Just want to use it?** Download **[MOCOAI_v1.1.3.exe (95.4 MB)](https://github.com/jiajingop/moco/releases/download/1.1.1/MOCOAI_v1.1.3.exe)** and click Next a few times; installed size is 241 MB / 1192 files, portable Python included — no system Python needed.
+> **Want to change the code?** See Quick start below.
 
 ---
 
 ## Features
 
+- **Power use**: about 5% CPU and 180 MB RAM when idle, no VRAM; only local-model chat uses roughly 1.5 GB of VRAM.
+- **Factory defaults**: character = white-haired girl (`桌宠_03_少女`), menu = dusk skin at 47%, background = **green code wall**, all three switches (local / OLLAMA / online) off, no cloud key.
 - **Artwork pet**: drop any PNG onto her and she wears it. The app removes the background, finds the mouth and the four keyboard corners, and puts her hands on your keyboard.
-- **Lip sync**: driven by microphone level or TTS audio; supplying a closed-mouth plus an open-mouth image makes it much more accurate.
+- **Lip sync**: driven by microphone level or TTS audio; a closed-mouth plus an open-mouth image makes it much more accurate.
 - **Typing reactions**: real global key events drive her hands, float letters above her head, and pop letters out of the keycaps. Five key-click sounds.
-- **Voice conversation**: five edge-tts online voices → local faster-whisper recognition → local ollama, the bundled `ai_brain.py`, or any OpenAI-compatible cloud endpoint.
-- **Voice cloning**: F5-TTS zero-shot. Record 12 seconds on the spot, or clone from an existing recording. Local service on `11435`.
-- **Chat assistant**: watches a WeChat / QQ window and drafts a reply when a message arrives (asks you first by default; never auto-sends unless enabled).
-- **Environment self-check**: one panel showing which package is missing, how far each model download got, and whether torch is the CUDA build.
-- **Five UI languages**: 中文 / 繁體中文 / English / 日本語 / 한국어. Switch from the top-level `Language` menu, Chinese by default, no restart needed — top-level and nested menus plus the tray tooltip all follow.
+- **Voice chat**: five edge-tts online voices → faster-whisper local recognition → local ollama / bundled `ai_brain.py` / any OpenAI-compatible cloud endpoint.
+- **Voice cloning**: F5-TTS. Record 12 seconds on the spot, or clone from an existing recording. Local service on port `11435`.
+- **Sound without a network**: local voice pack → on-device cloning engine → Windows system voice, three fallbacks.
+- **Chat helper**: watches WeChat / QQ windows and drafts a reply first (asks you by default, never auto-sends).
+- **Environment panel**: one screen shows which package is missing, where the models are, whether torch is the CUDA build.
+- **Five UI languages**: 中文 / 繁體中文 / English / 日本語 / 한국어, switched on the right-click row "语言 Language" — no restart.
+- **Card-style menu floating on the desktop**: no panel behind it, rounded cards hover over the wallpaper; the name row is pinned on top and can be renamed in place.
+- **Style switcher**: five thumbnails under the name, the middle one is current — click a side one to rotate; scroll on it to zoom into a close-up.
+- **Chat window grows out of the head bubble**: click the icon or press **numpad `.`**; the bottom bar has a tri-state Online switch.
+- **Online update**: the version row probes GitHub by itself — red dot = up to date, green dot = the build really exists (click to download).
+
+---
+
+## Download
+
+| File | Size | How |
+|---|---|---|
+| [MOCOAI_v1.1.3.exe](https://github.com/jiajingop/moco/releases/download/1.1.1/MOCOAI_v1.1.3.exe) | 95.4 MB | Installer: Next-Next, creates shortcuts, installs 241 MB / 1192 files, clean uninstall |
+| `MOCOAI_v1.1.3_目录版.zip` | 122 MB | Portable folder: extract `MOCOAI\`, run `启动MOCO.bat`, writes no registry |
+| `MOCOAI_v1.1.3_portable.exe` | 109 MB | Single exe: 5–10 s slower on first launch |
+| `MOCO_v1.1.3_离线依赖包.zip` | 3.25 GB | 189 wheels + scripts: installs torch / PySide6 / faster-whisper offline, parallel, torch last |
+
+Installers live only in Releases, not in the repository. **The 3.25 GB offline pack exceeds GitHub's 2 GB per-file limit, so it is hosted on a netdisk.**
+
+> **Publishing rule**: every build keeps piling into that **one `1.1.1` Release folder** on GitHub — no new tags — and the file must be named `MOCOAI_v<version>.exe`. The updater resolves `releases/download/1.1.1/MOCOAI_v<version>.exe` (pinned as `UPDATE_FOLDER_LOCK = "1.1.1"` in code); moving it would 404 every installed copy.
+
+**Dependencies won't install?** Extract the offline pack into the program folder (named `yilai` or `moco_offline`), then run `一键安装依赖.bat`: it locates the install, stops a running instance, checks `wheels_manifest.txt`, downloads and installs in parallel, and **installs torch / torchaudio last, on their own**. Already-installed packages are skipped.
+
+**Offline voice pack**: 5 official voices + local cloning references, 165 files / 5.5 MB.
+
+- Installer build: `runtime` and the voice pack ship inside — offline sound works out of the box.
+- Source build: the pack is folded into `voice_offline.zip`; extract it next to `pet.py` to get `voice_pack\` and `voice_local\`. Without it the app still runs, just via the system voice.
+- Rebuild it yourself with `python gen_voice_pack.py` (`voice_pack\index.json` is the index).
 
 ---
 
@@ -31,27 +61,8 @@ Everything runs locally (the cloud LLM is optional). Only the edge-tts online vo
 | Item | Requirement |
 |---|---|
 | OS | Windows 10 / 11 x64 |
-| Python | 3.10 or 3.11 (torch / f5-tts wheels are incomplete on 3.12+) |
-| GPU | Optional. An NVIDIA card makes cloning and local LLMs much faster; CPU works but is slow |
-
----
-
-## Download the installer
-
-| File | Size | Notes |
-|---|---|---|
-| [MOCOAI_v1.1.1.exe](https://github.com/jiajingop/moco/releases/download/1.1.1/MOCOAI_v1.1.1.exe) | 111 MB | Double-click → Next → a MOCO icon appears on the desktop |
-
-> 95 MB exceeds GitHub's 25 MB per-file web upload limit, so the installer lives in **Releases** rather than the repository itself.
-
-The installer is the same code as the source tree, just with a Python runtime bundled:
-
-- It does **not** launch automatically after installing; start it from the desktop icon
-- First launch shows a window in about 1 second
-- Model weights are not bundled; download them on demand via right-click → Environment & model check
-- The install directory includes five Markdown guides (ZH / ZH-Hant / EN / JA / KO) and `打开日志.bat`
-
-> Repackaging after code changes: `installer/version_info.txt` + `installer/佳佳桌宠.iss`, PyInstaller then Inno Setup; the output lands in the directory configured in the .iss.
+| Python | 3.10 or 3.11 (3.12+ lacks wheels for torch / F5-TTS) |
+| GPU | Optional. An NVIDIA card makes cloning and local models much faster; CPU works, just slower |
 
 ---
 
@@ -68,19 +79,17 @@ pip install -r requirements.txt
 python pet.py --slot girl --pos right
 ```
 
-Or create `.venv` and double-click `run.bat`.
+Or create `.venv` and double-click `启动桌宠.bat`. Right-click her or the tray icon for the menu; logs land in `%TEMP%\pet_ask.log`.
 
-Once running, **right-click the pet or the tray icon** for the menu. First launch takes about a second; logs go to `%TEMP%\pet_ask.log`.
+### Bring your own artwork
 
-### Using your own artwork
+The repository ships **no character art** — the first launch shows a built-in vector placeholder head. That is expected.
 
-The repository ships **no character art** (`assets_girl/` is an empty directory) — on first launch you see a built-in vector placeholder head. That is expected.
+Drop an image onto her. Art guidelines:
 
-Drop your image onto her. Artwork guidelines:
+> Portrait, PNG, chibi (three heads tall), sitting on a small wooden stool, white keyboard on a small desk in front, both hands resting on it, plain or transparent background, one character only.
 
-> Portrait PNG, chibi three-head proportions, sitting on a small wooden stool, a small desk with a white keyboard in front, both hands resting on the keys, flat or transparent background, one character only.
-
-Two images are better than one: a closed mouth and a slightly open mouth. The first is used as closed, the second as open, which improves lip sync noticeably. The app removes the background, measures the mouth, finds the keyboard corners, saves it under `assets_lib/<image name>/`, and you can switch back any time via right-click → Appearance → Another character.
+Two images are better: one closed mouth, one slightly open — the first becomes the closed frame, the second the open one, and lip-sync gets much better. The app removes the background, measures the mouth and the keyboard corners, and stores everything under `assets_lib/<image name>/`.
 
 ---
 
@@ -94,24 +103,22 @@ pip install torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorc
 
 pip install -r requirements-tts.txt
 
-:: On a slow connection in China
+:: Slower networks in China
 set HF_ENDPOINT=https://hf-mirror.com
 
 python clone_tts.py --serve --port 11435
 ```
 
-First launch downloads the `F5TTS_v1_Base` weights (~1.3 GB) into
+The first run downloads the `F5TTS_v1_Base` weights (~1.3 GB) into
 `%USERPROFILE%\.cache\huggingface\hub\models--SWivid--F5-TTS`.
 
-The pet connects to `11435` automatically. Right-click → Voice & lip sync → Voice shows the engine status; click "Record a sample now" to create your first voice.
-
-### 2. Speech recognition / on-screen OCR
+### 2. Speech recognition / screen OCR
 
 ```bat
 pip install -r requirements-ai.txt
 ```
 
-whisper models (tiny / base / small) download on first use.
+Whisper models (tiny / base / small) download on first use.
 
 ### 3. Local LLM
 
@@ -121,41 +128,42 @@ Install [ollama](https://ollama.com/), then:
 ollama pull qwen2.5:1.5b
 ```
 
-The pet connects to `http://127.0.0.1:11434`. Without ollama it uses the bundled `ai_brain.py`, which proxies any OpenAI-compatible endpoint to 11434.
+The pet connects to `http://127.0.0.1:11434`. Without ollama you can use the bundled `ai_brain.py`, which proxies any OpenAI-compatible endpoint onto 11434.
 
-Cloud brains are configured under AI chat → Which brain → Cloud model; Zhipu GLM and SiliconFlow (both OpenAI-compatible) are supported. **With no key it always uses the local model**, so you never see "cloud selected but it errors the moment you type".
+Cloud brains are configured under "AI chat → Connection & settings" — any OpenAI-compatible provider works. **With no key set it always falls back to local**, so it never looks like cloud and then errors out.
 
 ---
 
-## Project layout
+## Repository layout
 
 ```
 MOCO-Desktop-Pet/
-├─ pet.py               main program (window / lips / typing / menus / chat)
-├─ env_check.py         environment & model panel
-├─ typing_watch.py      reads the focused input box, floats what you really typed
-├─ aud_mute.py          mutes the system while recording
+├─ pet.py               main program (window / lips / typing / menu / chat)
+├─ env_check.py         environment & model panel (multi-source speed test, 16-thread download)
+├─ dl_whl.py            ranged downloader for big wheels (resume, 90-second stall guard)
+├─ typing_watch.py      reads the focused input box, floats the letters you type
 ├─ clone_tts.py         F5-TTS cloning service (11435)
-├─ asr_once.py          one-shot speech recognition
 ├─ ai_brain.py          OpenAI-compatible proxy (11434)
-├─ chat_helper.py       chat assistant (WeChat / QQ screen reading)
+├─ chat_helper.py       chat helper (WeChat / QQ screen reading)
 ├─ download_model.py    model downloader
-├─ gen_voice_pack.py    offline voice pack generator
-├─ assets_girl/         default character (character.png / mouth_open.png)
+├─ gen_voice_pack.py    builds the offline voice pack
+├─ voice_pack/          offline voice pack (5 official voices)
+├─ voice_local/         local cloning references (ref.wav + ref.txt)
+├─ assets_girl/         default character folder
 ├─ assets_lib/          dropped-in characters, one folder each
-├─ installer/           PyInstaller version resources, md → html converter
-├─ config.example.json  settings template
-├─ USER_GUIDE_zh.md          full manual, Simplified Chinese
-├─ USER_GUIDE_zh-Hant.md     full manual, Traditional Chinese
-├─ USER_GUIDE_JA.md     full manual, Japanese
-├─ USER_GUIDE_KO.md     full manual, Korean
-├─ USER_GUIDE_EN.md     full manual, English
+├─ installer/           PyInstaller specs / Inno Setup script / packaging tools
+├─ config.example.json  config template
+├─ 使用说明.md           full guide (Simplified Chinese)
+├─ 使用說明_繁體.md      full guide (Traditional Chinese)
+├─ USER_GUIDE_EN.md     full guide (English)
+├─ USER_GUIDE_JA.md     取扱説明書 (Japanese)
+├─ USER_GUIDE_KO.md     사용 안내서 (Korean)
 ├─ README.md / README_EN.md
-├─ RELEASE_NOTES_EN.md  v1.0 release notes (English)
+├─ RELEASE_NOTES_1.1.3.md
 └─ CHANGELOG.md
 ```
 
-Generated at runtime: `config_girl.json` (machine config, **contains your key — do not commit**), `voice_samples/`, `voices/`, `voice_out/`.
+Generated at runtime: `config_girl.json` (**contains your keys — never commit it**), `voice_samples/`, `voices/`, `voice_out/`.
 
 ---
 
@@ -165,67 +173,86 @@ Generated at runtime: `config_girl.json` (machine config, **contains your key �
 copy config.example.json config_girl.json
 ```
 
-Common keys:
+Common keys (full table in `USER_GUIDE_EN.md`, section 8):
 
 | Key | Meaning |
 |---|---|
-| `voice` | Current voice (`zh-CN-XiaoxiaoNeural` style name, or a cloned voice name) |
-| `lang` | UI language: `zh` / `en` / `ja` / `ko` |
+| `voice` | Current timbre (`zh-CN-XiaoxiaoNeural` or a cloned voice name) |
 | `ai_mode` | `local` / `cloud` |
-| `ai_cloud_key` / `ai_cloud_model` | Cloud brain key and model |
-| `ollama_model` | Model name inside ollama, e.g. `qwen2.5:1.5b` |
-| `scale` | Character size (1.0 = 100 %) |
-| `preload_local` | Preload the local model at startup; `false` by default |
-
-Full field list: `config.example.json` and §10 of `USER_GUIDE_EN.md`.
+| `ai_cloud_key` / `ai_cloud_model` | Cloud key and model name |
+| `ollama_model` | Model name inside ollama, default `qwen2.5:1.5b` |
+| `wall_theme` | Background wall; empty = green code wall |
+| `usage_on` | Usage column on the right (`false` stops the 2-second `nvidia-smi` polling) |
+| `lang` | UI language `zh` / `hant` / `en` / `ja` / `ko` |
+| `preload_local` | Preload the local model at startup, default `false` |
 
 ---
 
 ## FAQ
 
-**Double-clicking does nothing / stuck on a splash**
-Check `%TEMP%\pet_ask.log` and `%TEMP%\pet_crash.log`. A current build shows a window within about a second; if nothing appears after 30 s, post the last few dozen lines of those logs.
+**Nothing happens on double-click / stuck at splash**
+Check `%TEMP%\pet_ask.log` and `%TEMP%\pet_crash.log`; with the installer build, run `启动MOCO.bat` to see the console.
 
-**It crashes when I type in another window**
-Make sure `ime_letters` is `false`. When `true` it walks the UIA tree of another process, which natively crashes (access violation) in some apps — hence the default.
+**Panel install hangs on torch**
+torch is 2.6 GB and used to crawl at 0.19 MB/s on a single connection — which looks like "nothing happening". v1.1.3 adds a five-source speed test, 16-thread ranges and a 90-second stall guard (measured 15 MB/s). If it still stalls, use the offline pack.
+
+**Crash while typing in another window**
+Keep `ime_letters` at `false`. Setting it to `true` walks the UIA tree of the focused edit control across processes and can crash natively in some apps.
 
 **`ResolutionImpossible`**
-Newer `opencv-python` requires `numpy>=2`, while `f5-tts` on 3.10 requires `numpy<=1.26.4`. Don't install opencv into the cloning environment, or pin `numpy==1.26.4`.
+Recent `opencv-python` wants `numpy>=2`, `f5-tts` on 3.10 wants `numpy<=1.26.4`. Leave opencv out of the cloning chain or pin `numpy==1.26.4`.
 
 **Port already in use**
-`11434` (local brain) and `11435` (voice cloning) — close the process holding the port or change it.
+`11434` (local brain / ollama) and `11435` (voice cloning) — stop the owning process or change the port.
 
-**Can I run two on one machine?**
-No. A file lock plus a window-title check allow only one; force a second with `--allow-dup`.
+**Two copies on one PC?**
+No. A singleton lock plus a window-title check; add `--allow-dup` to force a second one.
 
 ---
 
 ## Command line
 
 ```bat
-python pet.py [--slot girl|boy] [--pos left|right] [--allow-dup] [--preview <image path>]
+python pet.py [--slot girl|boy] [--pos left|right] [--allow-dup] [--preview <image>]
 ```
 
-`--preview` renders a preview only: no window, no services. Handy for debugging artwork and mouth calibration.
+`--preview` renders only — no window, no services — handy for checking artwork and mouth placement.
 
 ---
 
-## License
+## Building the packages
+
+```bat
+:: 1. folder build
+.venv\Scripts\python.exe -m PyInstaller MOCO_112.spec --noconfirm --distpath dist_113 --workpath build_113
+
+:: 2. installer (Inno Setup 6; /DMyOut sets the file name — must be MOCOAI_v1.1.3 for releases)
+ISCC.exe /DMyOut=MOCOAI_v1.1.3 installer\MOCO_1.1.2_final.iss
+
+:: 3. single file
+.venv\Scripts\python.exe -m PyInstaller MOCO_113_onefile.spec --noconfirm --distpath dist_onefile
+```
+
+Keep the version in three places in sync: `APP_VERSION` in `pet.py`, `installer\version_info.txt`, and `MyVer` in the iss.
+
+---
+
+## Licence
 
 MIT, see [LICENSE](LICENSE).
 
-Third-party components:
+Third-party projects:
 
 - [F5-TTS](https://github.com/SWivid/F5-TTS) (MIT) — voice cloning
 - [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT) — speech recognition
 - [edge-tts](https://github.com/rany2/edge-tts) (GPL-3.0) — online voices
 - [Qt for Python / PySide6](https://doc.qt.io/qtforpython/) (LGPL-3.0)
-- [ollama](https://github.com/ollama/ollama) (MIT) — local LLMs
+- [ollama](https://github.com/ollama/ollama) (MIT) — local LLM
 
-The repository contains no model weights, no character art and no offline voice packs; prepare those yourself as described above.
+No model weights are included; character art folders are placeholders. **The offline voice pack is included** (`voice_pack/`, `voice_local/`; `voice_offline.zip` in the web-upload build), so sound works offline.
 
 ---
 
 ## Notes
 
-This started as a personal desktop pet on one laptop and grew from there, so the code style optimizes for "it runs and it's easy to change". Issues and PRs welcome: new characters, new actions, other TTS backends.
+This started as a personal desktop pet on one laptop; the code style favours "runs, easy to change". Issues and PRs are welcome — new characters, new actions, other TTS engines.
