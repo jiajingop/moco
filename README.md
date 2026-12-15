@@ -1,4 +1,4 @@
-﻿# MOCO 桌面萌宠（v1.1.4）
+# MOCO 桌面萌宠（v1.1.5）
 
 <img src="icon_girl.png" width="88" align="right" alt="MOCO">
 
@@ -8,7 +8,7 @@
 
 全部在本机跑（云端大模型为可选项），除了 edge-tts 在线音色和天气需要联网，其它都能离线。
 
-> **只想用、不想配环境？** 直接下 **[MOCOAI_v1.1.4.exe（95.4 MB）](https://github.com/jiajingop/moco/releases/download/1.1.4/MOCOAI_v1.1.4.exe)**，双击一路下一步；装完 241 MB / 1192 个文件，自带便携 Python，系统不用装 Python。
+> **只想用、不想配环境？** 直接下 **[MOCOAI_v1.1.5.exe（95.4 MB）](https://github.com/jiajingop/moco/releases/download/1.1.5/MOCOAI_v1.1.5.exe)**，双击一路下一步；装完 241 MB / 1192 个文件，自带便携 Python，系统不用装 Python。
 > **想改代码？** 往下看「快速开始」。
 
 ---
@@ -20,7 +20,7 @@
 - **立绘桌宠**：任意 PNG 拖到人物身上即可换上。程序自动去背、找嘴、找键盘四角，双手落在你自己的键盘上。
 - **口型对齐**：麦克风音量或 TTS 音频驱动嘴型；支持「闭嘴 + 张口」两张图。
 - **打字联动**：真实键盘事件驱动双手敲键、头顶飘字、字母从键帽冒出；敲键声五种可选。
-- **语音对话**：edge-tts 五个在线音色 → faster-whisper 本地识别 → 本地 ollama / 自带 `ai_brain.py` / 云端 OpenAI 兼容接口，任选。
+- **语音对话**：edge-tts 十六个在线音色（简中 5 / 繁體 3 / 英 4 / 日 2 / 韩 2，默认按每句话的语言自动选） → faster-whisper 本地识别 → 本地 ollama / 自带 `ai_brain.py` / 云端 OpenAI 兼容接口，任选。
 - **声音克隆**：F5-TTS。现场录 12 秒，或拿现成录音复制音色；本地服务跑在 `11435`。
 - **断网也有声**：本地语音包 → 本机克隆引擎 → Windows 本机语音，三级兜底。
 - **AI剪切板**：「AI 对话」里一条切两半——左半边总闸（**默认关**，关着剪贴板一个字都不读，翻译 / 划词 / 念出来全停），存下来的原文和译文在程序目录的 `AI剪切板\` 里。
@@ -38,14 +38,14 @@
 
 | 文件 | 体积 | 怎么用 |
 |---|---|---|
-| [MOCOAI_v1.1.4.exe](https://github.com/jiajingop/moco/releases/download/1.1.4/MOCOAI_v1.1.4.exe) | 95.4 MB | 安装程序：一路下一步，建快捷方式，装完 241 MB / 1192 文件，卸载零残留 |
-| `MOCOAI_v1.1.4_目录版.zip` | 122 MB | 免安装：解压出 `MOCOAI\`，双击 `启动MOCO.bat` 就跑，不写注册表 |
-| `MOCOAI_v1.1.4_portable.exe` | 109 MB | 单文件：只有 exe，拷 U 盘就走；首次启动慢 5~10 秒 |
-| `MOCO_v1.1.4_离线依赖包.zip` | 3.25 GB | 189 个 wheel + 脚本：断网也能把 torch / PySide6 / faster-whisper 装齐（多路并行，torch 最后装） |
+| [MOCOAI_v1.1.5.exe](https://github.com/jiajingop/moco/releases/download/1.1.5/MOCOAI_v1.1.5.exe) | 95.4 MB | 安装程序：一路下一步，建快捷方式，装完 241 MB / 1192 文件，卸载零残留 |
+| `MOCOAI_v1.1.5_目录版.zip` | 122 MB | 免安装：解压出 `MOCOAI\`，双击 `启动MOCO.bat` 就跑，不写注册表 |
+| `MOCOAI_v1.1.5_portable.exe` | 109 MB | 单文件：只有 exe，拷 U 盘就走；首次启动慢 5~10 秒 |
+| `MOCO_v1.1.5_离线依赖包.zip` | 3.25 GB | 189 个 wheel + 脚本：断网也能把 torch / PySide6 / faster-whisper 装齐（多路并行，torch 最后装） |
 
 安装包不放进仓库本体，只在 Releases 附件里；**离线依赖包 3.25 GB 超过 GitHub 单文件 2 GB 限制，走网盘**。
 
-> **发布位置**：从 1.1.4 起**每个版本一个 tag，tag 名＝版本号**（例：`1.1.4`），目录里放 `MOCOAI_v<版本>.exe` 与 `MOCOAI_v<版本>_test.exe`。历史的 `1.1.1` 目录已改名成 `1.1.3`（1.1.0 / 1.1.1 / 1.1.3 三个旧包在里面），**别删、别再改名**——老版本的直链还靠它。程序先问 `releases/tags/<版本>`，问不到才回落 `UPDATE_FOLDER_LOCK = "1.1.3"`。
+> **发布位置**：从 1.1.5 起**每个版本一个 tag，tag 名＝版本号**（例：`1.1.5`），目录里放 `MOCOAI_v<版本>.exe` 与 `MOCOAI_v<版本>_test.exe`。历史的 `1.1.1` 目录已改名成 `1.1.3`（1.1.0 / 1.1.1 / 1.1.3 三个旧包在里面），**别删、别再改名**——老版本的直链还靠它。程序先问 `releases/tags/<版本>`，问不到才回落 `UPDATE_FOLDER_LOCK = "1.1.3"`。
 
 **依赖装不上怎么办**：把离线依赖包解压到程序目录（文件夹叫 `yilai` 或 `moco_offline` 都认），双击 `一键安装依赖.bat`：它会自动找 MOCO 装在哪儿、停掉占文件的进程，对着 `wheels_manifest.txt` 查缺 → **多路并行下载 + 多路并行安装** → **torch / torchaudio 最后单独装**；装过的自动跳过，重跑不重装。
 
@@ -160,7 +160,7 @@ MOCO-Desktop-Pet/
 ├─ USER_GUIDE_JA.md     取扱説明書（日本語）
 ├─ USER_GUIDE_KO.md     사용 안내서（한국어）
 ├─ README.md / README_EN.md
-├─ RELEASE_NOTES_1.1.4.md
+├─ RELEASE_NOTES_1.1.5.md
 └─ CHANGELOG.md         版本日志
 ```
 
@@ -195,7 +195,7 @@ copy config.example.json config_girl.json
 看 `%TEMP%\pet_ask.log` 和 `%TEMP%\pet_crash.log`；装的是安装包的话，用程序目录里的 `启动MOCO.bat` 跑一遍看控制台。
 
 **面板装依赖卡在 torch**
-torch 2.6 GB，以前单连接只有 0.19 MB/s，看着就是“没反应”。v1.1.4 改成五源测速 + 16 线程分片 + 90 秒无进展自动换源，实测 15 MB/s。实在不行就用离线依赖包。
+torch 2.6 GB，以前单连接只有 0.19 MB/s，看着就是“没反应”。v1.1.5 改成五源测速 + 16 线程分片 + 90 秒无进展自动换源，实测 15 MB/s。实在不行就用离线依赖包。
 
 **在别的窗口打字就崩**
 确认配置里 `ime_letters` 是 `false`。为 `true` 时会跨进程读输入框的 UIA 树，部分软件下会原生崩溃，所以默认关。
@@ -227,8 +227,8 @@ python pet.py [--slot girl|boy] [--pos left|right] [--allow-dup] [--preview 图�
 :: 1. 目录版
 .venv\Scripts\python.exe -m PyInstaller MOCO_112.spec --noconfirm --distpath dist_113 --workpath build_113
 
-:: 2. 安装包（Inno Setup 6；/DMyOut 决定文件名，发布时必须叫 MOCOAI_v1.1.4）
-ISCC.exe /DMyOut=MOCOAI_v1.1.4 installer\MOCO_1.1.2_final.iss
+:: 2. 安装包（Inno Setup 6；/DMyOut 决定文件名，发布时必须叫 MOCOAI_v1.1.5）
+ISCC.exe /DMyOut=MOCOAI_v1.1.5 installer\MOCO_1.1.2_final.iss
 
 :: 3. 单文件版
 .venv\Scripts\python.exe -m PyInstaller MOCO_113_onefile.spec --noconfirm --distpath dist_onefile

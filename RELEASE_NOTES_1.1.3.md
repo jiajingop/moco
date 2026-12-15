@@ -37,7 +37,7 @@
 
 ### 离线依赖包（断网也能装）
 
-把 `MOCO_v1.1.3_离线依赖包.zip` 解压到程序目录（文件夹叫 `yilai` 或 `moco_offline` 都认），双击 `install_deps.bat`：
+把 `MOCO_v1.1.3_离线依赖包.zip` 解压到程序目录（文件夹叫 `yilai` 或 `moco_offline` 都认），双击 `一键安装依赖.bat`：
 
 - 自动找程序：运行中的 `MOCOAI.exe` → 注册表 → `D:\MOCOAI` 等常见目录，找到了先停掉占文件的进程；
 - 对着 `wheels_manifest.txt`（189 条）查缺，缺的**多路并行下载**（四个镜像轮换）；

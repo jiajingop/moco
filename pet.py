@@ -8,7 +8,16 @@
 * 动作：敲键盘（飘字母）、发怒砸键盘；默认绑小键盘 1 / 2，可自行改键
 * 形象：默认内置矢量占位角色；放入 assets/character.png（可加 character_open.png）即换成自己的立绘
 """
-APP_VERSION = "1.1.4"    # 内部版本号（跟安装包版本一致）
+APP_VERSION = "1.1.5"    # 内部版本号（跟安装包版本一致）
+# 直接跑 pet.py 时本模块叫 __main__，子模块里 `import pet` 会把这两万行再执行一遍，
+# 拿到的是另一个 pet：LANG 还是默认的 zh，于是环境检测面板永远显示中文。
+# 这里把本模块登记成 "pet"，谁 import 都拿到同一个对象。
+try:
+    if __name__ == "__main__":
+        import sys as _sys_alias
+        _sys_alias.modules.setdefault("pet", _sys_alias.modules[__name__])
+except Exception:
+    pass
 THERMO_ENABLED = True    # 桌面温度计模块：已恢复（窗口、菜单入口、时钟一起回来）
 HINTS_ENABLED = True     # 各种引导提示卡（滚轮放大 / 菜单排序演示 / 气泡纸条）：已按用户要求恢复
 WALL_K = 0.60            # 人物身后那片背景墙（代码墙 / 雪花墙）占多大：0.6 = 原来的 60%
@@ -367,7 +376,6 @@ import json
 import math
 import time
 import random
-import queue
 import difflib
 import tempfile
 import threading
@@ -1042,7 +1050,13 @@ def _s2t(s):
         _CC["tried"] = True
         try:
             from opencc import OpenCC
-            _CC["obj"] = OpenCC("s2t")
+            # s2twp = 台湾用词（设置→設定、软件→軟體、窗口→視窗）；没有就退 s2tw / s2t
+            for _cfg in ("s2twp", "s2tw", "s2t"):
+                try:
+                    _CC["obj"] = OpenCC(_cfg)
+                    break
+                except Exception:
+                    _CC["obj"] = None
         except Exception:
             _CC["obj"] = None
     obj = _CC["obj"]
@@ -1064,6 +1078,7 @@ LANG_EN = {
     "声音与口型": "Voice & lip sync",
     "形象与外观": "Appearance",
     "AI 对话": "AI chat",
+    "版本 v%s": "Version v%s",
     "AI剪切板": "AI clipboard",
     "打开目录": "Open folder",
     "剪贴板外语自动翻译": "Auto-translate foreign clipboard text",
@@ -1071,11 +1086,437 @@ LANG_EN = {
     "翻译结果直接念出来（不弹窗）": "Speak the translation (no popup)",
     "剪贴板同语种：念出来就发给 AI": "Same-language clipboard: read it aloud and ask AI right away",
         "翻译剪贴板（现在就翻）": "Translate clipboard now",
-    "聊天助手（微信/QQ）": "Chat assistants",
+    "聊天助手": "Chat assistant",
+    "设置": "Settings",
+        "关着（内存显存已放掉）": "Off (RAM/VRAM released)",
+        "OLLAMA 开着": "OLLAMA on",
+        "本地大脑开着": "Local brain on",
+        "关掉并清显存": "Turn off & free VRAM",
+        "打开": "Turn on",
+        "现在的形象": "current look",
+        "现在：%s\n往上扳：%s\n本地：%s｜OLLAMA：%s": "Now: %s\nFlip up: %s\nLocal: %s | OLLAMA: %s",
+        "%s（一共 %d 个造型）\n点中间旁边那两张小图：换上一个／下一个造型\n停在图上滚滚轮：这张放大看特写（现在 %d%%）\n按住中间那张左右拖：整张菜单跟着手走\n点这张图左下角的小文件夹：直接开形象目录（%d 个造型都在这儿）": "%s (%d looks in total)\nClick the two small shots beside the middle: previous / next look\nWheel over a shot: zoom that one (now %d%%)\nDrag the middle shot left/right: the whole menu follows your hand\nClick its bottom-left folder: open the looks folder (all %d live there)",
+        "；，最好重录一遍（已存的也能用，但没那么像）": "; better record it again (the saved one still works, just less alike)",
+        "它现在叫「%s」——点一下这里直接打字改名，回车就存（Esc 不改）": "It's called “%s” — click here, type a new name, Enter saves (Esc keeps it)",
+        "它现在叫「%s」——点一下就能改名": "It's called “%s” — click to rename",
+        "自测包（v%s 同版本，文件名 MOCOAI_v%s%s.exe）：点一下去下它，装完版本号不变，专门用来验更新链路": "Test build (same v%s, file MOCOAI_v%s%s.exe): click to download — the version stays the same, it exists to verify the update path",
+        "点一下展开「%s」": "Click to expand “%s”",
+        "左半 本地（本机大脑 Qwen%s）：%s；右半 OLLAMA（%s）：%s。两半各点各的、互不干扰；同一时刻 11434 端口只放得下一个，起一个会顶掉另一个": "Left Local (on-device Qwen%s): %s; right OLLAMA (%s): %s. Each side toggles independently; port 11434 holds only one at a time — starting one kicks the other out",
+        "再点一下才真的%s联网（2 秒多内有效；不点就自动收回）": "Click once more to really switch %s the network (valid for about 2 s; otherwise it retracts)",
+        "现在：%s。开/关都要点两下（防误触）": "Now: %s. On/off both need two clicks (anti-mistouch)",
+        "跟随系统": "Follow system",
+        "磨砂玻璃": "Frosted glass",
+        "墨夜": "Ink night",
+        "深海": "Deep sea",
+        "极光": "Aurora",
+        "樱粉": "Sakura pink",
+        "琥珀": "Amber",
+        "青玉": "Jade",
+        "碳纤维": "Carbon fiber",
+        "暮光": "Twilight",
+        "霓虹": "Neon",
+        "绿码幕墙": "Code rain wall",
+        "雪花": "Snowflakes",
+        "梅花": "Plum blossoms",
+        "樱花": "Cherry blossoms",
+        "银杏": "Ginkgo leaves",
+        "炉火飞星": "Hearth sparks",
+        "孔明灯": "Sky lanterns",
+        "萤火": "Fireflies",
+        "流星": "Meteors",
+        "雾凇冰晶": "Frost crystals",
+        "细雨": "Drizzle",
+        "不用背景墙": "No wall",
+        "背景墙：%s": "Wall: %s",
+        "菜单皮肤：%s": "Menu skin: %s",
+        "%s：%s\n只有一个，没得选": "%s: %s\nOnly one — nothing to switch",
+        "无": "none",
+        "：无": ": none",
+        "%s：%s（点 ◁ ▷ 换，共 %d 个）": "%s: %s (click ◁ ▷ to switch, %d total)",
+        "\n这一路现在没在用（点这一栏切过去）": "\nThis route isn't in use (click this bar to switch)",
+        "\n这一栏现在是断的（本地没加载 / 云端没网或没填 Key）": "\nThis bar is disconnected (local not loaded / cloud offline or no key)",
+        "\n这一路没通（没加载 / 没网）": "\nThis route isn't ready (not loaded / no network)",
+        "点这一栏：填 / 换云端 Key": "Click this bar: fill / change the cloud API key",
+        "删掉勾选的模型权重，腾磁盘；以后能重新下": "Delete ticked model weights to free disk; you can re-download later",
+        "面板装不上时用这个：直接运行安装目录里的「一键安装依赖.bat」": "If the panel can't install, use this: run \"一键安装依赖.bat\" from the install folder",
+        "点「检测」时顺手测：各下载源通不通、通得有多快（拿 PyPI 源下 ~0.5 MB 估算）": "Check also measures each source: reachable or not, and how fast (~0.5 MB from PyPI)",
+        "只给「装依赖 / 下模型」用的联网开关，默认开。\n它独立于主程序那颗「联网」灯：主程序断网也能在这儿装；\n这个关掉，面板就一律不下载（其它功能照旧按主程序那颗灯走）。": "Network switch for install-deps / download-models only, on by default.\nIndependent of the main app's network lamp: you can install here even when the app is offline;\nTurn this off and the panel downloads nothing (other features still follow the main lamp).",
+        "安装/检测日志会在这里滚动…": "Install / check log scrolls here…",
+        "面板是一条命令跑到底，网络一抖就容易断。\n最稳的办法：双击安装目录里的「一键安装依赖.bat」，卡在哪一步黑窗口会写清楚。\n\n文件就在：\n%s": "The panel runs one long command, so any network hiccup breaks it.\nMost reliable: double-click \"一键安装依赖.bat\" in the install folder — the console shows where it stops.\n\nThe file is here:\n%s",
+        "现在帮我运行它": "Run it for me now",
+        "打开安装目录": "Open install folder",
+        "我自己来": "I'll do it myself",
+        "这个安装包里没有「一键安装依赖.bat」。\n\n两个办法：\n1) 重新装一次新版安装包（带 bat 的那个）；\n2) 或者就在这个面板里点「安装勾选」，一项一项装。": "This package has no \"一键安装依赖.bat\".\n\nTwo options:\n1) Reinstall the newer package (the one that includes the bat);\n2) Or tick items in this panel and install them one by one.",
+        "会打开一个黑窗口跑「一键安装依赖.bat」：\n展开便携 Python → 装 pip → 按清单装 100 多个包。\n\n黑窗口里会一步步写进度，装完按任意键关闭；中途别关它。\n\n继续吗？": "This opens a console running \"一键安装依赖.bat\":\nunpack portable Python → install pip → install 100+ packages from the list.\n\nThe console shows progress step by step; press any key when it finishes — don't close it early.\n\nContinue?",
+        "没能展开便携 Python，装不了东西。\n\n检查两处：\n· 安装目录里有没有 runtime\\python-embed.zip\n· 杀毒软件有没有拦（第一次运行常被拦）": "Couldn't unpack portable Python, so nothing can be installed.\n\nCheck two things:\n· Does runtime\\python-embed.zip exist in the install folder\n· Is antivirus blocking it (common on the first run)",
+        "关掉之后，这个面板里的「安装勾选」「一键装运行库」「下载模型」都不会联网，一律装不上。\n\n它只影响本面板，不影响主程序那颗「联网」灯。\n\n确定关掉吗？": "Once off, Install ticked / Install runtime / Download models in this panel won't go online and nothing will install.\n\nIt affects only this panel, not the main app's network lamp.\n\nTurn it off?",
+        "「依赖联网」现在是关的，装不了任何东西。\n\n要不要先打开它？": "Dependency network is off, so nothing can be installed.\n\nTurn it on first?",
+        "\n预计占用磁盘：%s": "\nDisk needed: %s",
+        "即将开始：%s%s\n\n装的过程中程序要一直联网下载、解包，可能很久（torch 一项就有 2.5 GB）。\n请别关掉这个面板、也别退出桌宠——中途断开会留下装一半的环境，下次还得重来。\n\n现在开始吗？": "About to start: %s%s\n\nDuring install the app keeps downloading and unpacking, possibly for a long time (torch alone is 2.5 GB).\nPlease don't close this panel or quit the pet — interrupting leaves a half-installed environment and you'd start over.\n\nStart now?",
+        "依赖 / 模型还在装，现在关掉会中断，可能留下装一半的文件。\n\n要中断并关闭吗？": "Dependencies / models are still installing; closing now interrupts it and may leave half-written files.\n\nInterrupt and close?",
+        "先测联通性…（PyPI / torch / 模型镜像 / Ollama 同时敲）": "Testing connectivity first… (PyPI / torch / model mirror / Ollama at once)",
+        "没运行": "Not run",
+        "已打开一键安装窗口（黑窗口里看进度）": "One-click install window opened (watch the console)",
+        "启动失败：%s": "Failed to start: %s",
+        "还有任务在跑，先点「停止」": "A task is still running — click Stop first",
+        "已打开一键安装窗口": "One-click install window opened",
+        "启动失败，见下面日志": "Failed to start — see the log below",
+        "第一次装：正在准备下载环境…": "First install: preparing the download environment…",
+        "先在【模型 · 权重】里勾上要删的（运行库不在这儿删）": "Tick what to delete under Models · Weights (runtime isn't removed here)",
+        "没删": "Nothing deleted",
+        "删了 %d 个，释放约 %.1f GB%s": "Deleted %d, freed about %.1f GB%s",
+        "依赖联网还是开着的": "Dependency network is still on",
+        "依赖联网已打开": "Dependency network on",
+        "依赖联网已关闭（要装东西先点开它）": "Dependency network off (turn it on to install)",
+        "已取消": "Cancelled",
+        "下载环境没准备好，装不了": "Download env isn't ready — can't install",
+        "开始安装 %d 项…": "Installing %d items…",
+        "已停止": "Stopped",
+        "（小门关）": "(door off)",
+        "检测完了": "Check done",
+        "还没展开（装的时候会自动展开，也能点这里补）": "Not unpacked yet (unpacks itself on install; you can also fix it here)",
+        "python 起不来：%s": "python won't start: %s",
+        "未知": "unknown",
+        "Python %s 在，但没有 pip（点安装补上）": "Python %s present but pip missing (click install)",
+        "torch 起不来：%s": "torch won't start: %s",
+        "还没装 torch（点安装，约 2.5GB）": "torch not installed yet (install, ~2.5 GB)",
+        "torch %s（CUDA 可用 %s）": "torch %s (CUDA available: %s)",
+        "torch %s 能跑；CUDA 没用上（纯 CPU，慢些，想修点安装）": "torch %s works; CUDA unused (CPU only, slower - click install to fix)",
+        "torch %s 能跑；CUDA 没用上（纯 CPU，慢些）": "torch %s works; CUDA unused (CPU only, slower)",
+        "语音读写 %s": "Audio I/O %s",
+        "缺 torchaudio / soundfile": "missing torchaudio / soundfile",
+        "全部依赖 已装齐（和源码版一致）": "All deps installed (same as source build)",
+        "主要依赖齐了（少 %d 个附属包：%s）": "Main deps ready (%d extra packages missing: %s)",
+        "还差关键 %d 项：%s（点安装补）": "%d key items missing: %s (click install)",
+        "F5-TTS 运行库 可用（声音克隆就绪）": "F5-TTS runtime available (voice cloning ready)",
+        "F5-TTS 已装（自检提示：%s）": "F5-TTS installed (self-check: %s)",
+        "F5-TTS 运行库 已装": "F5-TTS runtime installed",
+        "F5-TTS 还没装（点安装，会照源码版装齐）": "F5-TTS not installed (install; matches the source build)",
+        "语音识别库 %s": "Speech recognition lib %s",
+        "已装": "installed",
+        "未装": "not installed",
+        "界面库 PySide6 已内置（exe 自带，不用装）": "PySide6 UI lib built in (bundled with the exe)",
+        "界面库 PySide6 %s": "PySide6 UI lib %s",
+        "F5-TTS 权重 %.0f MB": "F5-TTS weights %.0f MB",
+        "F5-TTS 权重没下（约 1.3GB）": "F5-TTS weights not downloaded (~1.3 GB)",
+        "%s 没下完（%.1f GB）": "%s not fully downloaded (%.1f GB)",
+        "还没装 ollama（点安装，约 700MB；7B/14B/32B 全靠它跑）": "ollama not installed (install, ~700 MB; 7B/14B/32B need it)",
+        "ollama 就绪%s（服务在跑 11434）": "ollama ready%s (service on 11434)",
+        "ollama 装了%s；服务没起（点安装会帮你起）": "ollama installed%s; service not up (install starts it)",
+        "%s 没下（这台还没装 ollama，点安装会先装它）": "%s not downloaded (no ollama here; install it first)",
+        "%s 已有（ollama %s）": "%s present (ollama %s)",
+        "%s 没下（约 %.0f GB）": "%s not downloaded (~%.0f GB)",
+        "这几项没装上": "Some items failed",
+        "面板里有 %d 项没装成功：\n\n· %s": "%d items failed to install:\n\n· %s",
+        "没找到备用脚本": "Fallback script not found",
+        "确认运行一键安装脚本": "Run the one-click install script?",
+        "下载环境没准备好": "Download env not ready",
+        "确定删掉这些权重吗？\n\n%s\n\n合计约 %.1f GB，删了以后要用得重新下。": "Delete these weights?\n\n%s\n\nAbout %.1f GB total; you'd need to re-download later.",
+        "关掉依赖联网？": "Turn dependency network off?",
+        "依赖联网是关的": "Dependency network is off",
+        "确认开始安装": "Start installing?",
+        "正在安装": "Installing",
+        "一键装运行库（整套环境依赖，含 torch 约 2.5 GB）": "Install runtime (full env deps, incl. torch ~2.5 GB)",
+        "约 6 GB": "~6 GB",
+        "点一下按钮，再按下你想用的键（Esc 放弃这次录入）。\n建议用小键盘数字或 F 键，免得和日常打字抢键。": "Click a button, then press the key you want (Esc cancels).\nNumpad digits or F-keys are best so they don't fight with typing.",
+        "这个形象里没有 character.png": "This character has no character.png",
+        "① 把红框拖到嘴上（拖框内=移动，拖右下黄角=改大小，滚轮=缩放）\n② 点空白处，整框直接挪到那儿\n③ 满意了按「保存并生效」": "① Drag the red box onto the mouth (inside = move, yellow corner = resize, wheel = zoom)\n② Click empty space to move the whole box there\n③ Press “Save & apply” when happy",
+        "框中心 %.1f%% , %.1f%%　大小 %.1f%% × %.1f%%": "Box center %.1f%%, %.1f%%  size %.1f%% × %.1f%%",
+        "自动找嘴失败：%s": "Auto mouth detection failed: %s",
+        "没认出脸/嘴，手动拖框吧": "Couldn't find face/mouth — drag the box yourself",
+        "没保存成：%s": "Save failed: %s",
+        "请按键…": "Press a key…",
+        "拖动排序提示": "Drag-to-reorder hint",
+        "缩放提示": "Resize hint",
+        "改键位": "Change keys",
+        "点一下按钮，再按下你想用的键（Esc 放弃这次录入）。\n": "Click a button, then press the key you want (Esc cancels).\n",
+        "保存": "Save",
+        "对方：": "Them: ",
+        "自动回复这个窗口": "Auto-reply this window",
+        "忽略": "Ignore",
+        "框住嘴巴": "Box the mouth",
+        "重来": "Redo",
+        "确定": "OK",
+        "点一下位置": "Click a spot",
+        "温度计用法": "How the thermometer works",
+        "联网 / 本地": "Online / Local",
+        "占用（GPU/显存/内存）": "Usage (GPU / VRAM / RAM)",
+        "AI聊天窗": "AI chat window",
+        "萌宠大小": "Pet size",
+        "萌宠大小 %d%%%s　拖完双击关掉": "Pet size %d%%%s — double-click to close",
+        "菜单透明度": "Menu opacity",
+        "菜单透明度 %d%%%s　拖完双击关掉": "Menu opacity %d%%%s — double-click to close",
+        "语速": "Speech rate",
+        "语速 %s%s　拖完双击关掉": "Speech rate %s%s — double-click to close",
+        "现场录一段（照着念）": "Record a sample (read along)",
+        "录好了（人声 %.1f 秒%s）": "Recorded (voice %.1f s%s)",
+        "更新": "Update",
+        "自己下没成功：%s": "Self-download failed: %s",
+        "装 v%s": "Install v%s",
+        "v%s 的安装包下好了。": "The v%s package is downloaded.",
+        "语速（现在 %s，拖滑块调）…": "Speech rate (now %s, drag to change)…",
+        "剪贴板外语自动翻译": "Auto-translate foreign clipboard text",
+        "翻译剪贴板（现在就翻）": "Translate clipboard (now)",
+        "划词翻译（选中停1秒自动翻）": "Selection translate (auto after 1 s)",
+        "翻译结果直接念出来（不弹窗）": "Speak the translation (no window)",
+        "剪贴板同语种：念出来就发给 AI": "Same-language clipboard: read, then send to AI",
+        "回复末尾加「--%s」": "Append “--%s” to replies",
+        "待答队列 %d 条": "%d waiting",
+        "还原菜单顺序（拖动排过的话）": "Reset menu order",
+        "云端要联网": "The cloud needs network",
+        "现在「联网」是关着的，云端用不上。": "Network is currently off, so the cloud can't be used.",
+        "🗣 用我的声音（样本 %.0f 秒）": "🗣 Use my voice (sample %.0f s)",
+        "＋ 空位 %d（复制声音后填进来）": "＋ Empty slot %d (fill it after duplicating)",
+        "💾 把官方音色存到本地（断网也能念，现有 %d/%d）": "💾 Save official voices locally (%d/%d done)",
+        "💾 把 5 个官方音色存到本地（断网也能念，现有 %d/5）": "💾 Save the 5 official voices locally (%d/5 now)",
+        # ---- 五语言朗读 ----
+        "开": "On",
+        "关": "Off",
+        "简中": "Simplified Chinese",
+        "繁體": "Traditional Chinese",
+        "日本語": "Japanese",
+        "한국어": "Korean",
+        "🌐 自动跟语言换嗓子（现在：%s）": "🌐 Voice follows the language (%s)",
+        "开：念中文用中文嗓子、念英文用英文嗓子；关：一直用下面选中的那个":
+            "On: Chinese text uses a Chinese voice, English a English one. Off: keep the voice picked below.",
+        "自动跟语言：%s": "Voice follows language: %s",
+        "自动·": "Auto · ",
+        "克隆·": "Clone · ",
+        "音色已切换": "Voice switched",
+        "未设置": "Not set",
+        "女声·温柔": "female · gentle",
+        "男声·自然": "male · natural",
+        "女声·少女": "female · youthful",
+        "男声·沉稳": "male · steady",
+        "女声·东北": "female · northeastern",
+        "女声·台湾": "female · Taiwan",
+        "男声·台湾": "male · Taiwan",
+        "女声·美国": "female · US",
+        "男声·美国": "male · US",
+        "男声·英国": "male · UK",
+        "女声": "female",
+        "男声": "male",
+        "晓晓": "Xiaoxiao",
+        "云希": "Yunxi",
+        "晓伊": "Xiaoyi",
+        "云健": "Yunjian",
+        "辽宁小北": "Liaoning Xiaobei",
+        "曉臻": "HsiaoChen",
+        "雲哲": "YunJhe",
+        "曉雨": "HsiaoYu",
+        "七海": "Nanami",
+        "圭太": "Keita",
+        "善熙": "SunHi",
+        "仁俊": "InJoon",
+        "翻译": "Translate",
+        "原文": "Source",
+        "译文": "Translation",
+        "重新翻译": "Translate again",
+        "复制译文": "Copy translation",
+        "翻译中…": "Translating…",
+        "原文（%s）": "Source (%s)",
+        "译文（%s）": "Translation (%s)",
+        "译文已复制": "Translation copied",
+        "没翻出来：%s": "Translation failed: %s",
+        "正在打开本地大模型（约 10～20 秒），起来后自动翻…": "Starting the local model (about 10–20 s), it will translate when ready…",
+        "我的声音": "My voice",
+        "名字": "Name",
+        "照着下面这段念一遍，别抢、别念错字：": "Read the passage below — take it slow, no mistakes:",
+        "点「开始录音」，3 秒后开口，慢慢念完这段（约 15 秒）": "Press “Start recording”, speak after the 3-second count, read it slowly (about 15 s)",
+        "开始录音": "Start recording",
+        "先给它起个名字": "Give it a name first",
+        "放弃这次": "Discard this take",
+        "准备… %d": "Ready… %d",
+        "正在录… 还剩 %d 秒": "Recording… %d s left",
+        "录制结束，正在核对…": "Recording done, checking…",
+        "没录上，看看麦克风有没有被别的程序占着": "Nothing recorded — check whether another app is holding the microphone",
+        "更新到 v%s": "Update to v%s",
+        "正在找 v%s 的安装包…": "Looking for the v%s package…",
+        "安装包大约一百多兆，网慢就多等一会儿；随时可以取消。": "The package is about 100 MB; on a slow link just wait a bit. You can cancel anytime.",
+        "准备…": "Preparing…",
+        "正在停…": "Stopping…",
+        "下载完了，马上装": "Downloaded, installing now",
+        "关掉": "Close",
+        "没找到下载地址": "No download address found",
+        "取消下载": "Cancel download",
+        "正在查…": "Loading…",
+        "查…": "…",
+        "离线": "Offline",
+        "离线·旧数据": "Offline · stale",
+        "明天 %.0f~%.0f°": "Tomorrow %.0f–%.0f°",
+        "隐藏温度计": "Hide thermometer",
+        "刷新天气（点一下）": "Refresh weather (click)",
+        "设置城市…（点两下）": "Set city… (double click)",
+        "温度计 · 设置城市": "Thermometer · Set city",
+        "报哪个地方（市 / 区 / 县都行）：": "Which place? (city / district / county)",
+        "市": "City",
+        "县": "County",
+        "区": "District",
+        "修口型 · 拖框圈住嘴": "Fix lipsync · drag a box over the mouth",
+        "看张嘴效果（半透明叠在框里）": "Preview the open mouth (overlaid in the box)",
+        "张嘴幅度": "Mouth opening",
+        "自动找嘴": "Auto-detect mouth",
+        "框放大一点": "Bigger box",
+        "框缩小一点": "Smaller box",
+        "保存并生效": "Save & apply",
+        "接入云端大模型": "Connect a cloud model",
+        "① 左边选一家　② 点右边蓝色链接去官网注册、拿 API Key　③ 粘到下面　→　保存并使用": "① Pick one on the left  ② Click the blue link to sign up and get an API key  ③ Paste it below  →  Save & use",
+        "豆包 doubao-seed-1.6-flash（火山方舟·有免费额度）": "Doubao doubao-seed-1.6-flash (Volcano Ark · free quota)",
+        "豆包 doubao-lite-4k（火山方舟·便宜）": "Doubao doubao-lite-4k (Volcano Ark · cheap)",
+        "智谱 glm-4-flash-250414（免费·最快）": "Zhipu glm-4-flash-250414 (free · fastest)",
+        "智谱 glm-4.7-flash（免费·更聪明，容易限流）": "Zhipu glm-4.7-flash (free · smarter, rate-limits easily)",
+        "智谱 glm-4-flash（免费·老名字）": "Zhipu glm-4-flash (free · old name)",
+        "硅基流动 Qwen2.5-7B（注册送额度）": "SiliconFlow Qwen2.5-7B (credit on signup)",
+        "阿里通义 qwen-flash（有免费额度）": "Ali Qwen qwen-flash (free quota)",
+        "腾讯混元 hunyuan-lite（免费）": "Tencent Hunyuan hunyuan-lite (free)",
+        "OpenRouter 免费模型（需能连外网）": "OpenRouter free models (needs internet access)",
+        "火山方舟": "Volcano Ark",
+        "智谱 AI": "Zhipu AI",
+        "硅基流动": "SiliconFlow",
+        "阿里云百炼": "Aliyun Bailian",
+        "腾讯云": "Tencent Cloud",
+        "粘贴 Key（只存在本机 config_girl.json 里，不会上传）": "Paste the key (stored only in local config_girl.json, never uploaded)",
+        "显示": "Show",
+        "自定义接口（自己填地址和模型名，比如本地的 one-api / ollama 网关）": "Custom endpoint (fill in URL and model yourself, e.g. local one-api / ollama gateway)",
+        "取消": "Cancel",
+        "保存并使用": "Save & use",
+        "模型名，例如 glm-4-flash": "Model name, e.g. glm-4-flash",
+        "模型名": "Model",
+        "接口地址": "Endpoint",
+        "🌐 去 %s 注册 / 拿 API Key": "🌐 Sign up at %s / get an API key",
+        "点一下会用默认浏览器打开": "Clicking opens it in your default browser",
+        "还差一点": "Almost there",
+        "自定义接口要把地址和模型名都填上。": "A custom endpoint needs both the URL and the model name.",
+        "还没有 Key": "No key yet",
+        "先在右边点链接注册，把 Key 粘到下面的框里。": "Click the link on the right to sign up, then paste the key into the box below.",
+        "　（★ 是按显存挑的推荐项）": "  (★ = recommended by VRAM)",
+        "环境与模型检测  v1.0": "Environment & models  v1.0",
+        "缺的已经自动勾好，点「安装勾选」补齐；想一次装全就点「一键安装」": "Missing ones are already ticked — press “Install ticked”; for everything at once press “Install all”",
+        "面板装不上就点「一键BAT」，跑安装目录里的 一键安装依赖.bat": "If the panel can't install it, press “One-click BAT” to run 一键安装依赖.bat in the install folder",
+        "点「检测」看看现在缺什么；缺的勾上再点「安装勾选」": "Press “Check” to see what's missing, tick them and press “Install ticked”",
+        "检测": "Check",
+        "停止": "Stop",
+        "一键安装": "Install all",
+        "一键装运行库": "Install all runtimes",
+        "安装勾选": "Install ticked",
+        "删模型": "Delete models",
+        "一键BAT": "One-click BAT",
+        "速度 —": "Speed —",
+        "勾选": "Pick",
+        "条目": "Item",
+        "状态": "Status",
+        "说明": "Notes",
+        "依赖联网：开": "Deps online: on",
+        "依赖联网：关": "Deps online: off",
+        "环境  ·  运行库": "Environment  ·  Runtime",
+        "模型  ·  权重": "Models  ·  Weights",
+        "待检测…": "Checking…",
+        "没下完": "not downloaded",
+        "已有": "present",
+        "没下": "missing",
+        "就绪": "ready",
+        "可用": "usable",
+        "缺": "missing",
+        "可达": "reachable",
+        "不可达": "unreachable",
+        "不通": "no route",
+        "下载环境：%s": "Python env: %s",
+        "下载环境：还没展开（点「安装勾选」会自动从 runtime 展开便携 Python）": "Python env: not unpacked yet (Installing will unpack the portable Python from runtime)",
+        "%d/%d 个源可达": "%d/%d sources reachable",
+        "延迟：": "Latency: ",
+        "联通性：%s　（%s）": "Reachability: %s  (%s)",
+        "正在检测…": "Checking…",
+        "正在装，别关窗口…": "Installing, don't close the window…",
+        "① 便携 Python + pip（第一个装它）": "① Portable Python + pip (install this first)",
+        "语音读写（torchaudio / soundfile）": "Audio I/O (torchaudio / soundfile)",
+        "② 全部依赖（照源码版一次装齐）": "② All dependencies (same set as the source build)",
+        "F5-TTS 克隆运行库": "F5-TTS clone runtime",
+        "Faster-Whisper 语音识别": "Faster-Whisper speech recognition",
+        "torch（CUDA 版，排在最后装）": "torch (CUDA build, installed last)",
+        "ollama（本地大模型运行时）": "ollama (local LLM runtime)",
+        "F5-TTS 克隆权重": "F5-TTS clone weights",
+        "whisper 语音识别权重": "whisper speech weights",
+        "Qwen2.5-1.5B（本地大脑）": "Qwen2.5-1.5B (local brain)",
+        "Qwen2.5-1.5B（ollama·保底）": "Qwen2.5-1.5B (ollama · fallback)",
+        "Qwen2.5-3B（ollama）": "Qwen2.5-3B (ollama)",
+        "Qwen2.5-7B（ollama）": "Qwen2.5-7B (ollama)",
+        "DeepSeek-R1-7B（ollama）": "DeepSeek-R1-7B (ollama)",
+        "Qwen2.5-14B（ollama）": "Qwen2.5-14B (ollama)",
+        "DeepSeek-R1-14B（ollama）": "DeepSeek-R1-14B (ollama)",
+        "Qwen2.5-32B（ollama）": "Qwen2.5-32B (ollama)",
+        "DeepSeek-R1-32B（ollama）": "DeepSeek-R1-32B (ollama)",
+        "没它什么都装不了；点安装会自动从 runtime 展开，不用你动手": "Nothing installs without it; installing unpacks it from runtime automatically",
+        "克隆和播放要用": "Needed for cloning and playback",
+        "179 个包，联网装；装完语音、克隆、本地模型全能跑": "179 packages, downloaded; then speech, cloning and local models all work",
+        "声音克隆；会先照源码版装齐依赖，再装本体（不动 torch）": "Voice cloning; installs the source-build deps first, then itself (torch untouched)",
+        "听你说话": "Hears you speak",
+        "本地模型加载": "Loads local models",
+        "界面": "UI toolkit",
+        "音视频转码；用 winget 装，装完要重开程序才认 PATH": "Audio/video transcoding; installed via winget, restart the app to pick up PATH",
+        "显卡算力；16 线程分段下载，装过 CUDA 版就跳过不重下": "GPU compute; 16-thread chunked download, skipped if CUDA build is present",
+        "7B/14B/32B 本地模型都靠它跑；点安装会静默装好并把服务拉起来": "Runs every 7B/14B/32B local model; installing sets it up silently and starts the service",
+        "声音克隆必装（约 1.3GB，只下 v1_Base）": "Required for voice cloning (about 1.3 GB, v1_Base only)",
+        "按住说话必装（约 460MB）": "Required for push-to-talk (about 460 MB)",
+        "★ 显存 ≤8G 首选：最快最稳（约 3GB）": "★ Best for ≤8 GB VRAM: fastest and steadiest (about 3 GB)",
+        "备选：答得更绕（约 3GB）": "Alternative: more roundabout answers (about 3 GB)",
+        "8G 想更聪明就它（约 7GB）": "For 8 GB cards that want more brains (about 7 GB)",
+        "★ 保底就用它：1GB 左右，8G 卡秒装秒答，显卡吃得干干净净": "★ Safe fallback: about 1 GB, installs and answers instantly on 8 GB cards",
+        "★ 5060 8G 推荐：小、快、稳（约 2GB）": "★ Recommended for 5060 8 GB: small, fast, steady (about 2 GB)",
+        "★ 5060 / 5070 推荐（约 5GB）": "★ Recommended for 5060 / 5070 (about 5 GB)",
+        "5060 / 5070 想让它先思考（约 5GB）": "For 5060 / 5070 with thinking enabled (about 5 GB)",
+        "★ 5070Ti / 5080 推荐（16G 显存，约 9GB）": "★ Recommended for 5070Ti / 5080 (16 GB VRAM, about 9 GB)",
+        "5070Ti / 5080 先思考版（约 9GB）": "Thinking-first build for 5070Ti / 5080 (about 9 GB)",
+        "★ 5090 推荐：32G 整块吃下（约 20GB）": "★ Recommended for 5090: fits the whole 32 GB (about 20 GB)",
+        "5090 长推理版（约 20GB）": "Long-reasoning build for 5090 (about 20 GB)",
+        "跟%s聊天": "Chat with %s",
+        "想说什么就打字…（回车发送，Shift+回车换行）": "Type anything… (Enter to send, Shift+Enter for a new line)",
+        "发送": "Send",
+        "云端": "Cloud",
+        "联网": "Online",
+        "断网": "Offline",
+        "再点一下": "Again?",
+        "点这一栏：关着就打开这个本地模型，开着就关掉清显存": "Click this bar: opens this local model when off, closes it and frees VRAM when on",
+        "点这一栏：关着就打开这个 OLLAMA 模型，开着就关掉清显存": "Click this bar: opens this OLLAMA model when off, closes it and frees VRAM when on",
+        "⚠ 克隆引擎：权重有、运行库缺（点这里补装）": "⚠ Clone engine: weights present, runtime missing (click to install)",
+        "⬇ 克隆引擎 F5-TTS：未下载（约 1.3GB，点这里装）": "⬇ Clone engine F5-TTS: not downloaded (about 1.3 GB, click to install)",
+        "🎙 现场录一段（照着念 15 秒）…": "🎙 Record a sample now (read along for 15 s)…",
+        "🔍 自检这个声音（念一句听回来）…": "🔍 Test this voice (read a line and hear it back)…",
+        "点这一栏：点开/点关云端（没 Key 才去填）": "Click this bar to turn the cloud on or off (enter your key first if you have none)",
+        "起…": "On…",
+        "关…": "Off…",
+        "确认？": "Sure?",
+        "开": "On",
+        "关": "Off",
+        "本地大模型总开关：往上扳=开，往下扳=关（卸模型、清内存显存）": "Master switch for the local model: flip up = on, flip down = off (unloads it, frees RAM/VRAM)",
+        "菜单项按住上下拖，就能换位置": "Press and drag an item up or down to reorder",
+        "鼠标停在她身上，滚轮往前推＝变大，往回滚＝变小": "Hover over her and scroll forward to enlarge, scroll back to shrink",
+        "GPU / 显存 / 内存 占用": "GPU / VRAM / RAM usage",
+        "点我聊天 / 再点一下收起（小键盘 .）": "Click to chat / click again to fold (numpad .)",
+        "点两边箭头换背景主题（转到「不用背景墙」就是关掉）\n中间那条按住左右拖 = 背景透明度（10%~90%），松手就记住": "Click the arrows to change the wall theme (pick “no wall” to turn it off)\nDrag the middle bar sideways = wall opacity (10%–90%), remembered on release",
+        "点两边箭头换菜单皮肤（第一个是跟随系统）\n中间那条按住左右拖 = 菜单透明度（10%~90%），松手就记住": "Click the arrows to change the menu skin (the first one follows the system)\nDrag the middle bar sideways = menu opacity (10%–90%), remembered on release",
+        "拖动滑块调说话快慢，双击滑块面板关掉；下一句生效": "Drag the slider to set speech rate, double-click the panel to close; applies from the next sentence",
+        "琴声单独的音量；默认 0.30（= 原来的 30%），嫌吵就再调小": "Separate volume for the piano sound; default 0.30 (= 30%), lower it if it feels loud",
+        "开：每一下都当场发声，不合并、不排队；关：连击做 60ms 平滑": "On: every keystroke sounds at once, no merging or queueing; Off: rapid keys are smoothed over 60 ms",
+        "换形象后嘴型对不上，就用这个把嘴框住重新对一次（最准的那个）": "If lip sync drifts after switching characters, box the mouth once with this (the most accurate way)",
+        "打出来的字不再飘字母，而是按这个键的音高飘音符；配「琴声」最像弹琴": "Typed keys float notes pitched to each key instead of letters; pairs best with the piano sound",
+        "总闸，默认关。关着的时候剪贴板一个字都不读，下面翻译 / 划词 / 念出来 / 同语种发 AI 全部停用；打开之后还要各自再打钩才生效。存下来的原文和译文在程序目录的「AI剪切板」文件夹": "Master switch, off by default. While off, not a single character of the clipboard is read and the translate / select / read-aloud / same-language items are all disabled; after turning it on each item still needs its own tick. Saved text and translations go to the “AI剪切板” folder next to the exe",
+        "复制到剪贴板的文字如果不是界面语言，自动弹窗翻成界面语言": "If the copied text is not in the UI language, a window pops up with a translation into the UI language",
+        "不用等它自动判断，直接把剪贴板里的内容翻成界面语言": "Skip the auto check and translate the clipboard into the UI language right now",
+        "在任何软件里拖选一段外文，停 1 秒不动，自动复制并翻成界面语言": "Select foreign text in any app and hold still for a second: it is copied and translated into the UI language",
+        "勾上：翻完直接读出来，不弹小窗；取消：弹翻译小窗看文字": "On: read the result aloud, no window; Off: show the translation window",
+        "复制的是跟界面同一个语言时：先念一遍内容，再原样发给我，让我接着答": "When the copied text is already in the UI language: read it once, then send it to me as-is so I can answer",
+        "填了它，底栏「云端」那几档才用得上；没填就一律用本机模型。窗里有去官网注册拿 Key 的链接": "Only with a key do the “cloud” tiers at the bottom work; without one everything uses the local model. The window has a link to sign up",
+        "左半边：开＝盯着聊天软件窗口，来消息交给 AI（默认先问我一下）；默认关，关着完全不碰你的聊天窗口。右半边：设置（不用先开左边也能进去看，关着时里面全灰）": "Left half: on = watch the chat app window and hand new messages to the AI (asks me first by default); off by default and never touches your chats. Right half: settings (opens even while off, everything inside is greyed)",
+        "开 = 开机自动出现；关 = 手动打开（只挂在当前用户的启动项，不写系统目录）": "On = start with Windows; Off = launch manually (only the current user's startup entry, nothing system-wide)",
+        "左半「本地」只管本机大脑 Qwen，右半「OLLAMA」只管 ollama；两边各点各的，互不干扰。中间那个小红方块 = 两边一起关": "Left “Local” controls the built-in Qwen brain, right “OLLAMA” controls ollama; they toggle separately. The small red square in the middle turns both off",
+        "联网：开 = 云端、在线语音、天气、更新都能用；关 = 一律不出网。开和关都要点两下（防误触）": "Network: on = cloud, online voice, weather and updates work; off = no network at all. Both directions need a double click",
+        "点两边的箭头换语言；直接点旁边的字也行": "Click the arrows to switch language, or just click the names",
+        "开：她身边挂一块温度小卡（固定方形）": "On: a small fixed square thermometer card next to her",
+    "左边那颗关着 —— 先打开，里面的功能才会亮": "Left switch is off — turn it on to light these up",
     "启动与系统": "Startup & system",
     "开机启动": "Start on boot",
     "语言 Language": "Language",
-    "本地": "Local (off = free RAM/VRAM)",
+    "本地": "Local",
     "联网（关掉就全部不联网）": "Network (off = fully offline)",
     "退出": "Exit",
     # ---- 朗读 ----
@@ -1150,15 +1591,6 @@ LANG_EN = {
     "回复后收窗时间…": "Close the window after replying…",
     "现在看一眼（试识别）": "Take a look now (test)",
     "第一步：把聊天窗口打开、别最小化": "Step 1: open the chat window, don't minimize",
-    "弹幕助手（还没测通，先关着）": "Danmaku assistant (untested, disabled)",
-    "开着：认出新弹幕就回答": "On: answer new danmaku",
-    "框选弹幕区域…": "Box the danmaku area…",
-    "继续扫描": "Keep scanning",
-    "只回答像问题的弹幕": "Only answer question-like danmaku",
-    "回答间隔…": "Reply interval…",
-    "扫描频率…": "Scan frequency…",
-    "现在认一次（试识别）": "Recognize once (test)",
-    "刷礼物就道谢（不用模型）": "Thank gifters (no model)",
     "回答时嘴边弹对话气泡": "Speech bubble at the mouth",
     # ---- 启动与系统 ----
     "开机自动出现": "Start with Windows",
@@ -1211,7 +1643,8 @@ LANG_JA = {
     "AI聊天窗（小键盘.）": "AIチャット窓（テンキー .）",
     "声音与口型": "声と口パク",
     "形象与外观": "キャラと見た目",
-    "AI 会話": "AI 会話",
+    "AI 对话": "AI 会話",
+    "版本 v%s": "バージョン v%s",
     "AI剪切板": "AIクリップボード",
     "打开目录": "フォルダを開く",
     "剪贴板外语自动翻译": "クリップボードの外国語を自動翻訳",
@@ -1219,11 +1652,436 @@ LANG_JA = {
     "翻译结果直接念出来（不弹窗）": "翻訳結果を読み上げる（窓なし）",
     "剪贴板同语种：念出来就发给 AI": "同じ言語のクリップボード：読み上げと同時に AI へ送る",
         "翻译剪贴板（现在就翻）": "クリップボードを今すぐ翻訳",
-    "聊天助手（微信/QQ）": "チャット補助",
+    "聊天助手": "チャット補助",
+    "设置": "設定",
+        "关着（内存显存已放掉）": "オフ（メモリ/VRAM 解放済み）",
+        "OLLAMA 开着": "OLLAMA オン",
+        "本地大脑开着": "ローカル頭脳オン",
+        "关掉并清显存": "オフにして VRAM 解放",
+        "打开": "オンにする",
+        "现在的形象": "現在の造型",
+        "现在：%s\n往上扳：%s\n本地：%s｜OLLAMA：%s": "現在：%s\n上へ：%s\nローカル：%s｜OLLAMA：%s",
+        "%s（一共 %d 个造型）\n点中间旁边那两张小图：换上一个／下一个造型\n停在图上滚滚轮：这张放大看特写（现在 %d%%）\n按住中间那张左右拖：整张菜单跟着手走\n点这张图左下角的小文件夹：直接开形象目录（%d 个造型都在这儿）": "%s（全 %d 造型）\n中央の隣の2枚：前／次の造型\n画像の上でホイール：その画像を拡大（現在 %d%%）\n中央の画像を左右にドラッグ：メニュー全体が動く\n画像左下のフォルダ：造型フォルダを開く（%d 個すべてここ）",
+        "；，最好重录一遍（已存的也能用，但没那么像）": "；、録り直しをおすすめします（保存済みでも使えますが似ません）",
+        "它现在叫「%s」——点一下这里直接打字改名，回车就存（Esc 不改）": "今は「%s」——ここをクリックして打ち直すと改名、Enter で保存（Esc で中止）",
+        "它现在叫「%s」——点一下就能改名": "今は「%s」——クリックで改名",
+        "自测包（v%s 同版本，文件名 MOCOAI_v%s%s.exe）：点一下去下它，装完版本号不变，专门用来验更新链路": "テスト版（v%s と同版、ファイル名 MOCOAI_v%s%s.exe）：クリックで取得。版番号は変わらず、更新経路の確認用",
+        "点一下展开「%s」": "クリックで「%s」を展開",
+        "左半 本地（本机大脑 Qwen%s）：%s；右半 OLLAMA（%s）：%s。两半各点各的、互不干扰；同一时刻 11434 端口只放得下一个，起一个会顶掉另一个": "左 ローカル（内蔵 Qwen%s）：%s、右 OLLAMA（%s）：%s。それぞれ独立。11434 ポートは同時に 1 つだけ、片方を起動するともう片方が外れます",
+        "再点一下才真的%s联网（2 秒多内有效；不点就自动收回）": "もう一度クリックで本当に%s（2 秒ほど有効、押さなければ自動で戻ります）",
+        "现在：%s。开/关都要点两下（防误触）": "現在：%s。オン/オフとも 2 回クリック（誤操作防止）",
+        "跟随系统": "システムに従う",
+        "磨砂玻璃": "すりガラス",
+        "墨夜": "墨夜",
+        "深海": "深海",
+        "极光": "オーロラ",
+        "樱粉": "桜ピンク",
+        "琥珀": "琥珀",
+        "青玉": "青玉",
+        "碳纤维": "カーボン",
+        "暮光": "トワイライト",
+        "霓虹": "ネオン",
+        "绿码幕墙": "緑コードの壁",
+        "雪花": "雪花",
+        "梅花": "梅の花",
+        "樱花": "桜",
+        "银杏": "銀杏",
+        "炉火飞星": "炉端の火の粉",
+        "孔明灯": "天灯",
+        "萤火": "蛍",
+        "流星": "流星",
+        "雾凇冰晶": "霧氷の結晶",
+        "细雨": "霧雨",
+        "不用背景墙": "壁なし",
+        "背景墙：%s": "背景壁：%s",
+        "菜单皮肤：%s": "メニュースキン：%s",
+        "%s：%s\n只有一个，没得选": "%s：%s\n1つだけなので切り替え不可",
+        "无": "なし",
+        "：无": "：なし",
+        "%s：%s（点 ◁ ▷ 换，共 %d 个）": "%s：%s（◁ ▷ で切替、全 %d 個）",
+        "\n这一路现在没在用（点这一栏切过去）": "\nこの系統は未使用（このバーを押すと切替）",
+        "\n这一栏现在是断的（本地没加载 / 云端没网或没填 Key）": "\nこのバーは切断中（ローカル未ロード / クラウド未接続または Key 未入力）",
+        "\n这一路没通（没加载 / 没网）": "\nこの系統は不通（未ロード / ネットなし）",
+        "点这一栏：填 / 换云端 Key": "このバーをクリック：クラウド Key の入力 / 変更",
+        "删掉勾选的模型权重，腾磁盘；以后能重新下": "チェックした重みを削除して容量確保（後で再取得できます）",
+        "面板装不上时用这个：直接运行安装目录里的「一键安装依赖.bat」": "パネルで入らない時はこれ：インストール先の「一键安装依赖.bat」を実行",
+        "点「检测」时顺手测：各下载源通不通、通得有多快（拿 PyPI 源下 ~0.5 MB 估算）": "「検査」時に各ソースの疎通と速度も測定（PyPI で約 0.5MB）",
+        "只给「装依赖 / 下模型」用的联网开关，默认开。\n它独立于主程序那颗「联网」灯：主程序断网也能在这儿装；\n这个关掉，面板就一律不下载（其它功能照旧按主程序那颗灯走）。": "「依存導入 / モデル取得」専用のネットスイッチ（既定オン）。\n本体の「ネット」ランプとは独立：本体がオフラインでもここで導入できます。\nこれをオフにするとパネルは一切ダウンロードしません（他機能は本体のランプ準拠）。",
+        "安装/检测日志会在这里滚动…": "導入・検査ログがここに流れます…",
+        "面板是一条命令跑到底，网络一抖就容易断。\n最稳的办法：双击安装目录里的「一键安装依赖.bat」，卡在哪一步黑窗口会写清楚。\n\n文件就在：\n%s": "パネルは1本のコマンドで最後まで走るため、通信が揺らぐと切れます。\n最も確実：インストール先の「一键安装依赖.bat」をダブルクリック。どこで止まったか黒い画面に出ます。\n\nファイルの場所：\n%s",
+        "现在帮我运行它": "今すぐ実行して",
+        "打开安装目录": "インストール先を開く",
+        "我自己来": "自分でやる",
+        "这个安装包里没有「一键安装依赖.bat」。\n\n两个办法：\n1) 重新装一次新版安装包（带 bat 的那个）；\n2) 或者就在这个面板里点「安装勾选」，一项一项装。": "このパッケージには「一键安装依赖.bat」が入っていません。\n\n方法は2つ：\n1) bat 入りの新しいパッケージを入れ直す；\n2) このパネルで「チェック項目を導入」から1つずつ入れる。",
+        "会打开一个黑窗口跑「一键安装依赖.bat」：\n展开便携 Python → 装 pip → 按清单装 100 多个包。\n\n黑窗口里会一步步写进度，装完按任意键关闭；中途别关它。\n\n继续吗？": "黒い画面で「一键安装依赖.bat」を実行します：\nポータブル Python 展開 → pip 導入 → リストの 100 個超のパッケージを導入。\n\n黒い画面に進行が順に出ます。終わったら任意キーで閉じます。途中で閉じないでください。\n\n続行しますか？",
+        "没能展开便携 Python，装不了东西。\n\n检查两处：\n· 安装目录里有没有 runtime\\python-embed.zip\n· 杀毒软件有没有拦（第一次运行常被拦）": "ポータブル Python を展開できず、何も導入できません。\n\n2点確認してください：\n· インストール先に runtime\\python-embed.zip があるか\n· ウイルス対策ソフトが止めていないか（初回はよく止められます）",
+        "关掉之后，这个面板里的「安装勾选」「一键装运行库」「下载模型」都不会联网，一律装不上。\n\n它只影响本面板，不影响主程序那颗「联网」灯。\n\n确定关掉吗？": "オフにすると、このパネルの「チェック項目を導入」「ランタイム一括導入」「モデル取得」は一切通信せず、何も入りません。\n\n影響するのはこのパネルだけで、本体の「ネット」ランプには影響しません。\n\nオフにしますか？",
+        "「依赖联网」现在是关的，装不了任何东西。\n\n要不要先打开它？": "「依存ネット」はオフなので何も導入できません。\n\n先にオンにしますか？",
+        "\n预计占用磁盘：%s": "\n推定ディスク使用量：%s",
+        "即将开始：%s%s\n\n装的过程中程序要一直联网下载、解包，可能很久（torch 一项就有 2.5 GB）。\n请别关掉这个面板、也别退出桌宠——中途断开会留下装一半的环境，下次还得重来。\n\n现在开始吗？": "まもなく開始：%s%s\n\n導入中は通信・展開が続き、長引くことがあります（torch だけで 2.5GB）。\nこのパネルを閉じたり、ペットを終了したりしないでください。途中で切ると中途半端な環境が残り、やり直しになります。\n\n今から始めますか？",
+        "依赖 / 模型还在装，现在关掉会中断，可能留下装一半的文件。\n\n要中断并关闭吗？": "依存 / モデルを導入中です。今閉じると中断され、中途半端なファイルが残る可能性があります。\n\n中断して閉じますか？",
+        "先测联通性…（PyPI / torch / 模型镜像 / Ollama 同时敲）": "まず疎通確認…（PyPI / torch / モデルミラー / Ollama 同時）",
+        "没运行": "実行しませんでした",
+        "已打开一键安装窗口（黑窗口里看进度）": "一括インストール画面を開きました（黒い画面で進捗）",
+        "启动失败：%s": "起動に失敗：%s",
+        "还有任务在跑，先点「停止」": "まだ実行中です。先に「停止」を押してください",
+        "已打开一键安装窗口": "一括インストール画面を開きました",
+        "启动失败，见下面日志": "起動に失敗。下のログを見てください",
+        "第一次装：正在准备下载环境…": "初回：ダウンロード環境を準備中…",
+        "先在【模型 · 权重】里勾上要删的（运行库不在这儿删）": "【モデル · 重み】で消すものにチェック（ランタイムはここでは消せません）",
+        "没删": "削除しませんでした",
+        "删了 %d 个，释放约 %.1f GB%s": "%d 個削除、約 %.1f GB 解放%s",
+        "依赖联网还是开着的": "依存のネット接続はオンのまま",
+        "依赖联网已打开": "依存のネット接続をオンにしました",
+        "依赖联网已关闭（要装东西先点开它）": "依存のネット接続オフ（導入時はオンに）",
+        "已取消": "キャンセルしました",
+        "下载环境没准备好，装不了": "ダウンロード環境が未準備で導入できません",
+        "开始安装 %d 项…": "%d 項目をインストール開始…",
+        "已停止": "停止しました",
+        "（小门关）": "（小門オフ）",
+        "检测完了": "検査完了",
+        "还没展开（装的时候会自动展开，也能点这里补）": "未展開（導入時に自動展開。ここから補えます）",
+        "python 起不来：%s": "python が起動しません：%s",
+        "未知": "不明",
+        "Python %s 在，但没有 pip（点安装补上）": "Python %s はありますが pip なし（導入で追加）",
+        "torch 起不来：%s": "torch が起動しません：%s",
+        "还没装 torch（点安装，约 2.5GB）": "torch 未導入（導入で約 2.5GB）",
+        "torch %s（CUDA 可用 %s）": "torch %s（CUDA 利用可 %s）",
+        "torch %s 能跑；CUDA 没用上（纯 CPU，慢些，想修点安装）": "torch %s 動作可。CUDA 未使用（CPU のみ・遅い。導入で修復）",
+        "torch %s 能跑；CUDA 没用上（纯 CPU，慢些）": "torch %s 動作可。CUDA 未使用（CPU のみ・遅い）",
+        "语音读写 %s": "音声入出力 %s",
+        "缺 torchaudio / soundfile": "torchaudio / soundfile が不足",
+        "全部依赖 已装齐（和源码版一致）": "全依存インストール済み（ソース版と同じ）",
+        "主要依赖齐了（少 %d 个附属包：%s）": "主要依存は揃いました（補助 %d 個不足：%s）",
+        "还差关键 %d 项：%s（点安装补）": "重要 %d 項が不足：%s（導入で補完）",
+        "F5-TTS 运行库 可用（声音克隆就绪）": "F5-TTS ランタイム利用可（音声クローン準備完了）",
+        "F5-TTS 已装（自检提示：%s）": "F5-TTS 導入済み（自己診断：%s）",
+        "F5-TTS 运行库 已装": "F5-TTS ランタイム導入済み",
+        "F5-TTS 还没装（点安装，会照源码版装齐）": "F5-TTS 未導入（導入でソース版どおり揃います）",
+        "语音识别库 %s": "音声認識ライブラリ %s",
+        "已装": "導入済み",
+        "未装": "未導入",
+        "界面库 PySide6 已内置（exe 自带，不用装）": "UI ライブラリ PySide6 内蔵（exe 同梱）",
+        "界面库 PySide6 %s": "UI ライブラリ PySide6 %s",
+        "F5-TTS 权重 %.0f MB": "F5-TTS 重み %.0f MB",
+        "F5-TTS 权重没下（约 1.3GB）": "F5-TTS 重み未取得（約 1.3GB）",
+        "%s 没下完（%.1f GB）": "%s 未完了（%.1f GB）",
+        "还没装 ollama（点安装，约 700MB；7B/14B/32B 全靠它跑）": "ollama 未導入（導入で約 700MB。7B/14B/32B に必須）",
+        "ollama 就绪%s（服务在跑 11434）": "ollama 準備完了%s（11434 で稼働）",
+        "ollama 装了%s；服务没起（点安装会帮你起）": "ollama 導入済み%s。サービス未起動（導入で起動します）",
+        "%s 没下（这台还没装 ollama，点安装会先装它）": "%s 未取得（ollama 未導入。先に導入されます）",
+        "%s 已有（ollama %s）": "%s あり（ollama %s）",
+        "%s 没下（约 %.0f GB）": "%s 未取得（約 %.0f GB）",
+        "这几项没装上": "いくつか導入に失敗",
+        "面板里有 %d 项没装成功：\n\n· %s": "%d 項が導入できませんでした：\n\n· %s",
+        "没找到备用脚本": "予備スクリプトが見つかりません",
+        "确认运行一键安装脚本": "一括インストールスクリプトを実行しますか？",
+        "下载环境没准备好": "ダウンロード環境が未準備",
+        "确定删掉这些权重吗？\n\n%s\n\n合计约 %.1f GB，删了以后要用得重新下。": "これらの重みを削除しますか？\n\n%s\n\n合計約 %.1f GB。後で再取得が必要になります。",
+        "关掉依赖联网？": "依存のネット接続を切りますか？",
+        "依赖联网是关的": "依存のネット接続はオフです",
+        "确认开始安装": "インストールを開始しますか？",
+        "正在安装": "インストール中",
+        "一键装运行库（整套环境依赖，含 torch 约 2.5 GB）": "ランタイム一括導入（環境依存一式、torch 約 2.5GB 含む）",
+        "约 6 GB": "約 6 GB",
+        "点一下按钮，再按下你想用的键（Esc 放弃这次录入）。\n建议用小键盘数字或 F 键，免得和日常打字抢键。": "ボタンを押してからキーを押します（Esc で中止）。\nテンキーや F キーがおすすめ（通常の入力と衝突しません）。",
+        "这个形象里没有 character.png": "このキャラに character.png がありません",
+        "① 把红框拖到嘴上（拖框内=移动，拖右下黄角=改大小，滚轮=缩放）\n② 点空白处，整框直接挪到那儿\n③ 满意了按「保存并生效」": "① 赤い枠を口に合わせる（枠内＝移動、右下の黄色＝サイズ、ホイール＝拡大縮小）\n② 空白をクリックで枠ごと移動\n③ 良ければ「保存して反映」",
+        "框中心 %.1f%% , %.1f%%　大小 %.1f%% × %.1f%%": "枠中心 %.1f%% , %.1f%%　サイズ %.1f%% × %.1f%%",
+        "自动找嘴失败：%s": "口の自動検出に失敗：%s",
+        "没认出脸/嘴，手动拖框吧": "顔・口を認識できません。手動で枠を合わせてください",
+        "没保存成：%s": "保存できませんでした：%s",
+        "请按键…": "キーを押してください…",
+        "拖动排序提示": "並び替えのヒント",
+        "缩放提示": "サイズ変更のヒント",
+        "改键位": "キー割り当て",
+        "点一下按钮，再按下你想用的键（Esc 放弃这次录入）。\n": "ボタンを押してから使いたいキーを押します（Esc で中止）。\n",
+        "保存": "保存",
+        "对方：": "相手：",
+        "自动回复这个窗口": "このウィンドウに自動返信",
+        "忽略": "無視",
+        "框住嘴巴": "口を囲む",
+        "重来": "やり直し",
+        "确定": "OK",
+        "点一下位置": "位置をクリック",
+        "温度计用法": "温度計の使い方",
+        "联网 / 本地": "ネット / ローカル",
+        "占用（GPU/显存/内存）": "使用量（GPU／VRAM／メモリ）",
+        "AI聊天窗": "AI チャット窓",
+        "萌宠大小": "キャラの大きさ",
+        "萌宠大小 %d%%%s　拖完双击关掉": "キャラの大きさ %d%%%s　終わったらダブルクリックで閉じる",
+        "菜单透明度": "メニューの透明度",
+        "菜单透明度 %d%%%s　拖完双击关掉": "メニューの透明度 %d%%%s　終わったらダブルクリックで閉じる",
+        "语速": "話す速さ",
+        "语速 %s%s　拖完双击关掉": "話す速さ %s%s　終わったらダブルクリックで閉じる",
+        "现场录一段（照着念）": "その場で録音（読み上げ）",
+        "录好了（人声 %.1f 秒%s）": "録音できました（音声 %.1f 秒%s）",
+        "更新": "更新",
+        "自己下没成功：%s": "自動ダウンロードに失敗：%s",
+        "装 v%s": "v%s をインストール",
+        "v%s 的安装包下好了。": "v%s のインストーラを取得しました。",
+        "语速（现在 %s，拖滑块调）…": "話す速さ（現在 %s、スライダーで調整）…",
+        "剪贴板外语自动翻译": "クリップボードの外国語を自動翻訳",
+        "翻译剪贴板（现在就翻）": "クリップボードを翻訳（今すぐ）",
+        "划词翻译（选中停1秒自动翻）": "選択翻訳（1秒停止で自動）",
+        "翻译结果直接念出来（不弹窗）": "訳文をそのまま読み上げ（窓なし）",
+        "剪贴板同语种：念出来就发给 AI": "同言語クリップボード：読み上げて AI へ送信",
+        "回复末尾加「--%s」": "返信の末尾に「--%s」を付ける",
+        "待答队列 %d 条": "未返信 %d 件",
+        "还原菜单顺序（拖动排过的话）": "メニュー順を初期化",
+        "云端要联网": "クラウドはネット必須",
+        "现在「联网」是关着的，云端用不上。": "現在「ネット」がオフのためクラウドは使えません。",
+        "🗣 用我的声音（样本 %.0f 秒）": "🗣 私の声を使う（サンプル %.0f 秒）",
+        "＋ 空位 %d（复制声音后填进来）": "＋ 空き %d（複製した声を入れる）",
+        "💾 把官方音色存到本地（断网也能念，现有 %d/%d）": "💾 公式ボイスをローカル保存（%d/%d 済み）",
+        "💾 把 5 个官方音色存到本地（断网也能念，现有 %d/5）": "💾 公式ボイス5つをローカル保存（%d/5 済み）",
+        # ---- 五语言朗读 ----
+        "开": "オン",
+        "关": "オフ",
+        "简中": "簡体字",
+        "繁體": "繁体字",
+        "日本語": "日本語",
+        "한국어": "韓国語",
+        "🌐 自动跟语言换嗓子（现在：%s）": "🌐 言語に合わせて声を変える（現在：%s）",
+        "开：念中文用中文嗓子、念英文用英文嗓子；关：一直用下面选中的那个":
+            "オン：中国語は中国語の声、英語は英語の声。オフ：下で選んだ声だけを使う。",
+        "自动跟语言：%s": "言語に合わせる：%s",
+        "自动·": "自動・",
+        "克隆·": "クローン・",
+        "音色已切换": "声を切り替えました",
+        "未设置": "未設定",
+        "女声·温柔": "女性・やさしい",
+        "男声·自然": "男性・自然",
+        "女声·少女": "女性・少女",
+        "男声·沉稳": "男性・落ち着き",
+        "女声·东北": "女性・東北",
+        "女声·台湾": "女性・台湾",
+        "男声·台湾": "男性・台湾",
+        "女声·美国": "女性・米国",
+        "男声·美国": "男性・米国",
+        "男声·英国": "男性・英国",
+        "女声": "女性",
+        "男声": "男性",
+        "晓晓": "シャオシャオ",
+        "云希": "ユンシー",
+        "晓伊": "シャオイー",
+        "云健": "ユンジェン",
+        "辽宁小北": "リャオニン・シャオベイ",
+        "曉臻": "シャオチェン",
+        "雲哲": "ユンジャー",
+        "曉雨": "シャオユー",
+        "善熙": "ソンヒ",
+        "仁俊": "インヅン",
+        "翻译": "翻訳",
+        "原文": "原文",
+        "译文": "訳文",
+        "重新翻译": "再翻訳",
+        "复制译文": "訳文をコピー",
+        "翻译中…": "翻訳中…",
+        "原文（%s）": "原文（%s）",
+        "译文（%s）": "訳文（%s）",
+        "译文已复制": "訳文をコピーしました",
+        "没翻出来：%s": "翻訳できませんでした：%s",
+        "正在打开本地大模型（约 10～20 秒），起来后自动翻…": "ローカルモデルを起動中（約 10〜20 秒）。起動後に自動翻訳します…",
+        "我的声音": "私の声",
+        "名字": "名前",
+        "照着下面这段念一遍，别抢、别念错字：": "下の文を読み上げてください。急がず、読み間違えないように：",
+        "点「开始录音」，3 秒后开口，慢慢念完这段（约 15 秒）": "「録音開始」を押すと3秒後に始まります。ゆっくり読み切ってください（約15秒）",
+        "开始录音": "録音開始",
+        "先给它起个名字": "先に名前を付けてください",
+        "放弃这次": "この録音を破棄",
+        "准备… %d": "準備… %d",
+        "正在录… 还剩 %d 秒": "録音中… 残り %d 秒",
+        "录制结束，正在核对…": "録音終了、確認中…",
+        "没录上，看看麦克风有没有被别的程序占着": "録音できませんでした。他のアプリがマイクを使っていないか確認してください",
+        "更新到 v%s": "v%s に更新",
+        "正在找 v%s 的安装包…": "v%s のインストーラを探しています…",
+        "安装包大约一百多兆，网慢就多等一会儿；随时可以取消。": "インストーラは約100MB。回線が遅いときは少し待ってください。いつでも中止できます。",
+        "准备…": "準備中…",
+        "正在停…": "停止中…",
+        "下载完了，马上装": "ダウンロード完了、すぐにインストール",
+        "关掉": "閉じる",
+        "没找到下载地址": "ダウンロード先が見つかりません",
+        "取消下载": "ダウンロード中止",
+        "正在查…": "取得中…",
+        "查…": "…",
+        "离线": "オフライン",
+        "离线·旧数据": "オフライン・古いデータ",
+        "明天 %.0f~%.0f°": "明日 %.0f〜%.0f°",
+        "隐藏温度计": "温度計を隠す",
+        "刷新天气（点一下）": "天気を更新（クリック）",
+        "设置城市…（点两下）": "都市を設定…（ダブルクリック）",
+        "温度计 · 设置城市": "温度計 · 都市設定",
+        "报哪个地方（市 / 区 / 县都行）：": "どの地域ですか（市／区／県どれでも）",
+        "市": "市",
+        "县": "県",
+        "区": "区",
+        "修口型 · 拖框圈住嘴": "口パク調整 · 口を枠で囲む",
+        "看张嘴效果（半透明叠在框里）": "口開きのプレビュー（枠内に半透明表示）",
+        "张嘴幅度": "口の開き幅",
+        "自动找嘴": "口を自動検出",
+        "框放大一点": "枠を大きく",
+        "框缩小一点": "枠を小さく",
+        "保存并生效": "保存して反映",
+        "接入云端大模型": "クラウドモデル接続",
+        "① 左边选一家　② 点右边蓝色链接去官网注册、拿 API Key　③ 粘到下面　→　保存并使用": "① 左で1つ選択　② 青いリンクから登録して API Key 取得　③ 下に貼る　→　保存して使う",
+        "豆包 doubao-seed-1.6-flash（火山方舟·有免费额度）": "豆包 doubao-seed-1.6-flash（火山方舟・無料枠あり）",
+        "豆包 doubao-lite-4k（火山方舟·便宜）": "豆包 doubao-lite-4k（火山方舟・安い）",
+        "智谱 glm-4-flash-250414（免费·最快）": "智譜 glm-4-flash-250414（無料・最速）",
+        "智谱 glm-4.7-flash（免费·更聪明，容易限流）": "智譜 glm-4.7-flash（無料・より賢いが制限されやすい）",
+        "智谱 glm-4-flash（免费·老名字）": "智譜 glm-4-flash（無料・旧名）",
+        "硅基流动 Qwen2.5-7B（注册送额度）": "SiliconFlow Qwen2.5-7B（登録でクレジット）",
+        "阿里通义 qwen-flash（有免费额度）": "阿里通義 qwen-flash（無料枠あり）",
+        "腾讯混元 hunyuan-lite（免费）": "テンセント混元 hunyuan-lite（無料）",
+        "OpenRouter 免费模型（需能连外网）": "OpenRouter 無料モデル（外部ネット必須）",
+        "火山方舟": "火山方舟",
+        "智谱 AI": "智譜 AI",
+        "硅基流动": "SiliconFlow",
+        "阿里云百炼": "阿里雲百錬",
+        "腾讯云": "テンセントクラウド",
+        "粘贴 Key（只存在本机 config_girl.json 里，不会上传）": "Key を貼る（ローカルの config_girl.json のみ、送信しません）",
+        "显示": "表示",
+        "自定义接口（自己填地址和模型名，比如本地的 one-api / ollama 网关）": "カスタム接続（URL とモデル名を自分で入力。ローカルの one-api / ollama など）",
+        "取消": "キャンセル",
+        "保存并使用": "保存して使う",
+        "模型名，例如 glm-4-flash": "モデル名（例 glm-4-flash）",
+        "模型名": "モデル名",
+        "接口地址": "接続先 URL",
+        "🌐 去 %s 注册 / 拿 API Key": "🌐 %s で登録 / API Key 取得",
+        "点一下会用默认浏览器打开": "クリックで既定のブラウザが開きます",
+        "还差一点": "あと少し",
+        "自定义接口要把地址和模型名都填上。": "カスタム接続は URL とモデル名の両方が必要です。",
+        "还没有 Key": "Key がありません",
+        "先在右边点链接注册，把 Key 粘到下面的框里。": "右のリンクから登録し、Key を下の欄に貼ってください。",
+        "　（★ 是按显存挑的推荐项）": "　（★ は VRAM 別のおすすめ）",
+        "环境与模型检测  v1.0": "環境とモデル検査  v1.0",
+        "缺的已经自动勾好，点「安装勾选」补齐；想一次装全就点「一键安装」": "不足分は自動でチェック済み。「チェック項目を導入」で補完、全部なら「一括インストール」",
+        "面板装不上就点「一键BAT」，跑安装目录里的 一键安装依赖.bat": "パネルで入らないときは「一括BAT」でインストール先の 一键安装依赖.bat を実行",
+        "点「检测」看看现在缺什么；缺的勾上再点「安装勾选」": "「検査」で不足分を確認し、チェックして「チェック項目を導入」",
+        "检测": "検査",
+        "停止": "停止",
+        "一键安装": "一括インストール",
+        "一键装运行库": "ランタイム一括導入",
+        "安装勾选": "チェック項目を導入",
+        "删模型": "モデル削除",
+        "一键BAT": "一括BAT",
+        "速度 —": "速度 —",
+        "勾选": "選択",
+        "条目": "項目",
+        "状态": "状態",
+        "说明": "説明",
+        "依赖联网：开": "依存ネット：オン",
+        "依赖联网：关": "依存ネット：オフ",
+        "环境  ·  运行库": "環境  ·  ランタイム",
+        "模型  ·  权重": "モデル  ·  重み",
+        "待检测…": "未検査…",
+        "没下完": "未完了",
+        "已有": "あり",
+        "没下": "なし",
+        "就绪": "準備完了",
+        "可用": "使用可",
+        "缺": "不足",
+        "可达": "到達可",
+        "不可达": "到達不可",
+        "不通": "不通",
+        "下载环境：%s": "実行環境：%s",
+        "下载环境：还没展开（点「安装勾选」会自动从 runtime 展开便携 Python）": "実行環境：未展開（導入時に runtime からポータブル Python を展開します）",
+        "%d/%d 个源可达": "%d/%d の源に到達",
+        "延迟：": "遅延：",
+        "联通性：%s　（%s）": "疎通：%s　（%s）",
+        "正在检测…": "検査中…",
+        "正在装，别关窗口…": "導入中。閉じないでください…",
+        "① 便携 Python + pip（第一个装它）": "① ポータブル Python + pip（まずこれ）",
+        "语音读写（torchaudio / soundfile）": "音声入出力（torchaudio / soundfile）",
+        "② 全部依赖（照源码版一次装齐）": "② 全依存（ソース版と同じ一式）",
+        "F5-TTS 克隆运行库": "F5-TTS クローン実行環境",
+        "Faster-Whisper 语音识别": "Faster-Whisper 音声認識",
+        "torch（CUDA 版，排在最后装）": "torch（CUDA 版・最後に導入）",
+        "ollama（本地大模型运行时）": "ollama（ローカル LLM 実行環境）",
+        "F5-TTS 克隆权重": "F5-TTS クローン重み",
+        "whisper 语音识别权重": "whisper 音声認識重み",
+        "Qwen2.5-1.5B（本地大脑）": "Qwen2.5-1.5B（ローカル頭脳）",
+        "Qwen2.5-1.5B（ollama·保底）": "Qwen2.5-1.5B（ollama・保険）",
+        "Qwen2.5-3B（ollama）": "Qwen2.5-3B（ollama）",
+        "Qwen2.5-7B（ollama）": "Qwen2.5-7B（ollama）",
+        "DeepSeek-R1-7B（ollama）": "DeepSeek-R1-7B（ollama）",
+        "Qwen2.5-14B（ollama）": "Qwen2.5-14B（ollama）",
+        "DeepSeek-R1-14B（ollama）": "DeepSeek-R1-14B（ollama）",
+        "Qwen2.5-32B（ollama）": "Qwen2.5-32B（ollama）",
+        "DeepSeek-R1-32B（ollama）": "DeepSeek-R1-32B（ollama）",
+        "没它什么都装不了；点安装会自动从 runtime 展开，不用你动手": "これがないと何も入りません。導入時に runtime から自動展開します",
+        "克隆和播放要用": "クローンと再生に必要",
+        "179 个包，联网装；装完语音、克隆、本地模型全能跑": "179 パッケージをオンライン導入。後は音声・クローン・ローカルモデルが動きます",
+        "声音克隆；会先照源码版装齐依赖，再装本体（不动 torch）": "音声クローン。ソース版と同じ依存を入れてから本体（torch は触らない）",
+        "听你说话": "あなたの声を聞く",
+        "本地模型加载": "ローカルモデルの読み込み",
+        "界面": "画面",
+        "音视频转码；用 winget 装，装完要重开程序才认 PATH": "音声・動画の変換。winget で導入、PATH 反映には再起動が必要",
+        "显卡算力；16 线程分段下载，装过 CUDA 版就跳过不重下": "GPU 演算。16 スレッド分割DL、CUDA 版があればスキップ",
+        "7B/14B/32B 本地模型都靠它跑；点安装会静默装好并把服务拉起来": "7B/14B/32B のローカルモデルはこれで動きます。導入で静かに設置しサービス起動",
+        "声音克隆必装（约 1.3GB，只下 v1_Base）": "音声クローンに必須（約 1.3GB、v1_Base のみ）",
+        "按住说话必装（约 460MB）": "押して話すのに必須（約 460MB）",
+        "★ 显存 ≤8G 首选：最快最稳（约 3GB）": "★ VRAM 8G 以下に最適：最速で安定（約 3GB）",
+        "备选：答得更绕（约 3GB）": "代替：回答がやや遠回り（約 3GB）",
+        "8G 想更聪明就它（约 7GB）": "8G でより賢くしたいならこれ（約 7GB）",
+        "★ 保底就用它：1GB 左右，8G 卡秒装秒答，显卡吃得干干净净": "★ 保険はこれ：約 1GB、8G カードでも即導入・即応答、VRAM も余裕",
+        "★ 5060 8G 推荐：小、快、稳（约 2GB）": "★ 5060 8G 推奨：軽い・速い・安定（約 2GB）",
+        "★ 5060 / 5070 推荐（约 5GB）": "★ 5060 / 5070 推奨（約 5GB）",
+        "5060 / 5070 想让它先思考（约 5GB）": "5060 / 5070 で考えさせる版（約 5GB）",
+        "★ 5070Ti / 5080 推荐（16G 显存，约 9GB）": "★ 5070Ti / 5080 推奨（16G VRAM、約 9GB）",
+        "5070Ti / 5080 先思考版（约 9GB）": "5070Ti / 5080 思考版（約 9GB）",
+        "★ 5090 推荐：32G 整块吃下（约 20GB）": "★ 5090 推奨：32G を丸ごと（約 20GB）",
+        "5090 长推理版（约 20GB）": "5090 長推理版（約 20GB）",
+        "跟%s聊天": "%s とチャット",
+        "想说什么就打字…（回车发送，Shift+回车换行）": "何か入力してください…（Enter で送信、Shift+Enter で改行）",
+        "发送": "送信",
+        "云端": "クラウド",
+        "联网": "オンライン",
+        "断网": "オフライン",
+        "再点一下": "もう一度",
+        "点这一栏：关着就打开这个本地模型，开着就关掉清显存": "このバーをクリック：オフなら開く、オンなら閉じて VRAM を解放",
+        "点这一栏：关着就打开这个 OLLAMA 模型，开着就关掉清显存": "このバーをクリック：オフなら開く、オンなら閉じて VRAM を解放（OLLAMA）",
+        "⚠ 克隆引擎：权重有、运行库缺（点这里补装）": "⚠ クローンエンジン：重みはあるが実行環境が不足（クリックで導入）",
+        "⬇ 克隆引擎 F5-TTS：未下载（约 1.3GB，点这里装）": "⬇ クローンエンジン F5-TTS：未ダウンロード（約 1.3GB、クリックで導入）",
+        "🎙 现场录一段（照着念 15 秒）…": "🎙 その場で録音（15秒読み上げ）…",
+        "🔍 自检这个声音（念一句听回来）…": "🔍 この声をセルフチェック（一文読み上げて確認）…",
+        "点这一栏：点开/点关云端（没 Key 才去填）": "このバーをクリックでクラウドのオン／オフ（Key 未入力なら先に記入）",
+        "起…": "オン…",
+        "关…": "オフ…",
+        "确认？": "確認？",
+        "开": "オン",
+        "关": "オフ",
+        "本地大模型总开关：往上扳=开，往下扳=关（卸模型、清内存显存）": "ローカルモデルの総スイッチ：上＝オン、下＝オフ（モデルを降ろしてメモリを解放）",
+        "菜单项按住上下拖，就能换位置": "項目を押したまま上下にドラッグすると並び替えできます",
+        "鼠标停在她身上，滚轮往前推＝变大，往回滚＝变小": "彼女の上でホイールを前に＝拡大、後ろに＝縮小",
+        "GPU / 显存 / 内存 占用": "GPU / VRAM / メモリ使用量",
+        "点我聊天 / 再点一下收起（小键盘 .）": "クリックでチャット / もう一度で畳む（テンキー .）",
+        "点我聊天 / 再点一下收起（小键盘 .）": "",
+        "点两边箭头换背景主题（转到「不用背景墙」就是关掉）\n中间那条按住左右拖 = 背景透明度（10%~90%），松手就记住": "両端の矢印で背景テーマ切替（「壁なし」でオフ）\n中央のバーを左右にドラッグ＝背景の透明度（10%〜90%）、離すと保存",
+        "点两边箭头换菜单皮肤（第一个是跟随系统）\n中间那条按住左右拖 = 菜单透明度（10%~90%），松手就记住": "両端の矢印でメニューのスキン切替（先頭はシステム準拠）\n中央のバーを左右にドラッグ＝メニューの透明度（10%〜90%）、離すと保存",
+        "拖动滑块调说话快慢，双击滑块面板关掉；下一句生效": "スライダーで話す速さを調整、パネルをダブルクリックで閉じる。次の文から反映",
+        "琴声单独的音量；默认 0.30（= 原来的 30%），嫌吵就再调小": "ピアノ音だけの音量。既定 0.30（＝30%）、うるさければ下げてください",
+        "开：每一下都当场发声，不合并、不排队；关：连击做 60ms 平滑": "オン：1打ごとに即発音（まとめない・並ばない）。オフ：連打は60msで滑らかに",
+        "换形象后嘴型对不上，就用这个把嘴框住重新对一次（最准的那个）": "キャラ変更で口パクがずれたら、これで口を囲んで合わせ直します（一番正確）",
+        "打出来的字不再飘字母，而是按这个键的音高飘音符；配「琴声」最像弹琴": "打った文字がアルファベットではなく音階の音符で流れます。「ピアノ音」と相性が良い",
+        "总闸，默认关。关着的时候剪贴板一个字都不读，下面翻译 / 划词 / 念出来 / 同语种发 AI 全部停用；打开之后还要各自再打钩才生效。存下来的原文和译文在程序目录的「AI剪切板」文件夹": "総スイッチ（既定オフ）。オフの間はクリップボードを一切読みません。下の翻訳／選択／読み上げ／同言語送信はすべて無効で、オンにしても各項目のチェックが必要。保存先はプログラム横の「AI剪切板」フォルダ",
+        "复制到剪贴板的文字如果不是界面语言，自动弹窗翻成界面语言": "コピーした文字が表示言語でなければ、自動で窓を出して表示言語に翻訳します",
+        "不用等它自动判断，直接把剪贴板里的内容翻成界面语言": "自動判定を待たず、クリップボードの中身を今すぐ表示言語に翻訳します",
+        "在任何软件里拖选一段外文，停 1 秒不动，自动复制并翻成界面语言": "どのアプリでも外国語を選択して1秒止まると、自動でコピーして表示言語に翻訳します",
+        "勾上：翻完直接读出来，不弹小窗；取消：弹翻译小窗看文字": "オン：翻訳後そのまま読み上げ（窓なし）。オフ：翻訳窓で文字を表示",
+        "复制的是跟界面同一个语言时：先念一遍内容，再原样发给我，让我接着答": "コピーした文が表示言語と同じとき：一度読み上げてから、そのまま私に送って続きを答えさせます",
+        "填了它，底栏「云端」那几档才用得上；没填就一律用本机模型。窗里有去官网注册拿 Key 的链接": "入力すると下段の「クラウド」が使えます。未入力なら常にローカルモデル。窓に登録用リンクあり",
+        "左半边：开＝盯着聊天软件窗口，来消息交给 AI（默认先问我一下）；默认关，关着完全不碰你的聊天窗口。右半边：设置（不用先开左边也能进去看，关着时里面全灰）": "左半分：オン＝チャットアプリの窓を見て新着を AI に渡す（既定は先に確認）。既定オフでチャットには触れません。右半分：設定（オフでも開けますが中はグレー）",
+        "开 = 开机自动出现；关 = 手动打开（只挂在当前用户的启动项，不写系统目录）": "オン＝Windows 起動時に自動表示。オフ＝手動起動（現在のユーザーのスタートアップのみ）",
+        "左半「本地」只管本机大脑 Qwen，右半「OLLAMA」只管 ollama；两边各点各的，互不干扰。中间那个小红方块 = 两边一起关": "左「ローカル」は内蔵 Qwen、右「OLLAMA」は ollama 専用。別々に切り替わり干渉しません。中央の赤い四角＝両方オフ",
+        "联网：开 = 云端、在线语音、天气、更新都能用；关 = 一律不出网。开和关都要点两下（防误触）": "ネット：オン＝クラウド・オンライン音声・天気・更新が使える。オフ＝一切通信しない。オン/オフとも2回クリック",
+        "点两边的箭头换语言；直接点旁边的字也行": "両端の矢印で言語切替。横の文字を直接クリックしてもOK",
+        "开：她身边挂一块温度小卡（固定方形）": "オン：彼女の横に小さな温度カード（固定の四角）",
+    "左边那颗关着 —— 先打开，里面的功能才会亮": "左のスイッチがオフ — 入れると下の項目が使えます",
     "启动与系统": "起動とシステム",
     "开机启动": "起動時に自動起動",
     "语言 Language": "言語",
-    "本地": "ローカル（オフでメモリ解放）",
+    "本地": "ローカル",
     "联网（关掉就全部不联网）": "ネット（オフで完全オフライン）",
     "退出": "終了",
     "敲键声": "キー音",
@@ -1292,15 +2150,6 @@ LANG_JA = {
     "回复后收窗时间…": "返信後に窓を閉じる時間…",
     "现在看一眼（试识别）": "今すぐ確認（認識テスト）",
     "第一步：把聊天窗口打开、别最小化": "手順1：チャット窓を開いて最小化しない",
-    "弹幕助手（还没测通，先关着）": "コメント補助（未テスト・停止中）",
-    "开着：认出新弹幕就回答": "オン：新しいコメントに返答",
-    "框选弹幕区域…": "コメント範囲を指定…",
-    "继续扫描": "スキャン継続",
-    "只回答像问题的弹幕": "質問っぽいコメントだけ返答",
-    "回答间隔…": "返答の間隔…",
-    "扫描频率…": "スキャン頻度…",
-    "现在认一次（试识别）": "今すぐ認識（テスト）",
-    "刷礼物就道谢（不用模型）": "ギフトにお礼（モデル不要）",
     "回答时嘴边弹对话气泡": "返答時に吹き出しを表示",
     "开机自动出现": "Windows 起動時に自動表示",
     "启动时从右边探头打招呼": "起動時に右からひょっこり挨拶",
@@ -1351,6 +2200,7 @@ LANG_KO = {
     "声音与口型": "목소리와 입모양",
     "形象与外观": "캐릭터와 겉모습",
     "AI 对话": "AI 대화",
+    "版本 v%s": "버전 v%s",
     "AI剪切板": "AI 클립보드",
     "打开目录": "폴더 열기",
     "剪贴板外语自动翻译": "클립보드 외국어 자동 번역",
@@ -1358,11 +2208,436 @@ LANG_KO = {
     "翻译结果直接念出来（不弹窗）": "번역 결과 바로 읽기(창 없음)",
     "剪贴板同语种：念出来就发给 AI": "같은 언어 클립보드: 읽으면서 바로 AI에 보내기",
         "翻译剪贴板（现在就翻）": "지금 클립보드 번역",
-    "聊天助手（微信/QQ）": "채팅 도우미",
+    "聊天助手": "채팅 도우미",
+    "设置": "설정",
+        "关着（内存显存已放掉）": "꺼짐(메모리/VRAM 해제됨)",
+        "OLLAMA 开着": "OLLAMA 켜짐",
+        "本地大脑开着": "로컬 두뇌 켜짐",
+        "关掉并清显存": "끄고 VRAM 확보",
+        "打开": "켜기",
+        "现在的形象": "현재 모습",
+        "现在：%s\n往上扳：%s\n本地：%s｜OLLAMA：%s": "현재: %s\n위로: %s\n로컬: %s | OLLAMA: %s",
+        "%s（一共 %d 个造型）\n点中间旁边那两张小图：换上一个／下一个造型\n停在图上滚滚轮：这张放大看特写（现在 %d%%）\n按住中间那张左右拖：整张菜单跟着手走\n点这张图左下角的小文件夹：直接开形象目录（%d 个造型都在这儿）": "%s(총 %d개 모습)\n가운데 옆 두 장: 이전/다음 모습\n그림 위에서 휠: 그 그림 확대(현재 %d%%)\n가운데 그림을 좌우로 드래그: 메뉴 전체가 따라옴\n그림 왼쪽 아래 폴더: 모습 폴더 열기(%d개 모두 여기)",
+        "；，最好重录一遍（已存的也能用，但没那么像）": "; 다시 녹음하는 게 좋습니다(저장된 것도 쓰이지만 덜 비슷함)",
+        "它现在叫「%s」——点一下这里直接打字改名，回车就存（Esc 不改）": "지금 이름은 “%s” — 여기를 클릭해 입력하면 이름 변경, Enter 저장(Esc 취소)",
+        "它现在叫「%s」——点一下就能改名": "지금 이름은 “%s” — 클릭하면 이름 변경",
+        "自测包（v%s 同版本，文件名 MOCOAI_v%s%s.exe）：点一下去下它，装完版本号不变，专门用来验更新链路": "테스트 빌드(v%s 동일, 파일명 MOCOAI_v%s%s.exe): 클릭해 받기 — 버전은 그대로, 업데이트 경로 검증용",
+        "点一下展开「%s」": "클릭하면 “%s” 펼침",
+        "左半 本地（本机大脑 Qwen%s）：%s；右半 OLLAMA（%s）：%s。两半各点各的、互不干扰；同一时刻 11434 端口只放得下一个，起一个会顶掉另一个": "왼쪽 로컬(내장 Qwen%s): %s, 오른쪽 OLLAMA(%s): %s. 각자 따로, 11434 포트는 한 번에 하나만 — 하나 켜면 다른 하나가 밀려남",
+        "再点一下才真的%s联网（2 秒多内有效；不点就自动收回）": "한 번 더 클릭해야 실제로 %s(약 2초 유효, 안 누르면 자동 취소)",
+        "现在：%s。开/关都要点两下（防误触）": "현재: %s. 켜기/끄기 모두 두 번 클릭(오조작 방지)",
+        "跟随系统": "시스템 따름",
+        "磨砂玻璃": "프로스트 글라스",
+        "墨夜": "먹빛 밤",
+        "深海": "심해",
+        "极光": "오로라",
+        "樱粉": "벚꽃 핑크",
+        "琥珀": "호박",
+        "青玉": "청옥",
+        "碳纤维": "카본",
+        "暮光": "황혼",
+        "霓虹": "네온",
+        "绿码幕墙": "초록 코드 월",
+        "雪花": "눈꽃",
+        "梅花": "매화",
+        "樱花": "벚꽃",
+        "银杏": "은행잎",
+        "炉火飞星": "화롯불 불티",
+        "孔明灯": "풍등",
+        "萤火": "반딧불",
+        "流星": "유성",
+        "雾凇冰晶": "상고대 결정",
+        "细雨": "가랑비",
+        "不用背景墙": "배경 벽 없음",
+        "背景墙：%s": "배경 벽: %s",
+        "菜单皮肤：%s": "메뉴 스킨: %s",
+        "%s：%s\n只有一个，没得选": "%s: %s\n하나뿐이라 선택 불가",
+        "无": "없음",
+        "：无": ": 없음",
+        "%s：%s（点 ◁ ▷ 换，共 %d 个）": "%s: %s(◁ ▷ 로 전환, 총 %d개)",
+        "\n这一路现在没在用（点这一栏切过去）": "\n이 경로는 사용 중이 아님(이 바를 누르면 전환)",
+        "\n这一栏现在是断的（本地没加载 / 云端没网或没填 Key）": "\n이 바는 끊김(로컬 미로드 / 클라우드 오프라인 또는 Key 없음)",
+        "\n这一路没通（没加载 / 没网）": "\n이 경로 연결 안 됨(미로드 / 네트워크 없음)",
+        "点这一栏：填 / 换云端 Key": "이 바 클릭: 클라우드 Key 입력 / 변경",
+        "删掉勾选的模型权重，腾磁盘；以后能重新下": "체크한 가중치를 삭제해 디스크 확보(나중에 다시 받을 수 있음)",
+        "面板装不上时用这个：直接运行安装目录里的「一键安装依赖.bat」": "패널로 설치가 안 되면 이것: 설치 폴더의 「一键安装依赖.bat」 실행",
+        "点「检测」时顺手测：各下载源通不通、通得有多快（拿 PyPI 源下 ~0.5 MB 估算）": "'검사' 시 각 소스 연결 여부와 속도도 측정(PyPI 약 0.5MB)",
+        "只给「装依赖 / 下模型」用的联网开关，默认开。\n它独立于主程序那颗「联网」灯：主程序断网也能在这儿装；\n这个关掉，面板就一律不下载（其它功能照旧按主程序那颗灯走）。": "「의존성 설치 / 모델 다운로드」 전용 네트워크 스위치, 기본 켜짐.\n메인 앱의 「네트워크」 램프와 별개: 앱이 오프라인이어도 여기서 설치 가능.\n이걸 끄면 패널은 아무것도 받지 않음(다른 기능은 메인 램프 따름).",
+        "安装/检测日志会在这里滚动…": "설치/검사 로그가 여기에 표시됩니다…",
+        "面板是一条命令跑到底，网络一抖就容易断。\n最稳的办法：双击安装目录里的「一键安装依赖.bat」，卡在哪一步黑窗口会写清楚。\n\n文件就在：\n%s": "패널은 명령 하나로 끝까지 실행되어 네트워크가 흔들리면 끊깁니다.\n가장 확실한 방법: 설치 폴더의 「一键安装依赖.bat」 더블클릭 — 어디서 멈췄는지 콘솔에 나옵니다.\n\n파일 위치:\n%s",
+        "现在帮我运行它": "지금 실행해줘",
+        "打开安装目录": "설치 폴더 열기",
+        "我自己来": "직접 할게",
+        "这个安装包里没有「一键安装依赖.bat」。\n\n两个办法：\n1) 重新装一次新版安装包（带 bat 的那个）；\n2) 或者就在这个面板里点「安装勾选」，一项一项装。": "이 패키지에는 「一键安装依赖.bat」이 없습니다.\n\n두 가지 방법:\n1) bat 포함된 새 패키지를 다시 설치;\n2) 아니면 이 패널에서 '선택 설치'로 하나씩 설치.",
+        "会打开一个黑窗口跑「一键安装依赖.bat」：\n展开便携 Python → 装 pip → 按清单装 100 多个包。\n\n黑窗口里会一步步写进度，装完按任意键关闭；中途别关它。\n\n继续吗？": "검은 창에서 「一键安装依赖.bat」을 실행합니다:\n포터블 Python 압축 해제 → pip 설치 → 목록의 100여 개 패키지 설치.\n\n콘솔에 진행이 순서대로 표시됩니다. 끝나면 아무 키나 눌러 닫으세요. 중간에 닫지 마세요.\n\n계속할까요?",
+        "没能展开便携 Python，装不了东西。\n\n检查两处：\n· 安装目录里有没有 runtime\\python-embed.zip\n· 杀毒软件有没有拦（第一次运行常被拦）": "포터블 Python 압축을 풀지 못해 아무것도 설치할 수 없습니다.\n\n두 가지 확인:\n· 설치 폴더에 runtime\\python-embed.zip 이 있는지\n· 백신이 차단하는지(첫 실행 시 흔함)",
+        "关掉之后，这个面板里的「安装勾选」「一键装运行库」「下载模型」都不会联网，一律装不上。\n\n它只影响本面板，不影响主程序那颗「联网」灯。\n\n确定关掉吗？": "끄면 이 패널의 '선택 설치 / 런타임 일괄 설치 / 모델 다운로드'가 네트워크를 쓰지 않아 아무것도 설치되지 않습니다.\n\n이 패널에만 영향이 있고 메인 앱의 네트워크 램프에는 영향 없습니다.\n\n끌까요?",
+        "「依赖联网」现在是关的，装不了任何东西。\n\n要不要先打开它？": "의존성 네트워크가 꺼져 있어 아무것도 설치할 수 없습니다.\n\n먼저 켤까요?",
+        "\n预计占用磁盘：%s": "\n예상 디스크 사용량: %s",
+        "即将开始：%s%s\n\n装的过程中程序要一直联网下载、解包，可能很久（torch 一项就有 2.5 GB）。\n请别关掉这个面板、也别退出桌宠——中途断开会留下装一半的环境，下次还得重来。\n\n现在开始吗？": "곧 시작: %s%s\n\n설치 중에는 계속 다운로드·압축 해제가 이어져 오래 걸릴 수 있습니다(torch만 2.5GB).\n이 패널을 닫거나 펫을 종료하지 마세요 — 중간에 끊기면 반쯤 설치된 환경이 남아 다시 해야 합니다.\n\n지금 시작할까요?",
+        "依赖 / 模型还在装，现在关掉会中断，可能留下装一半的文件。\n\n要中断并关闭吗？": "의존성 / 모델 설치 중입니다. 지금 닫으면 중단되고 반쯤 쓴 파일이 남을 수 있습니다.\n\n중단하고 닫을까요?",
+        "先测联通性…（PyPI / torch / 模型镜像 / Ollama 同时敲）": "먼저 연결 확인… (PyPI / torch / 모델 미러 / Ollama 동시)",
+        "没运行": "실행 안 함",
+        "已打开一键安装窗口（黑窗口里看进度）": "일괄 설치 창 열림(검은 창에서 진행 확인)",
+        "启动失败：%s": "시작 실패: %s",
+        "还有任务在跑，先点「停止」": "아직 작업 중입니다. 먼저 '중지'를 누르세요",
+        "已打开一键安装窗口": "일괄 설치 창 열림",
+        "启动失败，见下面日志": "시작 실패. 아래 로그 참고",
+        "第一次装：正在准备下载环境…": "첫 설치: 다운로드 환경 준비 중…",
+        "先在【模型 · 权重】里勾上要删的（运行库不在这儿删）": "[모델 · 가중치]에서 삭제할 항목을 체크(런타임은 여기서 삭제 안 됨)",
+        "没删": "삭제 안 함",
+        "删了 %d 个，释放约 %.1f GB%s": "%d개 삭제, 약 %.1f GB 확보%s",
+        "依赖联网还是开着的": "의존성 네트워크는 여전히 켜짐",
+        "依赖联网已打开": "의존성 네트워크 켬",
+        "依赖联网已关闭（要装东西先点开它）": "의존성 네트워크 끔(설치하려면 켜기)",
+        "已取消": "취소됨",
+        "下载环境没准备好，装不了": "다운로드 환경 미준비로 설치 불가",
+        "开始安装 %d 项…": "%d개 설치 시작…",
+        "已停止": "중지됨",
+        "（小门关）": "(도어 꺼짐)",
+        "检测完了": "검사 완료",
+        "还没展开（装的时候会自动展开，也能点这里补）": "아직 압축 해제 안 됨(설치 시 자동 해제, 여기서도 가능)",
+        "python 起不来：%s": "python 실행 실패: %s",
+        "未知": "알 수 없음",
+        "Python %s 在，但没有 pip（点安装补上）": "Python %s 있으나 pip 없음(설치로 보충)",
+        "torch 起不来：%s": "torch 실행 실패: %s",
+        "还没装 torch（点安装，约 2.5GB）": "torch 미설치(설치, 약 2.5GB)",
+        "torch %s（CUDA 可用 %s）": "torch %s (CUDA 사용 가능 %s)",
+        "torch %s 能跑；CUDA 没用上（纯 CPU，慢些，想修点安装）": "torch %s 작동; CUDA 미사용(CPU 전용, 느림 - 설치로 수정)",
+        "torch %s 能跑；CUDA 没用上（纯 CPU，慢些）": "torch %s 작동; CUDA 미사용(CPU 전용, 느림)",
+        "语音读写 %s": "음성 입출력 %s",
+        "缺 torchaudio / soundfile": "torchaudio / soundfile 없음",
+        "全部依赖 已装齐（和源码版一致）": "모든 의존성 설치됨(소스판과 동일)",
+        "主要依赖齐了（少 %d 个附属包：%s）": "주요 의존성 준비됨(보조 %d개 부족: %s)",
+        "还差关键 %d 项：%s（点安装补）": "핵심 %d항목 부족: %s(설치로 보충)",
+        "F5-TTS 运行库 可用（声音克隆就绪）": "F5-TTS 런타임 사용 가능(음성 클론 준비됨)",
+        "F5-TTS 已装（自检提示：%s）": "F5-TTS 설치됨(자가 점검: %s)",
+        "F5-TTS 运行库 已装": "F5-TTS 런타임 설치됨",
+        "F5-TTS 还没装（点安装，会照源码版装齐）": "F5-TTS 미설치(설치 시 소스판과 동일하게)",
+        "语音识别库 %s": "음성 인식 라이브러리 %s",
+        "已装": "설치됨",
+        "未装": "미설치",
+        "界面库 PySide6 已内置（exe 自带，不用装）": "PySide6 UI 라이브러리 내장(exe 포함)",
+        "界面库 PySide6 %s": "PySide6 UI 라이브러리 %s",
+        "F5-TTS 权重 %.0f MB": "F5-TTS 가중치 %.0f MB",
+        "F5-TTS 权重没下（约 1.3GB）": "F5-TTS 가중치 미다운로드(약 1.3GB)",
+        "%s 没下完（%.1f GB）": "%s 다운로드 미완료(%.1f GB)",
+        "还没装 ollama（点安装，约 700MB；7B/14B/32B 全靠它跑）": "ollama 미설치(설치, 약 700MB; 7B/14B/32B 필수)",
+        "ollama 就绪%s（服务在跑 11434）": "ollama 준비됨%s(11434 동작 중)",
+        "ollama 装了%s；服务没起（点安装会帮你起）": "ollama 설치됨%s; 서비스 미동작(설치 시 시작)",
+        "%s 没下（这台还没装 ollama，点安装会先装它）": "%s 미다운로드(ollama 미설치, 먼저 설치됨)",
+        "%s 已有（ollama %s）": "%s 있음(ollama %s)",
+        "%s 没下（约 %.0f GB）": "%s 미다운로드(약 %.0f GB)",
+        "这几项没装上": "일부 항목 실패",
+        "面板里有 %d 项没装成功：\n\n· %s": "%d개 항목 설치 실패:\n\n· %s",
+        "没找到备用脚本": "예비 스크립트 없음",
+        "确认运行一键安装脚本": "원클릭 설치 스크립트를 실행할까요?",
+        "下载环境没准备好": "다운로드 환경 미준비",
+        "确定删掉这些权重吗？\n\n%s\n\n合计约 %.1f GB，删了以后要用得重新下。": "이 가중치들을 삭제할까요?\n\n%s\n\n총 약 %.1f GB, 나중에 다시 받아야 합니다.",
+        "关掉依赖联网？": "의존성 네트워크를 끌까요?",
+        "依赖联网是关的": "의존성 네트워크가 꺼져 있음",
+        "确认开始安装": "설치를 시작할까요?",
+        "正在安装": "설치 중",
+        "一键装运行库（整套环境依赖，含 torch 约 2.5 GB）": "런타임 일괄 설치(환경 의존성 전체, torch 약 2.5GB 포함)",
+        "约 6 GB": "약 6 GB",
+        "点一下按钮，再按下你想用的键（Esc 放弃这次录入）。\n建议用小键盘数字或 F 键，免得和日常打字抢键。": "버튼을 누른 뒤 원하는 키를 누르세요 (Esc 취소).\n넘패드 숫자나 F 키가 좋습니다(일반 입력과 겹치지 않음).",
+        "这个形象里没有 character.png": "이 캐릭터에 character.png가 없습니다",
+        "① 把红框拖到嘴上（拖框内=移动，拖右下黄角=改大小，滚轮=缩放）\n② 点空白处，整框直接挪到那儿\n③ 满意了按「保存并生效」": "① 빨간 박스를 입에 맞추세요 (박스 안 = 이동, 노란 모서리 = 크기, 휠 = 확대/축소)\n② 빈 곳을 클릭하면 박스 전체가 이동\n③ 만족하면 ‘저장 후 적용’",
+        "框中心 %.1f%% , %.1f%%　大小 %.1f%% × %.1f%%": "박스 중심 %.1f%%, %.1f%%  크기 %.1f%% × %.1f%%",
+        "自动找嘴失败：%s": "입 자동 찾기 실패: %s",
+        "没认出脸/嘴，手动拖框吧": "얼굴/입을 찾지 못했습니다. 직접 박스를 옮겨 주세요",
+        "没保存成：%s": "저장 실패: %s",
+        "请按键…": "키를 누르세요…",
+        "拖动排序提示": "순서 변경 안내",
+        "缩放提示": "크기 조절 안내",
+        "改键位": "키 설정",
+        "点一下按钮，再按下你想用的键（Esc 放弃这次录入）。\n": "버튼을 누른 뒤 원하는 키를 누르세요 (Esc 취소).\n",
+        "保存": "저장",
+        "对方：": "상대: ",
+        "自动回复这个窗口": "이 창 자동 응답",
+        "忽略": "무시",
+        "框住嘴巴": "입 지정",
+        "重来": "다시",
+        "确定": "확인",
+        "点一下位置": "위치 클릭",
+        "温度计用法": "온도계 사용법",
+        "联网 / 本地": "온라인 / 로컬",
+        "占用（GPU/显存/内存）": "사용량 (GPU/VRAM/메모리)",
+        "AI聊天窗": "AI 채팅창",
+        "萌宠大小": "캐릭터 크기",
+        "萌宠大小 %d%%%s　拖完双击关掉": "캐릭터 크기 %d%%%s — 조절 후 더블클릭해 닫기",
+        "菜单透明度": "메뉴 투명도",
+        "菜单透明度 %d%%%s　拖完双击关掉": "메뉴 투명도 %d%%%s — 조절 후 더블클릭해 닫기",
+        "语速": "말하는 속도",
+        "语速 %s%s　拖完双击关掉": "말하는 속도 %s%s — 조절 후 더블클릭해 닫기",
+        "现场录一段（照着念）": "지금 녹음 (따라 읽기)",
+        "录好了（人声 %.1f 秒%s）": "녹음 완료 (음성 %.1f초%s)",
+        "更新": "업데이트",
+        "自己下没成功：%s": "자동 다운로드 실패: %s",
+        "装 v%s": "v%s 설치",
+        "v%s 的安装包下好了。": "v%s 설치 파일을 받았습니다.",
+        "语速（现在 %s，拖滑块调）…": "말하는 속도 (현재 %s, 슬라이더로 조절)…",
+        "剪贴板外语自动翻译": "클립보드 외국어 자동 번역",
+        "翻译剪贴板（现在就翻）": "클립보드 번역 (지금)",
+        "划词翻译（选中停1秒自动翻）": "선택 번역 (1초 멈추면 자동)",
+        "翻译结果直接念出来（不弹窗）": "번역을 바로 읽어줌 (창 없음)",
+        "剪贴板同语种：念出来就发给 AI": "같은 언어 클립보드: 읽고 AI로 전송",
+        "回复末尾加「--%s」": "답변 끝에 ‘--%s’ 붙이기",
+        "待答队列 %d 条": "대기 %d건",
+        "还原菜单顺序（拖动排过的话）": "메뉴 순서 초기화",
+        "云端要联网": "클라우드는 네트워크 필요",
+        "现在「联网」是关着的，云端用不上。": "지금 ‘네트워크’가 꺼져 있어 클라우드를 쓸 수 없습니다.",
+        "🗣 用我的声音（样本 %.0f 秒）": "🗣 내 목소리 사용 (샘플 %.0f초)",
+        "＋ 空位 %d（复制声音后填进来）": "＋ 빈 자리 %d (복제한 목소리 넣기)",
+        "💾 把官方音色存到本地（断网也能念，现有 %d/%d）": "💾 공식 음성 로컬 저장 (현재 %d/%d)",
+        "💾 把 5 个官方音色存到本地（断网也能念，现有 %d/5）": "💾 공식 음성 5개 로컬 저장 (현재 %d/5)",
+        # ---- 다국어 읽기 ----
+        "开": "켜기",
+        "关": "끄기",
+        "简中": "간체 중국어",
+        "繁體": "번체 중국어",
+        "日本語": "일본어",
+        "한국어": "한국어",
+        "🌐 自动跟语言换嗓子（现在：%s）": "🌐 언어에 맞춰 목소리 변경 (현재: %s)",
+        "开：念中文用中文嗓子、念英文用英文嗓子；关：一直用下面选中的那个":
+            "켜기: 중국어는 중국어 음성, 영어는 영어 음성. 끄기: 아래 선택한 음성만 사용.",
+        "自动跟语言：%s": "언어 자동 맞춤: %s",
+        "自动·": "자동 · ",
+        "克隆·": "클론 · ",
+        "音色已切换": "음성 변경됨",
+        "未设置": "설정 안 됨",
+        "女声·温柔": "여성 · 부드러움",
+        "男声·自然": "남성 · 자연스러움",
+        "女声·少女": "여성 · 소녀",
+        "男声·沉稳": "남성 · 차분함",
+        "女声·东北": "여성 · 동북",
+        "女声·台湾": "여성 · 대만",
+        "男声·台湾": "남성 · 대만",
+        "女声·美国": "여성 · 미국",
+        "男声·美国": "남성 · 미국",
+        "男声·英国": "남성 · 영국",
+        "女声": "여성",
+        "男声": "남성",
+        "晓晓": "샤오샤오",
+        "云希": "윈시",
+        "晓伊": "샤오이",
+        "云健": "윈젠",
+        "辽宁小北": "랴오닝 샤오베이",
+        "曉臻": "샤오전",
+        "雲哲": "윈저",
+        "曉雨": "샤오위",
+        "七海": "나나미",
+        "圭太": "케이타",
+        "翻译": "번역",
+        "原文": "원문",
+        "译文": "번역문",
+        "重新翻译": "다시 번역",
+        "复制译文": "번역문 복사",
+        "翻译中…": "번역 중…",
+        "原文（%s）": "원문 (%s)",
+        "译文（%s）": "번역문 (%s)",
+        "译文已复制": "번역문을 복사했습니다",
+        "没翻出来：%s": "번역 실패: %s",
+        "正在打开本地大模型（约 10～20 秒），起来后自动翻…": "로컬 모델 시작 중 (약 10~20초). 준비되면 자동 번역합니다…",
+        "我的声音": "내 목소리",
+        "名字": "이름",
+        "照着下面这段念一遍，别抢、别念错字：": "아래 글을 읽어 주세요. 서두르지 말고 정확하게:",
+        "点「开始录音」，3 秒后开口，慢慢念完这段（约 15 秒）": "‘녹음 시작’을 누르면 3초 뒤 시작합니다. 천천히 끝까지 읽어 주세요 (약 15초)",
+        "开始录音": "녹음 시작",
+        "先给它起个名字": "먼저 이름을 지어 주세요",
+        "放弃这次": "이 녹음 버리기",
+        "准备… %d": "준비… %d",
+        "正在录… 还剩 %d 秒": "녹음 중… %d초 남음",
+        "录制结束，正在核对…": "녹음 완료, 확인 중…",
+        "没录上，看看麦克风有没有被别的程序占着": "녹음되지 않았습니다. 다른 앱이 마이크를 쓰고 있는지 확인하세요",
+        "更新到 v%s": "v%s로 업데이트",
+        "正在找 v%s 的安装包…": "v%s 설치 파일을 찾는 중…",
+        "安装包大约一百多兆，网慢就多等一会儿；随时可以取消。": "설치 파일은 약 100MB입니다. 느린 회선이면 조금 기다려 주세요. 언제든 취소할 수 있습니다.",
+        "准备…": "준비 중…",
+        "正在停…": "중지 중…",
+        "下载完了，马上装": "다운로드 완료, 곧 설치합니다",
+        "关掉": "닫기",
+        "没找到下载地址": "다운로드 주소를 찾지 못했습니다",
+        "取消下载": "다운로드 취소",
+        "正在查…": "불러오는 중…",
+        "查…": "…",
+        "离线": "오프라인",
+        "离线·旧数据": "오프라인 · 이전 데이터",
+        "明天 %.0f~%.0f°": "내일 %.0f~%.0f°",
+        "隐藏温度计": "온도계 숨기기",
+        "刷新天气（点一下）": "날씨 새로고침 (클릭)",
+        "设置城市…（点两下）": "도시 설정… (더블 클릭)",
+        "温度计 · 设置城市": "온도계 · 도시 설정",
+        "报哪个地方（市 / 区 / 县都行）：": "어느 지역인가요? (시/구/군 모두 가능)",
+        "市": "시",
+        "县": "군",
+        "区": "구",
+        "修口型 · 拖框圈住嘴": "입모양 수정 · 입을 박스로 지정",
+        "看张嘴效果（半透明叠在框里）": "입 벌림 미리보기 (박스에 반투명 표시)",
+        "张嘴幅度": "입 벌림 정도",
+        "自动找嘴": "입 자동 찾기",
+        "框放大一点": "박스 크게",
+        "框缩小一点": "박스 작게",
+        "保存并生效": "저장 후 적용",
+        "接入云端大模型": "클라우드 모델 연결",
+        "① 左边选一家　② 点右边蓝色链接去官网注册、拿 API Key　③ 粘到下面　→　保存并使用": "① 왼쪽에서 선택  ② 파란 링크로 가입 후 API Key 발급  ③ 아래에 붙여넣기  →  저장 후 사용",
+        "豆包 doubao-seed-1.6-flash（火山方舟·有免费额度）": "더우바오 doubao-seed-1.6-flash (화산방주 · 무료 한도)",
+        "豆包 doubao-lite-4k（火山方舟·便宜）": "더우바오 doubao-lite-4k (화산방주 · 저렴)",
+        "智谱 glm-4-flash-250414（免费·最快）": "즈푸 glm-4-flash-250414 (무료 · 가장 빠름)",
+        "智谱 glm-4.7-flash（免费·更聪明，容易限流）": "즈푸 glm-4.7-flash (무료 · 더 똑똑하지만 제한 잦음)",
+        "智谱 glm-4-flash（免费·老名字）": "즈푸 glm-4-flash (무료 · 예전 이름)",
+        "硅基流动 Qwen2.5-7B（注册送额度）": "SiliconFlow Qwen2.5-7B (가입 시 크레딧)",
+        "阿里通义 qwen-flash（有免费额度）": "알리 Qwen qwen-flash (무료 한도)",
+        "腾讯混元 hunyuan-lite（免费）": "텐센트 훈위안 hunyuan-lite (무료)",
+        "OpenRouter 免费模型（需能连外网）": "OpenRouter 무료 모델 (외부 인터넷 필요)",
+        "火山方舟": "화산방주",
+        "智谱 AI": "즈푸 AI",
+        "硅基流动": "SiliconFlow",
+        "阿里云百炼": "알리윤 바이롄",
+        "腾讯云": "텐센트 클라우드",
+        "粘贴 Key（只存在本机 config_girl.json 里，不会上传）": "Key 붙여넣기 (로컬 config_girl.json에만 저장, 전송 안 함)",
+        "显示": "표시",
+        "自定义接口（自己填地址和模型名，比如本地的 one-api / ollama 网关）": "사용자 지정 엔드포인트 (주소와 모델명 직접 입력, 예: 로컬 one-api / ollama)",
+        "取消": "취소",
+        "保存并使用": "저장 후 사용",
+        "模型名，例如 glm-4-flash": "모델명, 예: glm-4-flash",
+        "模型名": "모델명",
+        "接口地址": "엔드포인트",
+        "🌐 去 %s 注册 / 拿 API Key": "🌐 %s 가입 / API Key 발급",
+        "点一下会用默认浏览器打开": "클릭하면 기본 브라우저로 열립니다",
+        "还差一点": "조금만 더",
+        "自定义接口要把地址和模型名都填上。": "사용자 지정은 주소와 모델명을 모두 입력해야 합니다.",
+        "还没有 Key": "Key가 없습니다",
+        "先在右边点链接注册，把 Key 粘到下面的框里。": "오른쪽 링크로 가입한 뒤 Key를 아래 칸에 붙여넣으세요.",
+        "　（★ 是按显存挑的推荐项）": "  (★ = VRAM별 추천)",
+        "环境与模型检测  v1.0": "환경 및 모델 검사  v1.0",
+        "缺的已经自动勾好，点「安装勾选」补齐；想一次装全就点「一键安装」": "부족한 항목은 자동 체크됨. ‘선택 설치’로 보충, 전부는 ‘일괄 설치’",
+        "面板装不上就点「一键BAT」，跑安装目录里的 一键安装依赖.bat": "패널로 안 되면 ‘원클릭 BAT’로 설치 폴더의 一键安装依赖.bat 실행",
+        "点「检测」看看现在缺什么；缺的勾上再点「安装勾选」": "‘검사’로 부족한 항목 확인 후 체크하고 ‘선택 설치’",
+        "检测": "검사",
+        "停止": "중지",
+        "一键安装": "일괄 설치",
+        "一键装运行库": "런타임 일괄 설치",
+        "安装勾选": "선택 설치",
+        "删模型": "모델 삭제",
+        "一键BAT": "원클릭 BAT",
+        "速度 —": "속도 —",
+        "勾选": "선택",
+        "条目": "항목",
+        "状态": "상태",
+        "说明": "설명",
+        "依赖联网：开": "의존성 네트워크: 켜짐",
+        "依赖联网：关": "의존성 네트워크: 꺼짐",
+        "环境  ·  运行库": "환경  ·  런타임",
+        "模型  ·  权重": "모델  ·  가중치",
+        "待检测…": "검사 대기…",
+        "没下完": "미완료",
+        "已有": "있음",
+        "没下": "없음",
+        "就绪": "준비됨",
+        "可用": "사용 가능",
+        "缺": "부족",
+        "可达": "연결됨",
+        "不可达": "연결 불가",
+        "不通": "연결 안 됨",
+        "下载环境：%s": "실행 환경: %s",
+        "下载环境：还没展开（点「安装勾选」会自动从 runtime 展开便携 Python）": "실행 환경: 아직 풀리지 않음 (설치 시 runtime에서 포터블 Python 압축 해제)",
+        "%d/%d 个源可达": "%d/%d 소스 연결됨",
+        "延迟：": "지연: ",
+        "联通性：%s　（%s）": "연결성: %s  (%s)",
+        "正在检测…": "검사 중…",
+        "正在装，别关窗口…": "설치 중. 창을 닫지 마세요…",
+        "① 便携 Python + pip（第一个装它）": "① 포터블 Python + pip (먼저 이것)",
+        "语音读写（torchaudio / soundfile）": "음성 입출력 (torchaudio / soundfile)",
+        "② 全部依赖（照源码版一次装齐）": "② 전체 의존성 (소스판과 동일)",
+        "F5-TTS 克隆运行库": "F5-TTS 클론 런타임",
+        "Faster-Whisper 语音识别": "Faster-Whisper 음성 인식",
+        "torch（CUDA 版，排在最后装）": "torch (CUDA 버전, 마지막 설치)",
+        "ollama（本地大模型运行时）": "ollama (로컬 LLM 런타임)",
+        "F5-TTS 克隆权重": "F5-TTS 클론 가중치",
+        "whisper 语音识别权重": "whisper 음성 인식 가중치",
+        "Qwen2.5-1.5B（本地大脑）": "Qwen2.5-1.5B (로컬 두뇌)",
+        "Qwen2.5-1.5B（ollama·保底）": "Qwen2.5-1.5B (ollama · 보험)",
+        "Qwen2.5-3B（ollama）": "Qwen2.5-3B (ollama)",
+        "Qwen2.5-7B（ollama）": "Qwen2.5-7B (ollama)",
+        "DeepSeek-R1-7B（ollama）": "DeepSeek-R1-7B (ollama)",
+        "Qwen2.5-14B（ollama）": "Qwen2.5-14B (ollama)",
+        "DeepSeek-R1-14B（ollama）": "DeepSeek-R1-14B (ollama)",
+        "Qwen2.5-32B（ollama）": "Qwen2.5-32B (ollama)",
+        "DeepSeek-R1-32B（ollama）": "DeepSeek-R1-32B (ollama)",
+        "没它什么都装不了；点安装会自动从 runtime 展开，不用你动手": "이게 없으면 아무것도 설치 안 됨. 설치 시 runtime에서 자동 압축 해제",
+        "克隆和播放要用": "클론과 재생에 필요",
+        "179 个包，联网装；装完语音、克隆、本地模型全能跑": "179개 패키지 온라인 설치. 이후 음성·클론·로컬 모델 모두 동작",
+        "声音克隆；会先照源码版装齐依赖，再装本体（不动 torch）": "음성 클론. 소스판 의존성 먼저 설치 후 본체(torch는 그대로)",
+        "听你说话": "말소리 인식",
+        "本地模型加载": "로컬 모델 로드",
+        "界面": "화면",
+        "音视频转码；用 winget 装，装完要重开程序才认 PATH": "음성/영상 변환. winget 설치, PATH 적용은 재시작 필요",
+        "显卡算力；16 线程分段下载，装过 CUDA 版就跳过不重下": "GPU 연산. 16스레드 분할 다운로드, CUDA 버전 있으면 건너뜀",
+        "7B/14B/32B 本地模型都靠它跑；点安装会静默装好并把服务拉起来": "7B/14B/32B 로컬 모델 구동. 설치 시 조용히 설치하고 서비스 시작",
+        "声音克隆必装（约 1.3GB，只下 v1_Base）": "음성 클론 필수 (약 1.3GB, v1_Base만)",
+        "按住说话必装（约 460MB）": "눌러서 말하기 필수 (약 460MB)",
+        "★ 显存 ≤8G 首选：最快最稳（约 3GB）": "★ VRAM 8G 이하 최적: 가장 빠르고 안정적 (약 3GB)",
+        "备选：答得更绕（约 3GB）": "대안: 답변이 더 우회적 (약 3GB)",
+        "8G 想更聪明就它（约 7GB）": "8G에서 더 똑똑하게 쓰려면 이것 (약 7GB)",
+        "★ 保底就用它：1GB 左右，8G 卡秒装秒答，显卡吃得干干净净": "★ 보험용: 약 1GB, 8G 카드에서 즉시 설치·응답, VRAM 여유",
+        "★ 5060 8G 推荐：小、快、稳（约 2GB）": "★ 5060 8G 추천: 작고 빠르고 안정적 (약 2GB)",
+        "★ 5060 / 5070 推荐（约 5GB）": "★ 5060 / 5070 추천 (약 5GB)",
+        "5060 / 5070 想让它先思考（约 5GB）": "5060 / 5070 사고형 (약 5GB)",
+        "★ 5070Ti / 5080 推荐（16G 显存，约 9GB）": "★ 5070Ti / 5080 추천 (16G VRAM, 약 9GB)",
+        "5070Ti / 5080 先思考版（约 9GB）": "5070Ti / 5080 사고형 (약 9GB)",
+        "★ 5090 推荐：32G 整块吃下（约 20GB）": "★ 5090 추천: 32G 전체 사용 (약 20GB)",
+        "5090 长推理版（约 20GB）": "5090 장문 추론형 (약 20GB)",
+        "跟%s聊天": "%s와 대화",
+        "想说什么就打字…（回车发送，Shift+回车换行）": "무엇이든 입력하세요… (Enter 전송, Shift+Enter 줄바꿈)",
+        "发送": "전송",
+        "云端": "클라우드",
+        "联网": "온라인",
+        "断网": "오프라인",
+        "再点一下": "한 번 더",
+        "点这一栏：关着就打开这个本地模型，开着就关掉清显存": "이 막대 클릭: 꺼져 있으면 열고, 켜져 있으면 끄고 VRAM 해제",
+        "点这一栏：关着就打开这个 OLLAMA 模型，开着就关掉清显存": "이 막대 클릭: 꺼져 있으면 열고, 켜져 있으면 끄고 VRAM 해제 (OLLAMA)",
+        "⚠ 克隆引擎：权重有、运行库缺（点这里补装）": "⚠ 클론 엔진: 가중치는 있으나 런타임 없음 (클릭해 설치)",
+        "⬇ 克隆引擎 F5-TTS：未下载（约 1.3GB，点这里装）": "⬇ 클론 엔진 F5-TTS: 미다운로드 (약 1.3GB, 클릭해 설치)",
+        "🎙 现场录一段（照着念 15 秒）…": "🎙 지금 녹음하기 (15초 따라 읽기)…",
+        "🔍 自检这个声音（念一句听回来）…": "🔍 이 목소리 자체 점검 (한 문장 읽고 들어보기)…",
+        "点这一栏：点开/点关云端（没 Key 才去填）": "이 막대를 클릭해 클라우드 켜기/끄기 (Key 없으면 먼저 입력)",
+        "起…": "켜는 중…",
+        "关…": "끄는 중…",
+        "确认？": "확인?",
+        "开": "켜짐",
+        "关": "꺼짐",
+        "本地大模型总开关：往上扳=开，往下扳=关（卸模型、清内存显存）": "로컬 모델 총 스위치: 위로 = 켜기, 아래로 = 끄기 (모델 내리고 메모리 해제)",
+        "菜单项按住上下拖，就能换位置": "항목을 누른 채 위아래로 끌면 순서가 바뀝니다",
+        "鼠标停在她身上，滚轮往前推＝变大，往回滚＝变小": "그녀 위에서 휠을 앞으로 = 확대, 뒤로 = 축소",
+        "GPU / 显存 / 内存 占用": "GPU / VRAM / 메모리 사용량",
+        "点我聊天 / 再点一下收起（小键盘 .）": "클릭하면 채팅 / 다시 클릭하면 접기 (넘패드 .)",
+        "点我聊天 / 再点一下收起（小键盘 .）": "",
+        "点两边箭头换背景主题（转到「不用背景墙」就是关掉）\n中间那条按住左右拖 = 背景透明度（10%~90%），松手就记住": "양쪽 화살표로 배경 테마 변경(“배경 없음”이면 끔)\n가운데 막대를 좌우로 끌기 = 배경 투명도(10~90%), 놓으면 저장",
+        "点两边箭头换菜单皮肤（第一个是跟随系统）\n中间那条按住左右拖 = 菜单透明度（10%~90%），松手就记住": "양쪽 화살표로 메뉴 스킨 변경(첫 번째는 시스템 따름)\n가운데 막대를 좌우로 끌기 = 메뉴 투명도(10~90%), 놓으면 저장",
+        "拖动滑块调说话快慢，双击滑块面板关掉；下一句生效": "슬라이더로 말하는 속도 조절, 패널을 더블클릭하면 닫힘. 다음 문장부터 적용",
+        "琴声单独的音量；默认 0.30（= 原来的 30%），嫌吵就再调小": "피아노 소리만의 볼륨. 기본 0.30(=30%), 시끄러우면 더 낮추세요",
+        "开：每一下都当场发声，不合并、不排队；关：连击做 60ms 平滑": "켜짐: 매 타건 즉시 소리(합치지 않음). 꺼짐: 연타는 60ms로 부드럽게",
+        "换形象后嘴型对不上，就用这个把嘴框住重新对一次（最准的那个）": "캐릭터를 바꾼 뒤 입모양이 안 맞으면 이걸로 입을 지정해 다시 맞추세요(가장 정확)",
+        "打出来的字不再飘字母，而是按这个键的音高飘音符；配「琴声」最像弹琴": "입력한 글자가 알파벳 대신 음높이에 맞춘 음표로 떠오릅니다. ‘피아노 소리’와 잘 어울립니다",
+        "总闸，默认关。关着的时候剪贴板一个字都不读，下面翻译 / 划词 / 念出来 / 同语种发 AI 全部停用；打开之后还要各自再打钩才生效。存下来的原文和译文在程序目录的「AI剪切板」文件夹": "총 스위치(기본 꺼짐). 꺼져 있으면 클립보드를 한 글자도 읽지 않고 번역/선택/읽어주기/같은 언어 전송이 모두 꺼집니다. 켠 뒤에도 각 항목을 체크해야 동작. 저장 위치는 프로그램 옆 “AI剪切板” 폴더",
+        "复制到剪贴板的文字如果不是界面语言，自动弹窗翻成界面语言": "복사한 글이 인터페이스 언어가 아니면 자동으로 창을 띄워 번역합니다",
+        "不用等它自动判断，直接把剪贴板里的内容翻成界面语言": "자동 판단을 기다리지 않고 클립보드 내용을 바로 번역합니다",
+        "在任何软件里拖选一段外文，停 1 秒不动，自动复制并翻成界面语言": "어떤 앱에서든 외국어를 선택해 1초 멈추면 자동 복사 후 번역합니다",
+        "勾上：翻完直接读出来，不弹小窗；取消：弹翻译小窗看文字": "켜짐: 번역 후 바로 읽어줌(창 없음). 꺼짐: 번역 창으로 보기",
+        "复制的是跟界面同一个语言时：先念一遍内容，再原样发给我，让我接着答": "복사한 글이 같은 언어일 때: 한 번 읽고 그대로 저에게 보내 이어서 답하게 합니다",
+        "填了它，底栏「云端」那几档才用得上；没填就一律用本机模型。窗里有去官网注册拿 Key 的链接": "입력해야 하단 ‘클라우드’ 항목을 쓸 수 있고, 없으면 로컬 모델만 사용합니다. 창에 가입 링크가 있습니다",
+        "左半边：开＝盯着聊天软件窗口，来消息交给 AI（默认先问我一下）；默认关，关着完全不碰你的聊天窗口。右半边：设置（不用先开左边也能进去看，关着时里面全灰）": "왼쪽: 켜면 채팅 앱 창을 보고 새 메시지를 AI에게 전달(기본은 먼저 물어봄). 기본 꺼짐이라 채팅을 건드리지 않음. 오른쪽: 설정(꺼져 있어도 열리며 안은 회색)",
+        "开 = 开机自动出现；关 = 手动打开（只挂在当前用户的启动项，不写系统目录）": "켜짐 = 윈도 시작 시 자동 실행, 꺼짐 = 직접 실행(현재 사용자 시작 항목만)",
+        "左半「本地」只管本机大脑 Qwen，右半「OLLAMA」只管 ollama；两边各点各的，互不干扰。中间那个小红方块 = 两边一起关": "왼쪽 ‘로컬’은 내장 Qwen, 오른쪽 ‘OLLAMA’는 ollama 전용. 따로 켜고 끄며 서로 영향 없음. 가운데 빨간 사각형 = 둘 다 끄기",
+        "联网：开 = 云端、在线语音、天气、更新都能用；关 = 一律不出网。开和关都要点两下（防误触）": "네트워크: 켜짐 = 클라우드·온라인 음성·날씨·업데이트 사용, 꺼짐 = 전면 차단. 켜기/끄기 모두 두 번 클릭",
+        "点两边的箭头换语言；直接点旁边的字也行": "양쪽 화살표로 언어 변경, 옆 글자를 눌러도 됩니다",
+        "开：她身边挂一块温度小卡（固定方形）": "켜짐: 그녀 옆에 작은 온도 카드(고정 사각형)",
+    "左边那颗关着 —— 先打开，里面的功能才会亮": "왼쪽 스위치가 꺼져 있음 — 켜야 아래 항목을 쓸 수 있어요",
     "启动与系统": "시작 및 시스템",
     "开机启动": "부팅 시 자동 실행",
     "语言 Language": "언어",
-    "本地": "로컬 (끄면 메모리 해제)",
+    "本地": "로컬",
     "联网（关掉就全部不联网）": "네트워크 (끄면 완전 오프라인)",
     "退出": "종료",
     "敲键声": "키 소리",
@@ -1431,15 +2706,6 @@ LANG_KO = {
     "回复后收窗时间…": "답장 후 창 닫기 시간…",
     "现在看一眼（试识别）": "지금 확인 (인식 테스트)",
     "第一步：把聊天窗口打开、别最小化": "1단계: 채팅 창 열고 최소화하지 않기",
-    "弹幕助手（还没测通，先关着）": "댓글 도우미 (미검증, 꺼둠)",
-    "开着：认出新弹幕就回答": "켜기: 새 댓글에 답변",
-    "框选弹幕区域…": "댓글 영역 지정…",
-    "继续扫描": "계속 스캔",
-    "只回答像问题的弹幕": "질문 같은 댓글만 답변",
-    "回答间隔…": "답변 간격…",
-    "扫描频率…": "스캔 주기…",
-    "现在认一次（试识别）": "지금 인식 (테스트)",
-    "刷礼物就道谢（不用模型）": "선물 감사 인사 (모델 불필요)",
     "回答时嘴边弹对话气泡": "답변 시 말풍선 표시",
     "开机自动出现": "Windows 시작 시 자동 실행",
     "启动时从右边探头打招呼": "시작 시 오른쪽에서 인사",
@@ -1712,6 +2978,66 @@ def TR(s):
     return s
 
 
+def localize_menu_tree(menu):
+    """把一张菜单连同所有子菜单（二级、三级…）按当前语言翻一遍。
+
+    重复调用是安全的：已经翻过的字再走一次 TR 会原样返回。
+    每次菜单 showEvent 都会调一次，所以不管哪一层、由谁弹出来的都能翻到。
+    """
+    try:
+        if lang_get() == "zh":
+            return menu
+        for act in menu.actions():
+            if act.isSeparator():
+                continue
+            sub = act.menu()
+            if sub is not None:
+                act.setText(TR(act.text()))
+                tip = act.toolTip()
+                if tip:
+                    act.setToolTip(TR(tip))
+                localize_menu_tree(sub)
+            else:
+                act.setText(TR(act.text()))
+                tip = act.toolTip()
+                if tip:
+                    act.setToolTip(TR(tip))
+                try:
+                    if isinstance(act, QWidgetAction):
+                        w = act.defaultWidget()
+                        try:
+                            wtip = w.toolTip()
+                            if wtip:
+                                w.setToolTip(TR(wtip))
+                        except Exception:
+                            pass
+                        if isinstance(w, MenuGlowItem) and w.text:
+                            w.text = TR(w.text)
+                            w.setMinimumWidth(w.fontMetrics().horizontalAdvance(w.text) + 30)
+                            w.update()
+                        elif isinstance(w, MenuSwitchItem) and w.text:
+                            w.text = TR(w.text)
+                            w.setMinimumWidth(w.fontMetrics().horizontalAdvance(w.text) + 64)
+                            w.update()
+                        elif isinstance(w, MenuSplitItem):
+                            w.text = TR(w.text)
+                            w.rtext = TR(w.rtext)
+                            w.setMinimumWidth(max(300, w.fontMetrics().horizontalAdvance(w.text) + 160))
+                            w.update()
+                        elif isinstance(w, MenuDualSwitchItem):
+                            w.ltext = TR(w.ltext)
+                            w.rtext = TR(w.rtext)
+                            w.update()
+                except Exception:
+                    pass
+    except Exception:
+        try:
+            dbg("菜单翻译出错：" + traceback.format_exc()[-200:])
+        except Exception:
+            pass
+    return menu
+
+
 DEFAULT_CFG = {
     "character": "桌宠_03_少女",   # 出厂形象：白发少女（assets_lib 里没有就自动退回内置占位）
     "scale": 1.0,
@@ -1738,6 +3064,8 @@ DEFAULT_CFG = {
     "y": None,
     "sensitivity": 1.0,
     "voice": "zh-CN-XiaoxiaoNeural",
+    "voice_auto": True,        # 朗读自动跟语言换嗓子（中文→中文嗓子，英文→英文嗓子）
+    "voice_pick": {},          # 每种语言各自记住挑过的音色：{"en": "en-US-GuyNeural", …}
     "rate": "+8%",
     "meter_gate": 0.006,
     "meter_span": 0.22,
@@ -1797,10 +3125,6 @@ DEFAULT_CFG = {
     "ai_cloud_url": "",
     "ai_cloud_model": "",
     "ai_cloud_key": "",
-    # 弹幕助手：盯住屏幕上选中的那块弹幕区，认出新的提问就交给 AI 回答
-    "danmu_on": False,
-    "danmu_scan_on": True,
-    "danmu_rect": None,        # [x, y, w, h] 屏幕坐标
     # 聊天助手（微信/QQ）默认关着，自己开了才会碰聊天窗口
     "chat_watch_on": False,
     "chat_app": "auto",
@@ -1821,9 +3145,6 @@ DEFAULT_CFG = {
     "chat_close_min": 2,       # 回复完几分钟收起窗口
     "chat_interval": 2.5,      # 多久看一次
     "bubble_on": True,         # 回答时嘴边弹对话气泡
-    "danmu_interval": 1.2,     # 多久看一眼（秒）
-    "danmu_only_q": True,      # 只回答像问题的弹幕
-    "danmu_gap": 5.0,          # 两句回答之间至少隔几秒
 }
 
 # 人设：{name} 会被换成当前桌宠的名字
@@ -1838,66 +3159,6 @@ AI_PERSONA = (
 
 ANIM_NAMES = {"typing": "敲键盘", "angry": "发怒砸键盘", "read": "朗读选中的文字",
               "chat": "呼出聊天窗"}
-
-DANMU_PERSONA = (
-    "你正陪主人一起看直播/视频，屏幕上滚动的弹幕里有人在提问。"
-    "用一两句话（不超过三十个字）回答下面这条弹幕，语气像十二岁的小朋友，"
-    "可以直接说“我觉得”“应该吧”，但不要自称助手或AI，不要讲大道理。"
-)
-
-# 判断一条弹幕是不是"刷礼物/进人"这类要道谢的
-GIFT_WORDS = ("送出", "赠送", "开通", "舰长", "提督", "总督", "打赏", "礼物", "火箭", "飞机",
-              "嘉年华", "小心心", "点赞", "点了个赞", "关注", "来了", "加入", "投喂", "充值",
-              "VIP", "灯牌", "粉丝团", "送出了", "献上", "捧场")
-
-
-def looks_like_gift(text):
-    t = (text or "").strip()
-    if len(t) < 2:
-        return False
-    return any(w in t for w in GIFT_WORDS)
-
-
-def gift_nick(text):
-    """从「小明 送出 火箭」这类行里抠出昵称，抠不到就返回空"""
-    t = (text or "").strip()
-    for sep in ("送出", "赠送", "开通", "打赏", "点了", "加入", "送出了", "关注了", ":", "：", " "):
-        i = t.find(sep)
-        if i > 0:
-            name = t[:i].strip(" ·:：[]【】")
-            if 1 <= len(name) <= 16:
-                return name
-    return ""
-
-
-def gift_thanks_text(line, pet_name=""):
-    """不花模型：直接给一句热乎的感谢词"""
-    nick = gift_nick(line) or "老板"
-    what = ""
-    for w in ("火箭", "飞机", "嘉年华", "舰长", "小心心", "灯牌", "礼物", "粉丝团", "关注", "点赞"):
-        if w in line:
-            what = w
-            break
-    tails = ["谢谢{nick}的{what}～比心！", "哇，{nick}给{what}啦，开心！",
-             "{nick}太客气啦，谢谢你的{what}～", "收到{nick}的{what}，我会更卖力的！"]
-    tpl = random.choice(tails) if what else random.choice(
-        ["谢谢{nick}～", "{nick}来啦，欢迎欢迎！", "谢谢{nick}捧场～"])
-    return tpl.format(nick=nick, what=what)
-
-
-# 判断一条弹幕是不是在提问
-_Q_WORDS = ("吗", "呢", "什么", "怎么", "为啥", "为什么", "咋", "谁", "哪", "多少", "几",
-            "如何", "能不能", "有没有", "是不是", "可以不", "求问", "请问", "问一下")
-
-
-def looks_like_question(t):
-    t = (t or "").strip()
-    if not t:
-        return False
-    if "?" in t or "？" in t:
-        return True
-    return any(w in t for w in _Q_WORDS)
-
 
 def norm_key(t):
     """去掉空格标点做去重键"""
@@ -1929,6 +3190,20 @@ def load_cfg():
     try:
         if CONFIG_PATH.exists():
             cfg.update(json.loads(CONFIG_PATH.read_text(encoding="utf-8")))
+    except Exception:
+        pass
+    # 老配置里还留着已下线功能的键（弹幕助手）：读进来顺手丢掉，别带到下一版
+    for _dead in [k for k in cfg if k.startswith("danmu")]:
+        cfg.pop(_dead, None)
+    # v1.1.5 起朗读支持五种语言：老配置里只有一个 voice，先按它的语言记成该语言的选择，
+    # 这样原来用云希/晓伊的人升级后不会突然被自动换成默认嗓子
+    try:
+        _v = str(cfg.get("voice") or "")
+        if _v and not _v.startswith("clone:") and _v != "master" and _v in VOICE_LANG:
+            _pick = dict(cfg.get("voice_pick") or {})
+            if VOICE_LANG[_v] not in _pick:
+                _pick[VOICE_LANG[_v]] = _v
+                cfg["voice_pick"] = _pick
     except Exception:
         pass
     slot = INSTANCE.get("slot")
@@ -2599,10 +3874,94 @@ def edge_tts_save(text, voice, rate, out_path, timeout=9.0):
     return Path(out_path).exists() and Path(out_path).stat().st_size > 2000
 
 
-V_PACK = BASE / "voice_pack"        # 5 个官方音色的离线常用句：没网也照样出声
-V_REF = BASE / "voice_local"        # 5 个官方音色的本地参考音：断网时用克隆引擎按同音色念任意文字
-LOCAL_VOICES = ("zh-CN-XiaoxiaoNeural", "zh-CN-YunxiNeural", "zh-CN-XiaoyiNeural",
-                "zh-CN-YunjianNeural", "zh-CN-liaoning-XiaobeiNeural")
+V_PACK = BASE / "voice_pack"        # 官方音色的离线常用句：没网也照样出声
+V_REF = BASE / "voice_local"        # 官方音色的本地参考音：断网时用克隆引擎按同音色念任意文字
+
+# 五语言官方音色：菜单按语言分组，朗读时按「这句话是哪种语言」自动挑嗓子。
+# 简体/繁體共用汉字，靠界面语言区分（繁中界面念汉字就用台湾音色）。
+# 结构：(语言, 分组标题, ((音色名, 音色说明, edge-tts 音色 ID), …))；说明是翻译键。
+VOICE_BOOK = (
+    ("zh", "简中", (
+        ("晓晓", "女声·温柔", "zh-CN-XiaoxiaoNeural"),
+        ("云希", "男声·自然", "zh-CN-YunxiNeural"),
+        ("晓伊", "女声·少女", "zh-CN-XiaoyiNeural"),
+        ("云健", "男声·沉稳", "zh-CN-YunjianNeural"),
+        ("辽宁小北", "女声·东北", "zh-CN-liaoning-XiaobeiNeural"),
+    )),
+    ("tw", "繁體", (
+        ("曉臻", "女声·台湾", "zh-TW-HsiaoChenNeural"),
+        ("雲哲", "男声·台湾", "zh-TW-YunJheNeural"),
+        ("曉雨", "女声·台湾", "zh-TW-HsiaoYuNeural"),
+    )),
+    ("en", "English", (
+        ("Aria", "女声·美国", "en-US-AriaNeural"),
+        ("Guy", "男声·美国", "en-US-GuyNeural"),
+        ("Jenny", "女声·美国", "en-US-JennyNeural"),
+        ("Ryan", "男声·英国", "en-GB-RyanNeural"),
+    )),
+    ("ja", "日本語", (
+        ("七海", "女声", "ja-JP-NanamiNeural"),
+        ("圭太", "男声", "ja-JP-KeitaNeural"),
+    )),
+    ("ko", "한국어", (
+        ("善熙", "女声", "ko-KR-SunHiNeural"),
+        ("仁俊", "男声", "ko-KR-InJoonNeural"),
+    )),
+)
+VOICE_LANG = {v: lg for lg, _cn, vs in VOICE_BOOK for _n, _t, v in vs}
+VOICE_NAME = {v: n for lg, _cn, vs in VOICE_BOOK for n, _t, v in vs}
+VOICE_TAG = {v: t for lg, _cn, vs in VOICE_BOOK for _n, t, v in vs}
+
+
+def voice_label(v):
+    """音色 -> 界面上显示的名字（名字不动，说明按当前语言翻）"""
+    if v not in VOICE_NAME:
+        return str(v or "")
+    tag = VOICE_TAG.get(v)
+    return TR(VOICE_NAME[v]) + ("（%s）" % TR(tag) if tag else "")
+
+# 每种语言的默认嗓子（没手动挑过就用这个）
+VOICE_DEFAULT = {"zh": "zh-CN-XiaoxiaoNeural", "tw": "zh-TW-HsiaoChenNeural",
+                 "en": "en-US-AriaNeural", "ja": "ja-JP-NanamiNeural",
+                 "ko": "ko-KR-SunHiNeural"}
+LOCAL_VOICES = tuple(VOICE_LANG)     # 老名字留着：本地参考音、语音包都按这一串来
+
+
+def voice_locale(voice):
+    """音色 -> 语言地区前缀（zh-CN / zh-TW / en-GB …），给本机 SAPI 兜底挑嗓子用"""
+    v = str(voice or "")
+    parts = v.split("-")
+    return "-".join(parts[:2]) if len(parts) >= 3 else ""
+
+
+def text_lang(text, ui_lang=None):
+    """这句是什么语言：假名→日，谚文→韩，汉字为主→中（繁体界面走台湾），拉丁为主→英"""
+    s = str(text or "")
+    kana = sum(1 for c in s if "\u3040" <= c <= "\u30ff")
+    hang = sum(1 for c in s if "\uac00" <= c <= "\ud7af")
+    han = sum(1 for c in s if "\u4e00" <= c <= "\u9fff")
+    lat = sum(1 for c in s if c.isascii() and c.isalpha())
+    if kana >= 2 and kana * 2 >= max(han, 1):
+        return "ja"
+    if hang >= 2:
+        return "ko"
+    if lat >= 3 and lat > han * 2:
+        return "en"
+    if han:
+        return "tw" if (ui_lang or lang_get()) == "hant" else "zh"
+    return None
+
+
+def voice_for_text(text, cfg):
+    """这句最终用哪个音色：克隆/我的声音照旧；自动模式按文字挑，锁定模式照选"""
+    v = str((cfg or {}).get("voice") or "")
+    picked = dict((cfg or {}).get("voice_pick") or {})
+    if v == "master" or v.startswith("clone:"):
+        return v
+    if not (cfg or {}).get("voice_auto", True):
+        return v or VOICE_DEFAULT["zh"]
+    tl = text_lang(text) or ("tw" if lang_get() == "hant" else "zh")
+    return picked.get(tl) or VOICE_DEFAULT.get(tl) or VOICE_DEFAULT["zh"]
 
 
 def local_voice_ref(voice):
@@ -2677,7 +4036,7 @@ def _no_window():
     return {"startupinfo": si, "creationflags": 0x08000000}   # CREATE_NO_WINDOW
 
 
-def sapi_save(text, out_wav):
+def sapi_save(text, out_wav, lang=""):
     tmp_txt = Path(tempfile.gettempdir()) / f"pet_tts_{int(time.time()*1000)}.txt"
     tmp_ps1 = Path(tempfile.gettempdir()) / f"pet_tts_{int(time.time()*1000)}.ps1"
     tmp_txt.write_text(text, encoding="utf-8")
@@ -2685,6 +4044,11 @@ def sapi_save(text, out_wav):
 Add-Type -AssemblyName System.Speech
 $txt = Get-Content -LiteralPath '{tmp_txt}' -Raw -Encoding UTF8
 $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$want = '{lang}'
+if ($want) {{
+    $hit = $s.GetInstalledVoices() | Where-Object {{ $_.Enabled -and $_.VoiceInfo.Culture.Name -like "$want*" }} | Select-Object -First 1
+    if ($hit) {{ $s.SelectVoice($hit.VoiceInfo.Name) }}
+}}
 $s.Rate = 2
 $s.SetOutputToWaveFile('{out_wav}')
 $s.Speak($txt)
@@ -3395,23 +4759,23 @@ class TransWin(QDialog):
     def __init__(self, pet):
         super().__init__()
         self.pet = pet
-        self.setWindowTitle("翻译")
+        self.setWindowTitle(TR("翻译"))
         self.setWindowFlags(self.windowFlags() | Qt.WindowStaysOnTopHint)
         self.resize(520, 380)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 12, 12, 12)
         lay.setSpacing(6)
-        self.lb_src = QLabel("原文")
+        self.lb_src = QLabel(TR("原文"))
         self.src = QPlainTextEdit()
         self.src.setReadOnly(True)
         self.src.setMaximumHeight(120)
-        self.lb_dst = QLabel("译文")
+        self.lb_dst = QLabel(TR("译文"))
         self.dst = QPlainTextEdit()
         self.dst.setReadOnly(True)
         row = QHBoxLayout()
-        self.bt_retry = QPushButton("重新翻译")
-        self.bt_copy = QPushButton("复制译文")
-        self.bt_close = QPushButton("关闭")
+        self.bt_retry = QPushButton(TR("重新翻译"))
+        self.bt_copy = QPushButton(TR("复制译文"))
+        self.bt_close = QPushButton(TR("关闭"))
         row.addWidget(self.bt_retry)
         row.addWidget(self.bt_copy)
         row.addStretch(1)
@@ -3432,10 +4796,10 @@ class TransWin(QDialog):
         self._text = text
         self._lang = lang
         name = TRANS_LANG_NAME.get(lang, "简体中文")
-        self.lb_src.setText("原文（%s）" % (_lang_of_text(text) or "?"))
-        self.lb_dst.setText("译文（%s）" % name)
+        self.lb_src.setText(TR("原文（%s）") % (_lang_of_text(text) or "?"))
+        self.lb_dst.setText(TR("译文（%s）") % name)
         self.src.setPlainText(text[:4000])
-        self.dst.setPlainText("翻译中…")
+        self.dst.setPlainText(TR("翻译中…"))
         self.show()
         self.raise_()
         self.translate(text, lang)
@@ -3443,7 +4807,7 @@ class TransWin(QDialog):
     def translate(self, text, lang):
         if not text:
             return
-        self.dst.setPlainText("翻译中…")
+        self.dst.setPlainText(TR("翻译中…"))
         name = TRANS_LANG_NAME.get(lang, "简体中文")
 
         def work():
@@ -3488,7 +4852,7 @@ class TransWin(QDialog):
         t = self.dst.toPlainText().strip()
         if t and not t.startswith(("翻译中", "没翻出来")):
             QApplication.clipboard().setText(t)
-            self.pet.toast("译文已复制")
+            self.pet.toast(TR("译文已复制"))
 
 NO_THINK_HINT = ("\n【硬性要求】不要写出任何思考过程、分析、计划、复述用户的话，"
                  "也不要出现“好，我现在要…”“用户说…”“我需要…”这类句子。"
@@ -4497,7 +5861,7 @@ class CloudKeyDialog(QDialog):
         from PySide6.QtWidgets import QListWidget, QCheckBox
         super().__init__(parent)
         self.cfg = dict(cfg or {})
-        self.setWindowTitle("接入云端大模型")
+        self.setWindowTitle(TR("接入云端大模型"))
         self.setMinimumSize(680, 520)
         self.setStyleSheet("""
             QDialog { background:#1e1f24; }
@@ -4519,7 +5883,7 @@ class CloudKeyDialog(QDialog):
         root.setContentsMargins(16, 14, 16, 14)
         root.setSpacing(10)
 
-        tip = QLabel("① 左边选一家　② 点右边蓝色链接去官网注册、拿 API Key　③ 粘到下面　→　保存并使用")
+        tip = QLabel(TR("① 左边选一家　② 点右边蓝色链接去官网注册、拿 API Key　③ 粘到下面　→　保存并使用"))
         tip.setWordWrap(True)
         tip.setStyleSheet("font-size:13px;color:#b9bcc6;")
         root.addWidget(tip)
@@ -4530,7 +5894,7 @@ class CloudKeyDialog(QDialog):
         self.list.setWordWrap(True)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         for p in CLOUD_PRESETS:
-            self.list.addItem(p[1])
+            self.list.addItem(TR(p[1]))
         self.list.setMinimumWidth(300)
         body.addWidget(self.list, 5)
 
@@ -4549,15 +5913,15 @@ class CloudKeyDialog(QDialog):
         krow.addWidget(QLabel("API Key："))
         self.in_key = QLineEdit(self.cfg.get("ai_cloud_key", ""))
         self.in_key.setEchoMode(QLineEdit.Password)
-        self.in_key.setPlaceholderText("粘贴 Key（只存在本机 config_girl.json 里，不会上传）")
+        self.in_key.setPlaceholderText(TR("粘贴 Key（只存在本机 config_girl.json 里，不会上传）"))
         krow.addWidget(self.in_key, 1)
-        self.show_key = QCheckBox("显示")
+        self.show_key = QCheckBox(TR("显示"))
         self.show_key.toggled.connect(lambda on: self.in_key.setEchoMode(
             QLineEdit.Normal if on else QLineEdit.Password))
         krow.addWidget(self.show_key)
         root.addLayout(krow)
 
-        self.custom = QCheckBox("自定义接口（自己填地址和模型名，比如本地的 one-api / ollama 网关）")
+        self.custom = QCheckBox(TR("自定义接口（自己填地址和模型名，比如本地的 one-api / ollama 网关）"))
         self.custom.toggled.connect(self._toggle_custom)
         root.addWidget(self.custom)
 
@@ -4568,7 +5932,7 @@ class CloudKeyDialog(QDialog):
         self.in_url = QLineEdit(self.cfg.get("ai_cloud_url", ""))
         self.in_url.setPlaceholderText("https://xxx/v1")
         self.in_model = QLineEdit(self.cfg.get("ai_cloud_model", ""))
-        self.in_model.setPlaceholderText("模型名，例如 glm-4-flash")
+        self.in_model.setPlaceholderText(TR("模型名，例如 glm-4-flash"))
         cl.addWidget(self.in_url)
         cl.addWidget(self.in_model)
         self.box_custom.setVisible(False)
@@ -4576,9 +5940,9 @@ class CloudKeyDialog(QDialog):
 
         brow = QHBoxLayout()
         brow.addStretch(1)
-        b_cancel = QPushButton("取消")
+        b_cancel = QPushButton(TR("取消"))
         b_cancel.clicked.connect(self.reject)
-        b_ok = QPushButton("保存并使用")
+        b_ok = QPushButton(TR("保存并使用"))
         b_ok.setObjectName("ok")
         b_ok.clicked.connect(self._on_ok)
         brow.addWidget(b_cancel)
@@ -4600,16 +5964,19 @@ class CloudKeyDialog(QDialog):
         if i < 0 or i >= len(CLOUD_PRESETS):
             return
         p = CLOUD_PRESETS[i]
+        brand = TR(p[4])
         self.info.setText(
             "<div style='line-height:175%%'>"
             "<span style='font-size:16px;font-weight:600;color:#ffffff'>%s</span><br>"
-            "<span style='color:#9aa0ae;font-size:12px'>模型名</span><br>"
+            "<span style='color:#9aa0ae;font-size:12px'>%s</span><br>"
             "<span style='color:#8ee6c8;font-size:13px'>%s</span><br><br>"
-            "<span style='color:#9aa0ae;font-size:12px'>接口地址</span><br>"
+            "<span style='color:#9aa0ae;font-size:12px'>%s</span><br>"
             "<span style='color:#c3c6cf;font-size:12px'>%s</span><br><br>"
-            "<a href='%s' style='color:#7cc4ff;font-size:14px'>🌐 去 %s 注册 / 拿 API Key</a><br>"
-            "<span style='color:#7d8089;font-size:11px'>点一下会用默认浏览器打开</span>"
-            "</div>" % (p[4], p[3], p[2], p[5], p[4]))
+            "<a href='%s' style='color:#7cc4ff;font-size:14px'>%s</a><br>"
+            "<span style='color:#7d8089;font-size:11px'>%s</span>"
+            "</div>" % (brand, TR("模型名"), p[3], TR("接口地址"), p[2], p[5],
+                        TR("🌐 去 %s 注册 / 拿 API Key") % brand,
+                        TR("点一下会用默认浏览器打开")))
 
     def _toggle_custom(self, on):
         self.box_custom.setVisible(on)
@@ -4620,10 +5987,10 @@ class CloudKeyDialog(QDialog):
         from PySide6.QtWidgets import QMessageBox
         if self.custom.isChecked():
             if not self.in_url.text().strip() or not self.in_model.text().strip():
-                QMessageBox.warning(self, "还差一点", "自定义接口要把地址和模型名都填上。")
+                QMessageBox.warning(self, TR("还差一点"), TR("自定义接口要把地址和模型名都填上。"))
                 return
         elif not self.in_key.text().strip():
-            QMessageBox.warning(self, "还没有 Key", "先在右边点链接注册，把 Key 粘到下面的框里。")
+            QMessageBox.warning(self, TR("还没有 Key"), TR("先在右边点链接注册，把 Key 粘到下面的框里。"))
             return
         self.accept()
 
@@ -5487,7 +6854,7 @@ class MouthCalibDialog(QDialog):
     def __init__(self, parent, assets_dir):
         super().__init__(parent)
         from PySide6.QtWidgets import QCheckBox, QSlider
-        self.setWindowTitle("修口型 · 拖框圈住嘴")
+        self.setWindowTitle(TR("修口型 · 拖框圈住嘴"))
         self.dir = Path(assets_dir)
         self.qa = QImage(str(self.dir / "character.png"))
         self.base = QImage()
@@ -5496,7 +6863,7 @@ class MouthCalibDialog(QDialog):
         self.saved = False
         self.kval = float(parent.cfg.get("mouth_k", 1.8)) if hasattr(parent, "cfg") else 1.8
         if self.qa.isNull():
-            QLabel("这个形象里没有 character.png")
+            QLabel(TR("这个形象里没有 character.png"))
         # 预览缩放
         mw, mh = 460, 600
         if not self.qa.isNull():
@@ -5526,16 +6893,16 @@ class MouthCalibDialog(QDialog):
         side = QVBoxLayout()
         self.zoom = MouthZoom(self)
         side.addWidget(self.zoom)
-        tip = QLabel("① 把红框拖到嘴上（拖框内=移动，拖右下黄角=改大小，滚轮=缩放）\n"
-                     "② 点空白处，整框直接挪到那儿\n"
-                     "③ 满意了按「保存并生效」")
+        tip = QLabel(TR("① 把红框拖到嘴上（拖框内=移动，拖右下黄角=改大小，滚轮=缩放）\n"
+                        "② 点空白处，整框直接挪到那儿\n"
+                        "③ 满意了按「保存并生效」"))
         tip.setWordWrap(True)
         side.addWidget(tip)
-        cb = QCheckBox("看张嘴效果（半透明叠在框里）")
+        cb = QCheckBox(TR("看张嘴效果（半透明叠在框里）"))
         cb.setChecked(True)
         cb.toggled.connect(self._toggle_open)
         side.addWidget(cb)
-        side.addWidget(QLabel("张嘴幅度"))
+        side.addWidget(QLabel(TR("张嘴幅度")))
         sl = QSlider(Qt.Horizontal)
         sl.setRange(12, 30)
         sl.setValue(int(self.kval * 10))
@@ -5545,20 +6912,20 @@ class MouthCalibDialog(QDialog):
         self.lbl_info.setWordWrap(True)
         side.addWidget(self.lbl_info)
         side.addStretch(1)
-        b_auto = QPushButton("自动找嘴")
+        b_auto = QPushButton(TR("自动找嘴"))
         b_auto.clicked.connect(self.auto_find)
         side.addWidget(b_auto)
-        b_big = QPushButton("框放大一点")
+        b_big = QPushButton(TR("框放大一点"))
         b_big.clicked.connect(lambda: self._zoom(1.15))
         side.addWidget(b_big)
-        b_small = QPushButton("框缩小一点")
+        b_small = QPushButton(TR("框缩小一点"))
         b_small.clicked.connect(lambda: self._zoom(1 / 1.15))
         side.addWidget(b_small)
-        b_ok = QPushButton("保存并生效")
+        b_ok = QPushButton(TR("保存并生效"))
         b_ok.setDefault(True)
         b_ok.clicked.connect(self.do_save)
         side.addWidget(b_ok)
-        b_no = QPushButton("取消")
+        b_no = QPushButton(TR("取消"))
         b_no.clicked.connect(self.reject)
         side.addWidget(b_no)
         lay.addLayout(side, 0)
@@ -5584,7 +6951,7 @@ class MouthCalibDialog(QDialog):
         c.setY(min(max(b.height() / 2, c.y()), bh - b.height() / 2))
         b.moveCenter(c)
         self.box = b
-        self.lbl_info.setText("框中心 %.1f%% , %.1f%%　大小 %.1f%% × %.1f%%"
+        self.lbl_info.setText(TR("框中心 %.1f%% , %.1f%%　大小 %.1f%% × %.1f%%")
                               % (b.center().x() / bw * 100, b.center().y() / bh * 100,
                                  b.width() / bw * 100, b.height() / bh * 100))
 
@@ -5633,10 +7000,10 @@ class MouthCalibDialog(QDialog):
             A = _np_from_qimage(self.qa)
             r = _auto_mouth_rel(A)
         except Exception as e:
-            self.lbl_info.setText("自动找嘴失败：%s" % str(e)[:50])
+            self.lbl_info.setText(TR("自动找嘴失败：%s") % str(e)[:50])
             return
         if not r:
-            self.lbl_info.setText("没认出脸/嘴，手动拖框吧")
+            self.lbl_info.setText(TR("没认出脸/嘴，手动拖框吧"))
             return
         bw, bh = self.base.width(), self.base.height()
         self.box = QRectF(r["mx"] / 100.0 * bw - r["mw"] / 100.0 * bw / 2,
@@ -5647,7 +7014,7 @@ class MouthCalibDialog(QDialog):
     def do_save(self):
         ok, info = save_mouth_box(self.dir, self.rel(), self.kval)
         if not ok:
-            self.lbl_info.setText("没保存成：%s" % info)
+            self.lbl_info.setText(TR("没保存成：%s") % info)
             return
         self.saved = True
         self.accept()
@@ -6056,7 +7423,7 @@ class _KeyButton(QPushButton):
 
     def start_capture(self):
         self.capturing = True
-        self.setText("请按键…")
+        self.setText(TR("请按键…"))
         self.setFocus()
 
     def keyPressEvent(self, e):
@@ -6091,7 +7458,7 @@ class EngineSlider(QWidget):
         self._last_on = "local"    # 上次开的是哪一路，再打开时接着用它
         self.setFixedSize(self._W, self._H)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("本地大模型总开关：往上扳=开，往下扳=关（卸模型、清内存显存）")
+        self.setToolTip(TR("本地大模型总开关：往上扳=开，往下扳=关（卸模型、清内存显存）"))
         self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
 
     def engine(self):
@@ -6110,10 +7477,10 @@ class EngineSlider(QWidget):
             self.health = (h + self.health[len(h):])[:2]
         h0 = "能用" if self.health[0] is True else ("不可用" if self.health[0] is False else "未检测")
         h1 = "能用" if self.health[1] is True else ("不可用" if self.health[1] is False else "未检测")
-        now = ("关着（内存显存已放掉）" if self.mode == "off"
-               else ("OLLAMA 开着" if self.mode == "ollama" else "本地大脑开着"))
-        self.setToolTip("现在：%s\n往上扳：%s\n本地：%s｜OLLAMA：%s"
-                        % (now, "关掉并清显存" if self.is_on() else "打开", h0, h1))
+        now = (TR("关着（内存显存已放掉）") if self.mode == "off"
+               else (TR("OLLAMA 开着") if self.mode == "ollama" else TR("本地大脑开着")))
+        self.setToolTip(TR("现在：%s\n往上扳：%s\n本地：%s｜OLLAMA：%s")
+                        % (now, TR("关掉并清显存") if self.is_on() else TR("打开"), h0, h1))
         self.update()
 
     def paintEvent(self, _e):
@@ -6128,9 +7495,9 @@ class EngineSlider(QWidget):
         f.setBold(True)
         p.setFont(f)
         p.setPen(QColor(120, 205, 255) if on else QColor(96, 104, 118))
-        p.drawText(QRectF(0, -1, W, 9), Qt.AlignCenter, "开")
+        p.drawText(QRectF(0, -1, W, 9), Qt.AlignCenter, TR("开"))
         p.setPen(QColor(120, 126, 138) if on else QColor(210, 226, 244))
-        p.drawText(QRectF(0, H - 9, W, 9), Qt.AlignCenter, "关")
+        p.drawText(QRectF(0, H - 9, W, 9), Qt.AlignCenter, TR("关"))
 
         # 轨道：深灰金属胶囊 + 内凹阴影
         r = QRectF(W / 2 - 8.0, 9.0, 16.0, H - 18.0)
@@ -6768,9 +8135,10 @@ class MenuWallItem(QWidget):
                  off_label="不用背景墙"):
         super().__init__(parent)
         # themes: [(key, label)]，off_label 给了就在末尾补一条「关」（菜单皮肤不要这一条）
-        self.themes = list(themes or [("snow", "雪花")])
+        # 名字在这里就按当前语言翻好（菜单每次弹出都新建一条，切语言后自然跟上）
+        self.themes = [(k, TR(l)) for k, l in (themes or [("snow", "雪花")])]
         if off_label:
-            self.themes = self.themes + [("", off_label)]
+            self.themes = self.themes + [("", TR(off_label))]
         self._idx = 0
         for i, (k, _l) in enumerate(self.themes):
             if k == (current or ""):
@@ -7012,12 +8380,12 @@ class MenuPortraitItem(QWidget):
         self._refresh_tip()
 
     def _refresh_tip(self):
-        who = self.cur or "现在的形象"
-        self.setToolTip("%s（一共 %d 个造型）\n"
-                        "点中间旁边那两张小图：换上一个／下一个造型\n"
-                        "停在图上滚滚轮：这张放大看特写（现在 %d%%）\n"
-                        "按住中间那张左右拖：整张菜单跟着手走\n"
-                        "点这张图左下角的小文件夹：直接开形象目录（%d 个造型都在这儿）"
+        who = self.cur or TR("现在的形象")
+        self.setToolTip(TR("%s（一共 %d 个造型）\n"
+                           "点中间旁边那两张小图：换上一个／下一个造型\n"
+                           "停在图上滚滚轮：这张放大看特写（现在 %d%%）\n"
+                           "按住中间那张左右拖：整张菜单跟着手走\n"
+                           "点这张图左下角的小文件夹：直接开形象目录（%d 个造型都在这儿）")
                         % (who, max(1, len(self.chars)), int(round(self.zoom * 100)),
                            max(1, len(self.chars))))
 
@@ -7354,9 +8722,39 @@ class DragMenu(QMenu):
         self._moving = False
         self._move_off = None
         try:
+            localize_menu_tree(self)      # 二/三级菜单由 QMenu 自己弹，这里兜住
+        except Exception:
+            pass
+        try:
+            self.fit_on_screen()          # 桌宠常蹲屏幕右边：别把菜单弹出屏幕外
+        except Exception:
+            pass
+        try:
             self.shown.emit()
         except Exception:
             pass
+
+    def fit_on_screen(self):
+        """刚弹出来时把整张菜单挪回屏幕里（右下角那条最容易跑出去）。
+
+        桌宠默认蹲屏幕右边，菜单按光标右下角弹，宽高常常超出去，
+        外面那半截就被屏幕切掉了，看着像「点了没反应」。
+        """
+        scr = self.screen() or QApplication.primaryScreen()
+        if scr is None:
+            return
+        g = scr.availableGeometry()
+        w = max(self.sizeHint().width(), self.width())
+        h = max(self.sizeHint().height(), self.height())
+        x, y = self.x(), self.y()
+        if x + w > g.right() + 1:
+            x = max(g.left(), g.right() - w - 4)
+        if y + h > g.bottom() + 1:
+            y = max(g.top(), g.bottom() - h - 4)
+        if (x, y) != (self.x(), self.y()):
+            self.move(x, y)
+            if not isinstance(self.parentWidget(), DragMenu):
+                self._popup_pos = QPoint(x, y)
 
     # ---- 整张菜单跟着手走（左右也能拖） ----
     def _clamp_pos(self, p):
@@ -7455,6 +8853,19 @@ class DragMenu(QMenu):
             self._drag_act = act if movable else None
             self._dragging = False
             self._moving = False
+            # 兜底：点在「聊天助手」那一条上就直接算（按下即响应，不等松手）
+            try:
+                _w = act.defaultWidget() if isinstance(act, QWidgetAction) else None
+                if isinstance(_w, MenuSplitItem):
+                    _x = int(self._press_pos.x() - _w.x())
+                    if time.monotonic() - float(getattr(_w, "_last_click", 0.0)) > 0.4:
+                        dbg("菜单兜底按下：%s x=%d" % (_w.text, _x))
+                        _w.handle_click(_x)
+                        self._drag_act = None
+                        e.accept()
+                        return
+            except Exception:
+                pass
         super().mousePressEvent(e)
 
     def _act_at_y(self, y):
@@ -7513,6 +8924,20 @@ class DragMenu(QMenu):
         self._drag_act = None
         self._press_pos = None
         self._press_gpos = None
+        # 兜底：点在「聊天助手」那一条的两半上就算数，别因为子控件没收到事件而毫无反应
+        try:
+            if e.button() == Qt.LeftButton:
+                p = e.position().toPoint()
+                _act = self.actionAt(p)
+                _w = _act.defaultWidget() if isinstance(_act, QWidgetAction) else None
+                if isinstance(_w, MenuSplitItem):
+                    if time.monotonic() - float(getattr(_w, "_last_click", 0.0)) > 0.4:
+                        dbg("菜单兜底点击：%s x=%d" % (_w.text, p.x() - _w.x()))
+                        _w.handle_click(p.x() - _w.x())
+                    e.accept()
+                    return
+        except Exception:
+            pass
         super().mouseReleaseEvent(e)
 
     def apply_order(self, order):
@@ -7651,7 +9076,7 @@ class MenuSwitchItem(QWidget):
         else:
             p.drawText(r.adjusted(19, 0, -40, 0), Qt.AlignLeft | Qt.AlignVCenter, self.text)
         # 右边「开 / 关」（切的过程中可以换成「起…」「关…」，防误触时是琥珀色「确认？」）
-        tag = self.state_text or ("开" if self._on else "关")
+        tag = self.state_text or (TR("开") if self._on else TR("关"))
         if self.state_text and getattr(self, "_state_warn", False):
             p.setPen(QColor(255, 186, 96))
         else:
@@ -7721,6 +9146,7 @@ class MenuSplitItem(QWidget):
         self._hvw.setInterval(250)
         self._hvw.timeout.connect(self._hover_open)
         self._hover_armed = False
+        self._last_click = 0.0        # 自己刚处理过点击的时间戳（防止菜单再兜底重复处理）
         self._tm = QTimer(self)
         self._tm.setInterval(40)
         self._tm.timeout.connect(self._tick)
@@ -7789,13 +9215,31 @@ class MenuSplitItem(QWidget):
             self._hvw.stop()
             self._hover_armed = False
 
-    def mouseReleaseEvent(self, e):
-        if e.button() != Qt.LeftButton:
+    def mousePressEvent(self, e):
+        """按下就响应，不等松手。
+
+        2026-12-16：用户反复反馈「点右半边完全没反应」。菜单在松开那一下
+        会被收掉/挪走，release 有时压根送不到这一行；按下先办事就不会丢。
+        """
+        if e.button() == Qt.LeftButton:
+            dbg("聊天助手行按下 x=%d / 宽 %d" % (e.position().x(), self.width()))
+            self.handle_click(e.position().x())
+            e.accept()
             return
+        super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            e.accept()          # 按下那一下已经处理完，松手别再触发一次
+            return
+        super().mouseReleaseEvent(e)
+
+    def handle_click(self, x):
+        """按横坐标走一次点击。菜单那边点不中时会兜底调这里（2026-12-16：
+        用户反馈右半边点了完全没反应，多一条路总不会更差）。"""
         _r, left, _right = self._cells()
-        p = e.position()
-        # 按比例判断，别死抠矩形：贴到边框一点点也算右边（之前右侧被挤窄，点了像没反应）
-        if left.contains(p) and p.x() < self.width() * 0.60:
+        self._last_click = time.monotonic()
+        if x < self.width() * 0.60:
             self._on = not self._on
             self._sync_timer()
             self.update()
@@ -7803,6 +9247,7 @@ class MenuSplitItem(QWidget):
         else:
             # 左半边关着也让进（里面全灰），不然用户会以为「打不开了」
             self.opened.emit()
+        return True
 
     def paintEvent(self, _e):
         p = QPainter(self)
@@ -7856,7 +9301,8 @@ class MenuSplitItem(QWidget):
                                             max(24, int(left.width()) - 52))
         p.drawText(left.adjusted(13, 0, -36, 0), Qt.AlignLeft | Qt.AlignVCenter, txt)
         p.setPen(QColor(122, 172, 255) if self._on else dim)
-        p.drawText(left.adjusted(0, 0, -9, 0), Qt.AlignRight | Qt.AlignVCenter, "开" if self._on else "关")
+        p.drawText(left.adjusted(0, 0, -9, 0), Qt.AlignRight | Qt.AlignVCenter,
+                   TR("开") if self._on else TR("关"))
         # 右半边：「设置 ›」，关着的时候整块灰掉（进不去）
         rcol = QColor(226, 232, 242) if (self._on and self._dark) else (
             QColor(38, 42, 52) if self._on else dim)
@@ -8060,7 +9506,7 @@ class MenuDualSwitchItem(QWidget):
             p.setFont(self.font())
             p.setPen((QColor(232, 236, 244) if self._dark else QColor(38, 42, 52)) if on else dim)
             p.drawText(box.adjusted(14, 0, -34, 0), Qt.AlignLeft | Qt.AlignVCenter, txt)
-            tag = state or ("开" if on else "关")
+            tag = state or (TR("开") if on else TR("关"))
             if state:
                 p.setPen(QColor(255, 186, 96))
             else:
@@ -8082,9 +9528,9 @@ class MenuDragHint(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("菜单项按住上下拖，就能换位置")
+        self.setToolTip(TR("菜单项按住上下拖，就能换位置"))
         self.setFixedSize(self._W, self._H)
-        self.setWindowTitle("拖动排序提示")
+        self.setWindowTitle(TR("拖动排序提示"))
         self._dark = sys_is_dark()
         self._t = 0.0          # 累计秒
         self._cycle = 0        # 播了几轮
@@ -8224,9 +9670,9 @@ class WheelHint(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("鼠标停在她身上，滚轮往前推＝变大，往回滚＝变小")
+        self.setToolTip(TR("鼠标停在她身上，滚轮往前推＝变大，往回滚＝变小"))
         self.setFixedSize(self._W, self._H)
-        self.setWindowTitle("缩放提示")
+        self.setWindowTitle(TR("缩放提示"))
         self._dark = sys_is_dark()
         self._t = 0.0
         self._cycle = 0
@@ -8421,26 +9867,26 @@ class PickBar(QWidget):
         for k, l in self.items:
             if k == self.key:
                 return l
-        return "无" if not self.items else ""
+        return TR("无") if not self.items else ""
 
     def _text(self):
         lab = self._label()
         if not lab:
-            return self.title + "：无"
+            return self.title + TR("：无")
         return lab if lab.startswith(self.title) else (self.title + " " + lab)
 
     def _refresh_tip(self):
         if len(self.items) <= 1:
-            tip = "%s：%s\n只有一个，没得选" % (self.title, self._label() or "无")
+            tip = TR("%s：%s\n只有一个，没得选") % (self.title, self._label() or TR("无"))
         else:
-            tip = "%s：%s（点 ◁ ▷ 换，共 %d 个）" % (self.title, self._label(), len(self.items))
+            tip = TR("%s：%s（点 ◁ ▷ 换，共 %d 个）") % (self.title, self._label(), len(self.items))
         if not self.active:
-            tip += ("\n这一路现在没在用（点这一栏切过去）" if self.usable
-                    else "\n这一栏现在是断的（本地没加载 / 云端没网或没填 Key）")
+            tip += (TR("\n这一路现在没在用（点这一栏切过去）") if self.usable
+                    else TR("\n这一栏现在是断的（本地没加载 / 云端没网或没填 Key）"))
         elif not self.answering:
-            tip += "\n这一路没通（没加载 / 没网）"
+            tip += TR("\n这一路没通（没加载 / 没网）")
         if self.allow_body:
-            tip += "\n" + (self.body_tip or "点这一栏：填 / 换云端 Key")
+            tip += "\n" + TR(self.body_tip or "点这一栏：填 / 换云端 Key")
         self.setToolTip(tip)
 
     def paintEvent(self, _e):
@@ -8680,7 +10126,7 @@ class NetSwitch(QWidget):
                  (QColor(255, 224, 176) if self._armed else QColor(196, 148, 148)))
         tr = QRectF(lx + 9.0, r.top(), r.right() - lx - 12.0, r.height())
         fm = p.fontMetrics()
-        txt = "再点一下" if self._armed else ("联网" if self._on else "断网")
+        txt = TR("再点一下") if self._armed else (TR("联网") if self._on else TR("断网"))
         p.drawText(tr, Qt.AlignLeft | Qt.AlignVCenter,
                    fm.elidedText(txt, Qt.ElideRight, int(tr.width())))
         if self._armed:
@@ -8839,7 +10285,7 @@ class AskDialog(QDialog):
         super().__init__(parent)
         self.setWindowFlags(dlg_flags())      # 最小化 + 最大化 + 关闭
         self.name = name
-        self.setWindowTitle(f"跟{name}聊天")
+        self.setWindowTitle(TR("跟%s聊天") % name)
         self.setModal(False)
         self._shrinking = False            # 正在往图标里缩
         self._shrink_anim = None
@@ -8858,7 +10304,7 @@ class AskDialog(QDialog):
         lay.addWidget(self.view, 1)
 
         self.ed = QPlainTextEdit()
-        self.ed.setPlaceholderText("想说什么就打字…（回车发送，Shift+回车换行）")
+        self.ed.setPlaceholderText(TR("想说什么就打字…（回车发送，Shift+回车换行）"))
         self.ed.setFixedHeight(66)
         self.ed.setStyleSheet("QPlainTextEdit{font-size:16px;padding:6px;}")
         self.ed.setFocusPolicy(Qt.StrongFocus)
@@ -8868,10 +10314,10 @@ class AskDialog(QDialog):
         row = QHBoxLayout()
         # 底栏：◁ 本地模型 ▷  三联滑块  ◁ OLLAMA模型 ▷  ◁ 云模型 ▷  发送
         # 每条栏自己就是开关：点名字 = 开/关这一路（联网开关在右键菜单里）
-        self.b_local = PickBar("本地", width=152, parent=self)
+        self.b_local = PickBar(TR("本地"), width=152, parent=self)
         self.b_ollama = PickBar("OLLAMA", width=152, parent=self)
-        self.b_cloud = PickBar("云端", width=186, parent=self)
-        self.b_net = NetSwitch(self, width=92)      # 云模块旁边：「联网」小开关（点两下才开）
+        self.b_cloud = PickBar(TR("云端"), width=186, parent=self)
+        self.b_net = NetSwitch(self, width=92)   # 里面的「联网」二字自己走 TR      # 云模块旁边：「联网」小开关（点两下才开）
         self.slider = EngineSlider(self)
         self.b_net.clicked.connect(self._net_click)
 
@@ -8883,7 +10329,7 @@ class AskDialog(QDialog):
         self.b_cloud.allow_body = True                    # 云栏断开也点得进去
         self.b_cloud.body.connect(self._cloud_body)
         self.b_cloud.body_tip = "点这一栏：点开/点关云端（没 Key 才去填）"
-        self.b_cloud.setToolTip("点这一栏：点开/点关云端（没 Key 才去填）")
+        self.b_cloud.setToolTip(TR("点这一栏：点开/点关云端（没 Key 才去填）"))
         # 本地 / OLLAMA 栏：点模型名 = 开关这一路（开着就关掉清显存，关着就打开并加载）
         for bar, tip in ((self.b_local, "点这一栏：关着就打开这个本地模型，开着就关掉清显存"),
                          (self.b_ollama, "点这一栏：关着就打开这个 OLLAMA 模型，开着就关掉清显存")):
@@ -8896,7 +10342,8 @@ class AskDialog(QDialog):
             row.addWidget(w)
             row.addSpacing(8)
         row.addStretch(1)
-        b_send = QPushButton("发送")
+        b_send = QPushButton(TR("发送"))
+        self.b_send = b_send
         b_send.setMinimumWidth(94)
         b_send.setStyleSheet("QPushButton{padding:6px 18px;font-size:14px;}")
         b_send.clicked.connect(self._send)
@@ -8918,6 +10365,22 @@ class AskDialog(QDialog):
 
         self._center()
         self.ed.setFocus()
+
+    def retranslate(self):
+        """切语言后：标题 / 输入提示 / 底栏名字 / 发送按钮 一起换"""
+        try:
+            self.setWindowTitle(TR("跟%s聊天") % self.name)
+            self.ed.setPlaceholderText(TR("想说什么就打字…（回车发送，Shift+回车换行）"))
+            self.b_local.title = TR("本地")
+            self.b_cloud.title = TR("云端")
+            self.b_send.setText(TR("发送"))
+            for bar in (self.b_local, self.b_ollama, self.b_cloud):
+                try:
+                    bar._refresh_tip()
+                except Exception:
+                    pass
+        except Exception:
+            pass
 
     # ---------- 思考中：聊天框跑马灯 ----------
     def set_thinking(self, on=True):
@@ -9165,11 +10628,11 @@ class AskDialog(QDialog):
 class BindDialog(QDialog):
     def __init__(self, binds, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("改键位")
+        self.setWindowTitle(TR("改键位"))
         self.setMinimumWidth(300)
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel("点一下按钮，再按下你想用的键（Esc 放弃这次录入）。\n"
-                             "建议用小键盘数字或 F 键，免得和日常打字抢键。"))
+        lay.addWidget(QLabel(TR("点一下按钮，再按下你想用的键（Esc 放弃这次录入）。\n"
+                              "建议用小键盘数字或 F 键，免得和日常打字抢键。")))
         self.btns = {}
         for act, title in ANIM_NAMES.items():
             if act in ("typing", "angry"):
@@ -9183,8 +10646,8 @@ class BindDialog(QDialog):
             self.btns[act] = btn
             lay.addLayout(row)
         btns = QHBoxLayout()
-        ok = QPushButton("保存")
-        cancel = QPushButton("取消")
+        ok = QPushButton(TR("保存"))
+        cancel = QPushButton(TR("取消"))
         ok.clicked.connect(self.accept)
         cancel.clicked.connect(self.reject)
         btns.addStretch(1)
@@ -9201,10 +10664,10 @@ class BindDialog(QDialog):
 
 
 # --------------------------------------------------------------------------- #
-# 弹幕助手：框一块屏幕区域 -> 定时截图 -> 本地 OCR -> 认出新弹幕
+# 屏幕区域框选：聊天识别区这类「拖一个框」的操作共用
 # --------------------------------------------------------------------------- #
 class RegionPicker(QWidget):
-    """全屏半透明，拖一个框选弹幕区域"""
+    """全屏半透明，拖一个框选识别区域"""
 
     def __init__(self):
         super().__init__()
@@ -9223,7 +10686,7 @@ class RegionPicker(QWidget):
         p.setPen(QColor("#FF8FB1"))
         p.setFont(QFont("Microsoft YaHei", 13))
         p.drawText(self.rect().adjusted(0, 60, 0, 0), Qt.AlignHCenter | Qt.AlignTop,
-                   "拖一个框，框住弹幕 / 评论区域（Esc 取消）")
+                   "拖一个框，框住要识别的区域（Esc 取消）")
         if self.p1 and self.p2:
             r = QRectF(self.p1, self.p2).normalized()
             p.setCompositionMode(QPainter.CompositionMode_Clear)
@@ -10100,7 +11563,7 @@ class SpeechBubble(QWidget):
 
 
 CHAT_APPS = {"wechat": "微信", "qq": "QQ", "dingtalk": "钉钉",
-             "feishu": "飞书", "telegram": "Telegram"}
+             "feishu": "飞书", "telegram": "Telegram", "whatsapp": "WhatsApp"}
 
 CHAT_PERSONA = (
     "你是「MOCO」，正在替主人在聊天软件里跟人聊天。"
@@ -10165,14 +11628,14 @@ class ReplyDialog(QWidget):
         lay.setContentsMargins(18, 14, 18, 14)
         lay.setSpacing(8)
         lb_t = QLabel(f"{title}"); lb_t.setObjectName("t")
-        lb_in = QLabel("对方：" + (incoming or "")[:150]); lb_in.setWordWrap(True)
+        lb_in = QLabel(TR("对方：") + (incoming or "")[:150]); lb_in.setWordWrap(True)
         lb_in.setStyleSheet("color:#7d7583;")
         self.edit = QTextEdit(draft or "")
         self.edit.setFixedHeight(78)
         row = QHBoxLayout()
-        b_ok = QPushButton("发送"); b_ok.setObjectName("ok")
-        b_auto = QPushButton("自动回复这个窗口"); b_auto.setObjectName("auto")
-        b_skip = QPushButton("忽略"); b_skip.setObjectName("skip")
+        b_ok = QPushButton(TR("发送")); b_ok.setObjectName("ok")
+        b_auto = QPushButton(TR("自动回复这个窗口")); b_auto.setObjectName("auto")
+        b_skip = QPushButton(TR("忽略")); b_skip.setObjectName("skip")
         b_ok.clicked.connect(lambda: self._done(True))
         b_auto.clicked.connect(lambda: self._done("auto"))
         b_skip.clicked.connect(lambda: self._done(False))
@@ -10205,7 +11668,7 @@ class BoxPicker(QDialog):
 
     def __init__(self, image_path, tip="用鼠标把嘴巴框住（拖一个小方块），点「确定」", parent=None):
         super().__init__(parent)
-        self.setWindowTitle("框住嘴巴")
+        self.setWindowTitle(TR("框住嘴巴"))
         self.setModal(True)
         self.setFixedSize(640, 800)
         self.img = QImage(str(image_path))
@@ -10215,11 +11678,11 @@ class BoxPicker(QDialog):
         self._p1 = None
         self.tip = tip
 
-        self.b_re = QPushButton("重来", self)
+        self.b_re = QPushButton(TR("重来"), self)
         self.b_re.setGeometry(250, 742, 110, 40)
         self.b_re.setStyleSheet("font-size:15px;")
         self.b_re.clicked.connect(self._reset)
-        self.b_ok = QPushButton("确定", self)
+        self.b_ok = QPushButton(TR("确定"), self)
         self.b_ok.setGeometry(374, 742, 110, 40)
         self.b_ok.setDefault(True)
         self.b_ok.setStyleSheet("font-size:15px;")
@@ -10301,7 +11764,7 @@ class PointPicker(QDialog):
 
     def __init__(self, image_path, tip="点一下嘴巴的正中间", parent=None):
         super().__init__(parent)
-        self.setWindowTitle("点一下位置")
+        self.setWindowTitle(TR("点一下位置"))
         self.setModal(True)
         self.setFixedSize(560, 660)
         self.img = QImage(str(image_path))
@@ -10343,56 +11806,6 @@ class PointPicker(QDialog):
             QTimer.singleShot(160, self.accept)
 
 
-class DanmuReader(threading.Thread):
-    """后台线程跑 OCR（onnxruntime 不占 GIL）；结果用回调交给界面线程"""
-
-    def __init__(self, on_lines):
-        super().__init__(daemon=True)
-        self.q = queue.Queue(maxsize=3)
-        self.on_lines = on_lines
-        self.engine = None
-        self.running = True
-        self.err = ""
-
-    def submit(self, bgr):
-        try:
-            self.q.put_nowait(bgr)
-        except queue.Full:
-            pass
-
-    def run(self):
-        try:
-            from rapidocr_onnxruntime import RapidOCR
-            self.engine = RapidOCR()
-        except Exception as e:
-            self.err = f"识别引擎没装好：{e}"
-            print("[弹幕]", self.err)
-            return
-        while self.running:
-            try:
-                img = self.q.get(timeout=0.5)
-            except queue.Empty:
-                continue
-            try:
-                res, _ = self.engine(img)
-            except Exception as e:
-                self.err = f"识别出错：{e}"
-                continue
-            lines = []
-            for item in (res or []):
-                try:
-                    txt = str(item[1]).strip()
-                except Exception:
-                    continue
-                if txt:
-                    lines.append(txt)
-            if lines:
-                try:
-                    self.on_lines(lines)
-                except Exception:
-                    pass
-
-
 # --------------------------------------------------------------------------- #
 # 主窗口
 # --------------------------------------------------------------------------- #
@@ -10420,7 +11833,7 @@ class ThermoWidget(QWidget):
         # 固定形态：跟 wifi / 芯片 那两个灯一样，54×54 方卡、排成一竖列，不能切形态也不能拖
         self.square = True
         self.setFixedSize(54, 54)
-        self.setWindowTitle("温度计")
+        self.setWindowTitle(TR("温度计"))
         self.setCursor(QCursor(Qt.PointingHandCursor))   # 手型 = 能点
         self._drag = None
         self._flash = 0.0                                 # 单点刷新时闪一下，让人知道点到了
@@ -10885,10 +12298,10 @@ class ThermoWidget(QWidget):
         self._hover_timer.stop()
         if e.button() == Qt.RightButton:
             m = QMenu(self)
-            m.addAction("刷新天气（点一下）", self.refresh)
-            m.addAction("设置城市…（点两下）", self._pick_city)
+            m.addAction(TR("刷新天气（点一下）"), self.refresh)
+            m.addAction(TR("设置城市…（点两下）"), self._pick_city)
             m.addSeparator()
-            m.addAction("隐藏温度计", self._hide_me)
+            m.addAction(TR("隐藏温度计"), self._hide_me)
             m.exec(e.globalPosition().toPoint())
         else:
             e.accept()
@@ -10937,7 +12350,7 @@ class ThermoWidget(QWidget):
 
     def _pick_city(self):
         """点温度计就进这儿：改报哪个地方。认不出来就当场告诉一声，别静默失败。"""
-        name, ok = QInputDialog.getText(self, "温度计 · 设置城市",
+        name, ok = QInputDialog.getText(self, TR("温度计 · 设置城市"),
                                         "报哪个地方（市 / 区 / 县都行）：",
                                         text=self.cfg.get("city") or "")
         if not ok or not (name or "").strip():
@@ -10973,7 +12386,7 @@ class ThermoHint(QWidget):
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setCursor(Qt.PointingHandCursor)
         self.setFixedSize(self._W, self._H)
-        self.setWindowTitle("温度计用法")
+        self.setWindowTitle(TR("温度计用法"))
         self._dark = sys_is_dark()
         self._t = 0.0
         self._cycle = 0
@@ -11142,7 +12555,7 @@ class StatusBadges(QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setFixedSize(self._W, self._H)
-        self.setWindowTitle("联网 / 本地")
+        self.setWindowTitle(TR("联网 / 本地"))
 
     def set_states(self, net=None, local=None):
         ch = False
@@ -11283,8 +12696,8 @@ class UsageBars(QWidget):
         self.setFixedSize(self._W, self._H)
         self.setMouseTracking(True)               # 不用按下，移过去就知道停在哪根上了
         self._hover = -1                          # 现在鼠标压在哪一根（0=G 1=V 2=M）
-        self.setWindowTitle("占用（GPU/显存/内存）")
-        self.setToolTip("GPU / 显存 / 内存 占用")
+        self.setWindowTitle(TR("占用（GPU/显存/内存）"))
+        self.setToolTip(TR("GPU / 显存 / 内存 占用"))
         # 说明用自己画的小气泡，不靠系统 tooltip（她本人那张窗有时压在上面，鼠标就进不来）
         self._tip = QLabel(None)
         self._tip.setWindowFlags(Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
@@ -11594,8 +13007,8 @@ class ChatOrb(QWidget):
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setFixedSize(self._S, self._S)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("点我聊天 / 再点一下收起（小键盘 .）")
-        self.setWindowTitle("AI聊天窗")
+        self.setToolTip(TR("点我聊天 / 再点一下收起（小键盘 .）"))
+        self.setWindowTitle(TR("AI聊天窗"))
         self._tm = QTimer(self)
         self._tm.setInterval(40)
         self._tm.timeout.connect(self._tick)
@@ -11716,7 +13129,7 @@ class ScalePanel(QWidget):
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setFixedSize(320, 96)
-        self.setWindowTitle("萌宠大小")
+        self.setWindowTitle(TR("萌宠大小"))
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 12, 18, 12)
         lay.setSpacing(8)
@@ -11734,7 +13147,7 @@ class ScalePanel(QWidget):
     def _moved(self, v):
         self.pet.apply_scale(v / 100.0)
         tag = "（中间 100%）" if abs(v - 100) <= 2 else ""
-        self.lab.setText("萌宠大小 %d%%%s　拖完双击关掉" % (v, tag))
+        self.lab.setText(TR("萌宠大小 %d%%%s　拖完双击关掉") % (v, tag))
 
     def paintEvent(self, _e):
         p = QPainter(self)
@@ -11767,7 +13180,7 @@ class AlphaPanel(QWidget):
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setFixedSize(320, 96)
-        self.setWindowTitle("菜单透明度")
+        self.setWindowTitle(TR("菜单透明度"))
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 12, 18, 12)
         lay.setSpacing(8)
@@ -11795,7 +13208,7 @@ class AlphaPanel(QWidget):
         self.pet.apply_menu_alpha(v / 100.0)
         self._t.start()
         tag = "（越往左越透，能看见桌面）" if v < 100 else ""
-        self.lab.setText("菜单透明度 %d%%%s　拖完双击关掉" % (v, tag))
+        self.lab.setText(TR("菜单透明度 %d%%%s　拖完双击关掉") % (v, tag))
 
     def paintEvent(self, _e):
         p = QPainter(self)
@@ -11822,7 +13235,7 @@ class RatePanel(QWidget):
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setFixedSize(320, 96)
-        self.setWindowTitle("语速")
+        self.setWindowTitle(TR("语速"))
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 12, 18, 12)
         lay.setSpacing(8)
@@ -11841,7 +13254,7 @@ class RatePanel(QWidget):
         self.pet.cfg["rate"] = "%+d%%" % v
         shown = "0%" if v == 0 else "%+d%%" % v
         tag = "（默认值）" if v == 8 else ("（正常语速）" if v == 0 else "")
-        self.lab.setText("语速 %s%s　拖完双击关掉" % (shown, tag))
+        self.lab.setText(TR("语速 %s%s　拖完双击关掉") % (shown, tag))
 
     def paintEvent(self, _e):
         p = QPainter(self)
@@ -11881,7 +13294,7 @@ class RecordDialog(QDialog):
         self._timer = None
         self._t0 = 0.0
         self._busy = False
-        self.setWindowTitle("现场录一段（照着念）")
+        self.setWindowTitle(TR("现场录一段（照着念）"))
         self.setStyleSheet(
             "QDialog{background:#1b1d24;} QLabel{color:#e8edf7;font-size:13px;}"
             "QLineEdit{background:#22252e;color:#fff;border:1px solid #3b4050;"
@@ -11900,12 +13313,12 @@ class RecordDialog(QDialog):
         lay.setSpacing(10)
 
         row = QHBoxLayout()
-        row.addWidget(QLabel("名字"))
+        row.addWidget(QLabel(TR("名字")))
         self.ed = QLineEdit(default_name)
         row.addWidget(self.ed, 1)
         lay.addLayout(row)
 
-        lay.addWidget(QLabel("照着下面这段念一遍，别抢、别念错字："))
+        lay.addWidget(QLabel(TR("照着下面这段念一遍，别抢、别念错字：")))
         self.txt = QLabel(CLONE_SCRIPT)
         self.txt.setWordWrap(True)
         self.txt.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -11914,7 +13327,7 @@ class RecordDialog(QDialog):
             "padding:12px;font-size:17px;line-height:150%;")
         lay.addWidget(self.txt)
 
-        self.status = QLabel("点「开始录音」，3 秒后开口，慢慢念完这段（约 15 秒）")
+        self.status = QLabel(TR("点「开始录音」，3 秒后开口，慢慢念完这段（约 15 秒）"))
         self.status.setStyleSheet("color:#9aa3b8;font-size:12px;")
         lay.addWidget(self.status)
 
@@ -11925,8 +13338,8 @@ class RecordDialog(QDialog):
 
         btns = QHBoxLayout()
         btns.addStretch(1)
-        self.b_cancel = QPushButton("取消")
-        self.b_go = QPushButton("开始录音")
+        self.b_cancel = QPushButton(TR("取消"))
+        self.b_go = QPushButton(TR("开始录音"))
         self.b_go.setObjectName("go")
         self.b_go.setMinimumWidth(110)
         btns.addWidget(self.b_cancel)
@@ -11940,14 +13353,14 @@ class RecordDialog(QDialog):
     def _start(self):
         name = (self.ed.text() or "").strip().replace("\\", "").replace("/", "")
         if not name:
-            self.status.setText("先给它起个名字")
+            self.status.setText(TR("先给它起个名字"))
             return
         if self._busy:
             return
         self.name = name
         self._busy = True
         self.b_go.setEnabled(False)
-        self.b_cancel.setText("放弃这次")
+        self.b_cancel.setText(TR("放弃这次"))
         self.bar.setValue(0)
         self._t0 = time.time()
         self._timer = QTimer(self)
@@ -11958,14 +13371,14 @@ class RecordDialog(QDialog):
     def _tick(self):
         el = time.time() - self._t0
         if el < 3:
-            self.status.setText("准备… %d" % max(1, int(3 - el + 0.99)))
+            self.status.setText(TR("准备… %d") % max(1, int(3 - el + 0.99)))
             return
         rec = el - 3
         self.bar.setValue(int(min(1.0, rec / self._sec) * 100))
         if rec < self._sec:
-            self.status.setText("正在录… 还剩 %d 秒" % max(0, int(self._sec - rec + 0.99)))
+            self.status.setText(TR("正在录… 还剩 %d 秒") % max(0, int(self._sec - rec + 0.99)))
         else:
-            self.status.setText("录制结束，正在核对…")
+            self.status.setText(TR("录制结束，正在核对…"))
 
     def _work(self):
         time.sleep(3.0)
@@ -12003,7 +13416,7 @@ class RecordDialog(QDialog):
         if kind == "err":
             self._busy = False
             self.b_go.setEnabled(True)
-            self.b_cancel.setText("取消")
+            self.b_cancel.setText(TR("取消"))
             self.status.setText(str(data))
             return
         name, wav, got, info = data
@@ -12021,7 +13434,7 @@ class RecordDialog(QDialog):
         if tips:
             self.status.setText("；".join(tips) + "，最好重录一遍（已存的也能用，但没那么像）")
         else:
-            self.status.setText("录好了（人声 %.1f 秒%s）" % (
+            self.status.setText(TR("录好了（人声 %.1f 秒%s）") % (
                 info.get("sec") or 0, "，对上 %d%%" % pct if got else ""))
         self.bar.setValue(100)
         try:
@@ -12049,7 +13462,7 @@ class UpdateDownloader(QDialog):
         self.ver = str(ver or APP_VERSION).strip().lstrip("vV")
         self._cancel = False
         self._dest = ""
-        self.setWindowTitle("更新到 v%s" % self.ver)
+        self.setWindowTitle(TR("更新到 v%s") % self.ver)
         self.setMinimumWidth(460)
         self.setStyleSheet(
             "QDialog{background:#1b1d24;} QLabel{color:#e8edf7;font-size:13px;}"
@@ -12062,10 +13475,10 @@ class UpdateDownloader(QDialog):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 14)
         lay.setSpacing(10)
-        self.title = QLabel("正在找 v%s 的安装包…" % self.ver)
+        self.title = QLabel(TR("正在找 v%s 的安装包…") % self.ver)
         self.title.setStyleSheet("font-size:14px;font-weight:600;")
         lay.addWidget(self.title)
-        self.sub = QLabel("安装包大约一百多兆，网慢就多等一会儿；随时可以取消。")
+        self.sub = QLabel(TR("安装包大约一百多兆，网慢就多等一会儿；随时可以取消。"))
         self.sub.setWordWrap(True)
         self.sub.setStyleSheet("color:#9aa3b8;font-size:12px;")
         lay.addWidget(self.sub)
@@ -12073,12 +13486,12 @@ class UpdateDownloader(QDialog):
         self.bar.setRange(0, 100)
         self.bar.setValue(0)
         lay.addWidget(self.bar)
-        self.status = QLabel("准备…")
+        self.status = QLabel(TR("准备…"))
         self.status.setStyleSheet("color:#9aa3b8;font-size:12px;")
         lay.addWidget(self.status)
         row = QHBoxLayout()
         row.addStretch(1)
-        self.b_cancel = QPushButton("取消")
+        self.b_cancel = QPushButton(TR("取消"))
         row.addWidget(self.b_cancel)
         lay.addLayout(row)
         self.b_cancel.clicked.connect(self._on_cancel)
@@ -12091,7 +13504,7 @@ class UpdateDownloader(QDialog):
 
     def _on_cancel(self):
         self._cancel = True
-        self.status.setText("正在停…")
+        self.status.setText(TR("正在停…"))
         self.b_cancel.setEnabled(False)
 
     def _on_prog(self, pct, text):
@@ -12101,11 +13514,11 @@ class UpdateDownloader(QDialog):
     def _on_done(self, ok, info):
         if ok:
             self.bar.setValue(100)
-            self.status.setText("下载完了，马上装")
+            self.status.setText(TR("下载完了，马上装"))
             QTimer.singleShot(300, self.accept)
         else:
             self.status.setText(info)
-            self.b_cancel.setText("关掉")
+            self.b_cancel.setText(TR("关掉"))
             self.b_cancel.setEnabled(True)
             try:
                 self.b_cancel.clicked.disconnect()
@@ -12213,7 +13626,6 @@ class PetWindow(QWidget):
     sig_murmur_off = Signal()       # 后台线程要正式说话：让主线程把细语掐掉
     sig_toast = Signal(str)
     sig_cloud_key = Signal(str)     # 后台线程要弹「填云端 Key」窗时，转给主线程
-    sig_danmu = Signal(list)
     sig_ime = Signal(str)        # 输入框里真正出现的新字（输入法提交后的中文）
     sig_ime_state = Signal(bool)  # 最近有没有读到输入框
     sig_say = Signal(str)        # 后台线程要让萌宠开口（气泡+念），必须排队回主线程
@@ -12374,18 +13786,11 @@ class PetWindow(QWidget):
         # 本地 AI 对话状态
         self.ai_busy = False
         self.ai_hist = []
-        self.danmu_hist = []
         self._chat_mode = "chat"
 
-        # 弹幕助手状态
-        self.danmu_reader = None
-        self.danmu_queue = []
-        self.danmu_gifts = []
+        # 聊天助手状态
         self.chat_seen = set()          # 聊天窗口已看过的行
         self._chat_close_at = {}        # hwnd -> 计划关闭时间
-        self._danmu_seen = {}
-        self._danmu_last = 0.0
-        self._danmu_fail = 0
 
         self.img = None
         self.img_open = None
@@ -12404,7 +13809,6 @@ class PetWindow(QWidget):
         self.sig_say.connect(self.speak)      # 后台线程要说话：排队回主线程再张口气泡
         self.sig_toast.connect(lambda m: self.tray.showMessage(self.windowTitle(), m, QSystemTrayIcon.Information, 2500)
                                if self.tray else None)
-        self.sig_danmu.connect(self.on_danmu_lines)
         self.sig_chat.connect(self._chat_log_append)
         self.sig_send.connect(self._run_send_hook)   # 后台线程要发消息：排队回主线程再动鼠标键盘
         self.sig_refresh_models.connect(self.refresh_model_combo)
@@ -12488,11 +13892,6 @@ class PetWindow(QWidget):
         if not preview:
             self.poll.start(200)
 
-        self.danmu_timer = QTimer(self)
-        self.danmu_timer.timeout.connect(self.danmu_tick)
-        if not preview:
-            self.danmu_timer.start(600)
-
         self.chat_timer = QTimer(self)
         self.chat_timer.timeout.connect(self.chat_tick)
         if not preview:
@@ -12515,9 +13914,6 @@ class PetWindow(QWidget):
                     dbg("构造：%s 失败 %s" % (_step, traceback.format_exc()[-200:]))
                 if time.time() - _t_step > 0.4:
                     dbg("构造：%s 花了 %.1fs" % (_step, time.time() - _t_step))
-            if cfg.get("danmu_on") and cfg.get("danmu_rect"):
-                self.danmu_reader = DanmuReader(self.sig_danmu.emit)
-                self.danmu_reader.start()
         # 右键菜单：不靠窗口事件（个别系统上右键根本送不进分层窗），
         # 自己每 60ms 看一眼右键——只读 GetAsyncKeyState + 光标位置，不装任何钩子
         self._r_btn = False
@@ -12573,47 +13969,6 @@ class PetWindow(QWidget):
             dbg("右键菜单弹不出来：" + traceback.format_exc()[-800:])
 
     # ---- 固定面板：点别处才收 + 渐隐缩回 ----
-    def _menu_watch_start(self):
-        try:
-            if getattr(self, "_menu_watch", None) is None:
-                self._menu_watch = QTimer(self)
-                self._menu_watch.setInterval(70)
-                self._menu_watch.timeout.connect(self._menu_watch_tick)
-            self._menu_click_armed = False       # 等一次「新的按下」，别把开菜单那一下当成点外面
-            self._menu_watch.start()
-        except Exception:
-            pass
-
-    def _menu_watch_tick(self):
-        """看全局鼠标键：在菜单外面按下左键或右键 → 收菜单（缩回右键那点 + 渐隐）"""
-        try:
-            u = ctypes.windll.user32
-            down = bool(u.GetAsyncKeyState(0x01) & 0x8000) or bool(u.GetAsyncKeyState(0x02) & 0x8000)
-            if not down:
-                self._menu_click_armed = True
-                return
-            if not getattr(self, "_menu_click_armed", False):
-                return
-            self._menu_click_armed = False
-            p = QCursor.pos()
-            if not self._menu_hit(p):
-                self._close_root_menu()
-        except Exception:
-            pass
-
-    def _menu_hit(self, pos):
-        """这个点是不是落在我们任何一层菜单上（一级 + 子菜单 + 设置面板）"""
-        try:
-            for w in QApplication.topLevelWidgets():
-                if isinstance(w, QMenu) and w.isVisible() and w.geometry().contains(pos):
-                    return True
-            for w in (getattr(self, "_root_menu", None), getattr(self, "_chat_menu", None)):
-                if w is not None and w.isVisible() and w.geometry().contains(pos):
-                    return True
-        except Exception:
-            pass
-        return False
-
     def _fade(self, w, a0, a1, ms):
         """窗口渐变（菜单渐显 / 渐隐都用它）"""
         try:
@@ -13008,7 +14363,7 @@ class PetWindow(QWidget):
         self.apply_menu_alpha()
         if not silent:
             label = dict(MENU_SKINS).get(self.cfg["menu_skin"], self.cfg["menu_skin"])
-            self.toast("菜单皮肤：%s" % label)
+            self.toast(TR("菜单皮肤：%s") % TR(label))
         try:
             row = getattr(self, "_skin_item", None)
             if row is not None:
@@ -13670,7 +15025,7 @@ class PetWindow(QWidget):
         # 这里只把托盘图标和提示刷新一下，不再把整份菜单塞回托盘
         if self.tray:
             try:
-                self.tray.setToolTip("桌面形象（右键菜单）")
+                self.tray.setToolTip(TR("桌面形象（右键菜单）"))
                 self.tray.show()
             except Exception:
                 pass
@@ -13896,7 +15251,7 @@ class PetWindow(QWidget):
         gi.center_text = True            # 名字当标题用：居中
         gi.card = False                  # 名字条自己有一圈蓝框，不再铺卡片（免得套两层）
         gi.setCursor(Qt.ArrowCursor)     # 不给抓手光标：这条拖不动，只认「点」
-        gi.setToolTip("它现在叫「%s」——点一下这里直接打字改名，回车就存（Esc 不改）"
+        gi.setToolTip(TR("它现在叫「%s」——点一下这里直接打字改名，回车就存（Esc 不改）")
                       % self.pet_name())
         wa = QWidgetAction(m)
         wa.setDefaultWidget(gi)
@@ -13913,8 +15268,8 @@ class PetWindow(QWidget):
         跟名字一样钉死：不参与拖动排序，菜单排过序也不会把它挤走。"""
         wi = MenuWallItem([(k, v[1]) for k, v in WALL_THEMES.items()],
                           self.wall_theme(), self.wall_alpha(), m)
-        wi.setToolTip("点两边箭头换背景主题（转到「不用背景墙」就是关掉）\n"
-                      "中间那条按住左右拖 = 背景透明度（10%~90%），松手就记住")
+        wi.setToolTip(TR("点两边箭头换背景主题（转到「不用背景墙」就是关掉）\n"
+                         "中间那条按住左右拖 = 背景透明度（10%~90%），松手就记住"))
         wa = QWidgetAction(m)
         wa.setDefaultWidget(wi)
         wa.setProperty("fixed", True)
@@ -13933,8 +15288,8 @@ class PetWindow(QWidget):
         同一个滑块只管菜单本身的不透明，跟背景墙那条各管各的；钉死，不许拖。"""
         wi = MenuWallItem(list(MENU_SKINS), self.menu_skin(),
                           max(0.10, min(0.90, self.menu_alpha())), m, off_label=None)
-        wi.setToolTip("点两边箭头换菜单皮肤（第一个是跟随系统）\n"
-                      "中间那条按住左右拖 = 菜单透明度（10%~90%），松手就记住")
+        wi.setToolTip(TR("点两边箭头换菜单皮肤（第一个是跟随系统）\n"
+                         "中间那条按住左右拖 = 菜单透明度（10%~90%），松手就记住"))
         wa = QWidgetAction(m)
         wa.setDefaultWidget(wi)
         wa.setProperty("fixed", True)
@@ -14045,7 +15400,7 @@ class PetWindow(QWidget):
             if gi is not None:
                 gi.text = self.pet_name()
                 gi.setMinimumWidth(gi.fontMetrics().horizontalAdvance(gi.text) + 30)
-                gi.setToolTip("它现在叫「%s」——点一下就能改名" % self.pet_name())
+                gi.setToolTip(TR("它现在叫「%s」——点一下就能改名") % self.pet_name())
                 gi.update()
         except Exception:
             pass
@@ -14057,7 +15412,7 @@ class PetWindow(QWidget):
         latest = str(getattr(self, "_latest_ver", "") or "")
         new = bool(latest) and ver_newer(latest, APP_VERSION)
         target = latest if new else next_version(APP_VERSION)
-        text = ("▲ 版本 v%s" % latest) if new else ("版本 v%s" % APP_VERSION)
+        text = ("▲ " if new else "") + (TR("版本 v%s") % (latest if new else APP_VERSION))
         if new:
             dot = self._asset_dot(target)   # "ok"=绿（点得动） / "no"=红（点了不动） / ""=还没嗅到
         else:
@@ -14100,8 +15455,8 @@ class PetWindow(QWidget):
             gi2.center_text = True
             gi2.marquee = False
             gi2.dot = "ok"
-            gi2.setToolTip("自测包（v%s 同版本，文件名 MOCOAI_v%s%s.exe）：点一下去下它，"
-                           "装完版本号不变，专门用来验更新链路" % (tver, tver, TEST_SUFFIX))
+            gi2.setToolTip(TR("自测包（v%s 同版本，文件名 MOCOAI_v%s%s.exe）：点一下去下它，"
+                           "装完版本号不变，专门用来验更新链路") % (tver, tver, TEST_SUFFIX))
             wa2 = QWidgetAction(m)
             wa2.setDefaultWidget(gi2)
             wa2.setProperty("fixed", True)
@@ -14137,9 +15492,9 @@ class PetWindow(QWidget):
         from PySide6.QtWidgets import QMessageBox
         if not ok:
             box = QMessageBox(self)
-            box.setWindowTitle("更新")
+            box.setWindowTitle(TR("更新"))
             box.setIcon(QMessageBox.Warning)
-            box.setText("自己下没成功：%s" % str(info)[:120])
+            box.setText(TR("自己下没成功：%s") % str(info)[:120])
             box.setInformativeText("要改用浏览器下吗？")
             b_web = box.addButton("用浏览器下载", QMessageBox.AcceptRole)
             b_copy = box.addButton("复制地址", QMessageBox.ActionRole)
@@ -14156,9 +15511,9 @@ class PetWindow(QWidget):
             return
         path = str(info)
         box = QMessageBox(self)
-        box.setWindowTitle("装 v%s" % ver)
+        box.setWindowTitle(TR("装 v%s") % ver)
         box.setIcon(QMessageBox.Question)
-        box.setText("v%s 的安装包下好了。" % ver)
+        box.setText(TR("v%s 的安装包下好了。") % ver)
         box.setInformativeText("点「立即安装」我就先退出，安装包约 10 秒后自己起来，一路默认值装完就完事；"
                                "选「普通安装」你自己点下一步。")
         b_auto = box.addButton("立即安装（不用点下一步）", QMessageBox.AcceptRole)
@@ -14232,7 +15587,7 @@ class PetWindow(QWidget):
 
     def _sub_menu(self, parent, title):
         """建一个能拖着排序的子菜单（每层各自记自己的顺序）"""
-        sm = DragMenu(title, parent)
+        sm = DragMenu(TR(title), parent)
         sm.setProperty("mkey", title)
         try:
             sm.orderChanged.connect(self._on_menu_order)
@@ -14257,7 +15612,7 @@ class PetWindow(QWidget):
         row = MenuGlowItem(title, parent)
         row.marquee = False              # 静态就好，别一直在那儿转
         row.center_text = True
-        row.setToolTip("点一下展开「%s」" % title)
+        row.setToolTip(TR("点一下展开「%s」") % title)
         wa = QWidgetAction(parent)
         wa.setDefaultWidget(row)
         parent.addAction(wa)
@@ -14280,6 +15635,10 @@ class PetWindow(QWidget):
                     pass
             pos = w.mapToGlobal(w.rect().topRight()) + QPoint(-6, 0)
             self._sub_pop = sub
+            try:
+                self._localize_menu(sub)   # 二级菜单不挂在右键菜单树上，弹之前现翻一遍
+            except Exception:
+                pass
             sub.popup(pos)
         except Exception as e:
             dbg("二级菜单弹不出来：%r" % (e,))
@@ -14351,10 +15710,10 @@ class PetWindow(QWidget):
         m_v = self._sub_menu(m_sv, "声音（在用：%s）" % self._voice_label())
         self._build_voice_menu(m_v)
         m_v.addSeparator()
-        a_rate = m_v.addAction("语速（现在 %s，拖滑块调）…"
+        a_rate = m_v.addAction(TR("语速（现在 %s，拖滑块调）…")
                                % str(self.cfg.get("rate", "+8%")).replace("+0%", "0%"))
         a_rate.triggered.connect(self.open_rate_panel)
-        a_rate.setToolTip("拖动滑块调说话快慢，双击滑块面板关掉；下一句生效")
+        a_rate.setToolTip(TR("拖动滑块调说话快慢，双击滑块面板关掉；下一句生效"))
 
         m_click = self._sub_menu(m_sv, "敲键声")
         cur = self.cfg.get("kb_sound", "clicky")
@@ -14364,43 +15723,43 @@ class PetWindow(QWidget):
             act.setChecked(cur == key)
             act.triggered.connect(lambda _=False, k=key: self.set_kb_sound(k))
         m_click.addSeparator()
-        a_cv = m_click.addAction("音量…")
+        a_cv = m_click.addAction(TR("音量…"))
         a_cv.triggered.connect(self.ask_kb_vol)
-        a_pv = m_click.addAction("琴声音量…")
+        a_pv = m_click.addAction(TR("琴声音量…"))
         a_pv.triggered.connect(self.ask_piano_vol)
-        a_pv.setToolTip("琴声单独的音量；默认 0.30（= 原来的 30%），嫌吵就再调小")
-        a_ins = m_click.addAction("立即响应（按下就响）")
+        a_pv.setToolTip(TR("琴声单独的音量；默认 0.30（= 原来的 30%），嫌吵就再调小"))
+        a_ins = m_click.addAction(TR("立即响应（按下就响）"))
         a_ins.setCheckable(True)
         a_ins.setChecked(bool(self.cfg.get("kb_instant", True)))
         a_ins.triggered.connect(lambda c=False: self.set_kb_instant(bool(c)))
-        a_ins.setToolTip("开：每一下都当场发声，不合并、不排队；关：连击做 60ms 平滑")
+        a_ins.setToolTip(TR("开：每一下都当场发声，不合并、不排队；关：连击做 60ms 平滑"))
 
         # 「口型灵敏度」这个三级目录整块撤掉了（2026-12-15）：嘴跟不跟着说话、要不要对口型、
         # 框嘴/点嘴这些函数都还在（小键盘 0 照样能开对口型），只是菜单里不再挂这一层，
         # 菜单从「声音与口型」直接到「双手跟着敲键盘」，少点一层
         m_sv.addSeparator()
         # 「修口型」从原来的「形象与外观」搬进来（2026-12-15）：跟口型相关的都在这儿
-        a_fix = m_sv.addAction("修口型：让嘴部对齐")
+        a_fix = m_sv.addAction(TR("修口型：让嘴部对齐"))
         a_fix.triggered.connect(self.ask_mouth_calib)
-        a_fix.setToolTip("换形象后嘴型对不上，就用这个把嘴框住重新对一次（最准的那个）")
-        a_hands = m_sv.addAction("双手跟着敲键盘")
+        a_fix.setToolTip(TR("换形象后嘴型对不上，就用这个把嘴框住重新对一次（最准的那个）"))
+        a_hands = m_sv.addAction(TR("双手跟着敲键盘"))
         a_hands.setCheckable(True)
         a_hands.setChecked(bool(self.cfg.get("hands_tap", True)))
         a_hands.triggered.connect(self.toggle_hands_tap)
-        a_amp = m_sv.addAction("抬手幅度…")
+        a_amp = m_sv.addAction(TR("抬手幅度…"))
         a_amp.triggered.connect(self.ask_hands_amp)
-        a_live = m_sv.addAction("飘字跟随真实键盘")
+        a_live = m_sv.addAction(TR("飘字跟随真实键盘"))
         a_live.setCheckable(True)
         a_live.setChecked(bool(self.cfg.get("keys_live", True)))
         a_live.triggered.connect(self.toggle_keys_live)
-        a_kbmap = m_sv.addAction("字母从键盘键帽上冒出")
+        a_kbmap = m_sv.addAction(TR("字母从键盘键帽上冒出"))
         a_kbmap.setCheckable(True)
         a_kbmap.setChecked(bool(self.cfg.get("keys_keyboard", True)))
         a_kbmap.triggered.connect(self.toggle_keys_keyboard)
-        a_note = m_sv.addAction("字母变成音符（飘 ♪ ♫）")
+        a_note = m_sv.addAction(TR("字母变成音符（飘 ♪ ♫）"))
         a_note.setCheckable(True)
         a_note.setChecked(bool(self.cfg.get("keys_notes", False)))
-        a_note.setToolTip("打出来的字不再飘字母，而是按这个键的音高飘音符；配「琴声」最像弹琴")
+        a_note.setToolTip(TR("打出来的字不再飘字母，而是按这个键的音高飘音符；配「琴声」最像弹琴"))
         a_note.triggered.connect(self.toggle_keys_notes)
 
         # ---- 「形象与外观」这层撤了（2026-12-15）：下面这些都升到一级，功能一个不少 ----
@@ -14441,7 +15800,7 @@ class PetWindow(QWidget):
         m_ai = self._sub_row(m, "AI 对话")         # 居中显示（用户要求）
         # 「呼出聊天窗（小键盘 .）」这条删了（2026-12-16 用户要求）：一级菜单已经有
         # 带跑马灯的「AI聊天窗（小键盘.）」，小键盘点号也能直接开，这里重复占一行没意义
-        a_ais = m_ai.addAction("回答念出来")
+        a_ais = m_ai.addAction(TR("回答念出来"))
         a_ais.setCheckable(True)
         a_ais.setChecked(bool(self.cfg.get("ai_speak", True)))
         a_ais.triggered.connect(self.toggle_ai_speak)
@@ -14450,44 +15809,44 @@ class PetWindow(QWidget):
         # 合成一组 6 条（这几条挨在一起，不再被分隔线或旧顺序拆开）。整行就是总闸；
         # 关着＝物理隔绝（剪贴板一个字都不读），下面五条灰掉；开总闸后还要各自再打钩。
         self.clip_sw = MenuSwitchItem("AI剪切板", bool(self.cfg.get("clip_on")), m_ai)
-        self.clip_sw.setToolTip("总闸，默认关。关着的时候剪贴板一个字都不读，"
+        self.clip_sw.setToolTip(TR("总闸，默认关。关着的时候剪贴板一个字都不读，"
                                 "下面翻译 / 划词 / 念出来 / 同语种发 AI 全部停用；"
                                 "打开之后还要各自再打钩才生效。"
-                                "存下来的原文和译文在程序目录的「AI剪切板」文件夹")
+                                "存下来的原文和译文在程序目录的「AI剪切板」文件夹"))
         wa_clip = QWidgetAction(m_ai)
         wa_clip.setDefaultWidget(self.clip_sw)
         m_ai.addAction(wa_clip)
         self.clip_sw.toggled.connect(self.toggle_clip_on)
         clip_on = bool(self.cfg.get("clip_on"))
 
-        a_tr = m_ai.addAction("剪贴板外语自动翻译")
+        a_tr = m_ai.addAction(TR("剪贴板外语自动翻译"))
         a_tr.setCheckable(True)
         a_tr.setChecked(bool(self.cfg.get("clip_trans", True)))
         a_tr.setEnabled(clip_on)          # 总闸关着：灰掉，勾也勾不动
         a_tr.triggered.connect(self.toggle_clip_trans)
-        a_tr.setToolTip("复制到剪贴板的文字如果不是界面语言，自动弹窗翻成界面语言")
-        a_trn = m_ai.addAction("翻译剪贴板（现在就翻）")
+        a_tr.setToolTip(TR("复制到剪贴板的文字如果不是界面语言，自动弹窗翻成界面语言"))
+        a_trn = m_ai.addAction(TR("翻译剪贴板（现在就翻）"))
         a_trn.setEnabled(clip_on)
         a_trn.triggered.connect(lambda: self.translate_clip())
-        a_trn.setToolTip("不用等它自动判断，直接把剪贴板里的内容翻成界面语言")
-        a_sel = m_ai.addAction("划词翻译（选中停1秒自动翻）")
+        a_trn.setToolTip(TR("不用等它自动判断，直接把剪贴板里的内容翻成界面语言"))
+        a_sel = m_ai.addAction(TR("划词翻译（选中停1秒自动翻）"))
         a_sel.setCheckable(True)
         a_sel.setChecked(bool(self.cfg.get("select_trans", True)))
         a_sel.setEnabled(clip_on)
         a_sel.triggered.connect(self.toggle_sel_trans)
-        a_sel.setToolTip("在任何软件里拖选一段外文，停 1 秒不动，自动复制并翻成界面语言")
-        a_ts = m_ai.addAction("翻译结果直接念出来（不弹窗）")
+        a_sel.setToolTip(TR("在任何软件里拖选一段外文，停 1 秒不动，自动复制并翻成界面语言"))
+        a_ts = m_ai.addAction(TR("翻译结果直接念出来（不弹窗）"))
         a_ts.setCheckable(True)
         a_ts.setChecked(bool(self.cfg.get("trans_speak_only", True)))
         a_ts.setEnabled(clip_on)
         a_ts.triggered.connect(self.toggle_trans_speak)
-        a_ts.setToolTip("勾上：翻完直接读出来，不弹小窗；取消：弹翻译小窗看文字")
-        a_cs = m_ai.addAction("剪贴板同语种：念出来就发给 AI")
+        a_ts.setToolTip(TR("勾上：翻完直接读出来，不弹小窗；取消：弹翻译小窗看文字"))
+        a_cs = m_ai.addAction(TR("剪贴板同语种：念出来就发给 AI"))
         a_cs.setCheckable(True)
         a_cs.setChecked(bool(self.cfg.get("clip_same_ask", True)))
         a_cs.setEnabled(clip_on)
         a_cs.triggered.connect(self.toggle_clip_same_ask)
-        a_cs.setToolTip("复制的是跟界面同一个语言时：先念一遍内容，再原样发给我，让我接着答")
+        a_cs.setToolTip(TR("复制的是跟界面同一个语言时：先念一遍内容，再原样发给我，让我接着答"))
         # 这 6 条绑成一组（用户要求）：AI剪切板 + 下面五条剪贴板功能，按这个顺序挨在一起，
         # 中间不插分隔线，也不许旧的拖动顺序把它们拆散
         try:
@@ -14503,30 +15862,30 @@ class PetWindow(QWidget):
             dbg("AI剪切板 分组没排上：%r" % (e,))
         m_ai.addSeparator()
 
-        a_key = m_ai.addAction("云端 KEY…（填 / 换智谱的 Key）")
+        a_key = m_ai.addAction(TR("云端 KEY…（填 / 换智谱的 Key）"))
         a_key.triggered.connect(lambda: self.ask_cloud())
-        a_key.setToolTip("填了它，底栏「云端」那几档才用得上；没填就一律用本机模型。"
-                         "窗里有去官网注册拿 Key 的链接")
+        a_key.setToolTip(TR("填了它，底栏「云端」那几档才用得上；没填就一律用本机模型。"
+                         "窗里有去官网注册拿 Key 的链接"))
         m_ai.addSeparator()
 
         m_srv = self._sub_menu(m_ai, "连接与设置")
-        a_aio = m_srv.addAction("服务地址…")
+        a_aio = m_srv.addAction(TR("服务地址…"))
         a_aio.triggered.connect(self.ask_ai_url)
         # 「给它起个名字…」「第一步：双击 启动AI大脑.bat」两条按用户要求删掉（2026-12-16）
-        a_ait2 = m_srv.addAction("测试连接")
+        a_ait2 = m_srv.addAction(TR("测试连接"))
         a_ait2.triggered.connect(self.test_ai)
-        a_aicl = m_srv.addAction("清空对话记忆")
+        a_aicl = m_srv.addAction(TR("清空对话记忆"))
         a_aicl.triggered.connect(self.clear_ai_hist)
 
         # 聊天助手（2026-12-16 用户要求）：一条切成两半——左半边是开关（默认关），
         # 右半边进「设置 ›」；左边关着时右边进不去，关掉的那一刻里面功能项也一并归零。
-        # 原来那条单独的「聊天助手（微信/QQ）」开关已删，不再占上面一行。
+        # 原来那条单独的「聊天助手」开关已删，不再占上面一行。
         m.addSeparator()
-        self.chat_sw = MenuSplitItem("聊天助手（微信/QQ）", bool(self.cfg.get("chat_watch_on")),
+        self.chat_sw = MenuSplitItem("聊天助手", bool(self.cfg.get("chat_watch_on")),
                                      "设置", m)
-        self.chat_sw.setToolTip("左半边：开＝盯着微信/QQ 窗口，来消息交给 AI（默认先问我一下）；"
+        self.chat_sw.setToolTip(TR("左半边：开＝盯着聊天软件窗口，来消息交给 AI（默认先问我一下）；"
                                 "默认关，关着完全不碰你的聊天窗口。"
-                                "右半边：设置（不用先开左边也能进去看，关着时里面全灰）")
+                                "右半边：设置（不用先开左边也能进去看，关着时里面全灰）"))
         wa_chatsw = QWidgetAction(m)
         wa_chatsw.setDefaultWidget(self.chat_sw)
         m.addAction(wa_chatsw)
@@ -14537,7 +15896,7 @@ class PetWindow(QWidget):
         m_chat = DragMenu("聊天助手 设置…", self)      # 用同一套镂空皮肤，看着跟别的菜单一致
         m_chat.setProperty("mkey", "聊天助手 设置…")
         self._chat_menu = m_chat
-        a_chhint = m_chat.addAction("左边那颗关着 —— 先打开，里面的功能才会亮")
+        a_chhint = m_chat.addAction(TR("左边那颗关着 —— 先打开，里面的功能才会亮"))
         a_chhint.setEnabled(False)
         self._chat_hint = a_chhint
         m_chat.addSeparator()
@@ -14545,14 +15904,14 @@ class PetWindow(QWidget):
         # 鼠标停在右半边也自动开（用户要「移过去就开」，不用一个个点）
         self.chat_sw.hovered.connect(self._open_chat_settings_safe)
         # 主开关已经升到一级了，这里不再重复放一份
-        a_boxv = m_chat.addAction("显示识别框（绿框＝我现在看的地方）")
+        a_boxv = m_chat.addAction(TR("显示识别框（绿框＝我现在看的地方）"))
         a_boxv.setCheckable(True)
         a_boxv.setChecked(bool(self.cfg.get("chat_box_show", True)))
         a_boxv.triggered.connect(self.toggle_chat_box_show)
-        m_chat.addAction("手动框选识别区域（不放心就拖一个）…").triggered.connect(self.pick_chat_box)
-        m_chat.addAction("取消手框（改回自动看截图找）").triggered.connect(self.clear_chat_box)
+        m_chat.addAction(TR("手动框选识别区域（不放心就拖一个）…")).triggered.connect(self.pick_chat_box)
+        m_chat.addAction(TR("取消手框（改回自动看截图找）")).triggered.connect(self.clear_chat_box)
         m_app = self._sub_menu(m_chat, "盯哪个软件")
-        a_auto = m_app.addAction("自动识别（推荐：前台哪个就盯哪个）")
+        a_auto = m_app.addAction(TR("自动识别（推荐：前台哪个就盯哪个）"))
         a_auto.setCheckable(True)
         a_auto.setChecked(self.cfg.get("chat_app", "auto") in ("auto", "", None))
         a_auto.triggered.connect(lambda _=False: (self.cfg.__setitem__("chat_app", "auto"),
@@ -14564,57 +15923,28 @@ class PetWindow(QWidget):
             act.setChecked(self.cfg.get("chat_app", "auto") == k)
             act.triggered.connect(lambda _=False, kk=k: (self.cfg.__setitem__("chat_app", kk),
                                                          save_cfg(self.cfg), self.toast(f"改盯 {CHAT_APPS[kk]}")))
-        a_chmode = m_chat.addAction("自动回复（不用我确认就发）")
+        a_chmode = m_chat.addAction(TR("自动回复（不用我确认就发）"))
         a_chmode.setCheckable(True)
         a_chmode.setChecked(bool(self.cfg.get("chat_auto", False)))
         a_chmode.triggered.connect(lambda c: (self.cfg.__setitem__("chat_auto", bool(c)), save_cfg(self.cfg),
                                               self.toast("自动回复已开" if c else "改回先问我一下")))
-        a_chdec = m_chat.addAction("自动回复时说明「主人不在」")
+        a_chdec = m_chat.addAction(TR("自动回复时说明「主人不在」"))
         a_chdec.setCheckable(True)
         a_chdec.setChecked(bool(self.cfg.get("chat_declare", True)))
         a_chdec.triggered.connect(lambda c: (self.cfg.__setitem__("chat_declare", bool(c)), save_cfg(self.cfg)))
-        a_chsign = m_chat.addAction("回复末尾加「--%s」" % (self.cfg.get("ai_name") or "MOCO"))
+        a_chsign = m_chat.addAction(TR("回复末尾加「--%s」") % (self.cfg.get("ai_name") or "MOCO"))
         a_chsign.setCheckable(True)
         a_chsign.setChecked(bool(self.cfg.get("chat_sign", True)))
         a_chsign.triggered.connect(lambda c: (self.cfg.__setitem__("chat_sign", bool(c)), save_cfg(self.cfg),
                                               self.toast("回复会带署名" if c else "回复不带署名了")))
-        a_chcl = m_chat.addAction("回复后收窗时间…")
+        a_chcl = m_chat.addAction(TR("回复后收窗时间…"))
         a_chcl.triggered.connect(self.ask_chat_close_min)
-        a_chcf = m_chat.addAction("现在看一眼（试识别）")
+        a_chcf = m_chat.addAction(TR("现在看一眼（试识别）"))
         a_chcf.triggered.connect(self.test_chat_once)
-        a_chst = m_chat.addAction("第一步：把聊天窗口打开、别最小化")
+        a_chst = m_chat.addAction(TR("第一步：把聊天窗口打开、别最小化"))
         a_chst.setEnabled(False)
         m_chat.addSeparator()
-        # ---- 弹幕助手（收在聊天助手里，先灰着）----
-        m_dm = self._sub_menu(m_chat, "弹幕助手（还没测通，先关着）")
-        m_dm.setEnabled(False)      # 用户还没测试，入口先灰掉，别误点
-        a_dm = m_dm.addAction("开着：认出新弹幕就回答")
-        a_dm.setCheckable(True)
-        a_dm.setChecked(bool(self.cfg.get("danmu_on")))
-        a_dm.triggered.connect(self.toggle_danmu)
-        a_dmr = m_dm.addAction("框选弹幕区域…")
-        a_dmr.triggered.connect(self.pick_danmu_rect)
-        a_dms = m_dm.addAction("继续扫描")
-        a_dms.setCheckable(True)
-        a_dms.setChecked(bool(self.cfg.get("danmu_scan_on", True)))
-        a_dms.triggered.connect(self.toggle_danmu_scan)
-        a_dmq = m_dm.addAction("只回答像问题的弹幕")
-        a_dmq.setCheckable(True)
-        a_dmq.setChecked(bool(self.cfg.get("danmu_only_q", True)))
-        a_dmq.triggered.connect(self.toggle_danmu_only_q)
-        a_dmg = m_dm.addAction("回答间隔…")
-        a_dmg.triggered.connect(self.ask_danmu_gap)
-        a_dmi = m_dm.addAction("扫描频率…")
-        a_dmi.triggered.connect(self.ask_danmu_interval)
-        a_dmt = m_dm.addAction("现在认一次（试识别）")
-        a_dmt.triggered.connect(self.test_danmu_once)
-        a_dmst = m_dm.addAction("待答队列 %d 条" % len(self.danmu_queue))
-        a_dmst.setEnabled(False)
-        a_dmgif = m_dm.addAction("刷礼物就道谢（不用模型）")
-        a_dmgif.setCheckable(True)
-        a_dmgif.setChecked(bool(self.cfg.get("danmu_gift", True)))
-        a_dmgif.triggered.connect(lambda c: (self.cfg.__setitem__("danmu_gift", bool(c)), save_cfg(self.cfg)))
-        a_bub = m_chat.addAction("回答时嘴边弹对话气泡")
+        a_bub = m_chat.addAction(TR("回答时嘴边弹对话气泡"))
         a_bub.setCheckable(True)
         a_bub.setChecked(bool(self.cfg.get("bubble_on", True)))
         a_bub.triggered.connect(self.toggle_bubble)
@@ -14628,7 +15958,7 @@ class PetWindow(QWidget):
         # ---- 开机启动（一级，单键开关；原来「启动与系统」整层已撤）----
         gi_boot = MenuSwitchItem("开机启动", self.autostart_on(), m)
         gi_boot.center_text = True                                # 居中显示（用户要求）
-        gi_boot.setToolTip("开 = 开机自动出现；关 = 手动打开（只挂在当前用户的启动项，不写系统目录）")
+        gi_boot.setToolTip(TR("开 = 开机自动出现；关 = 手动打开（只挂在当前用户的启动项，不写系统目录）"))
         wa_boot = QWidgetAction(m)
         wa_boot.setDefaultWidget(gi_boot)
         m.addAction(wa_boot)
@@ -14659,8 +15989,8 @@ class PetWindow(QWidget):
         # ---- 两个一级开关：本地（左半＝自带大脑，右半＝OLLAMA，各管各的）、联网 ----
         _lo, _ol = (not LOCAL_OFF["on"]), (not OLLAMA_OFF["on"])
         gd = MenuDualSwitchItem("本地", _lo, "OLLAMA", _ol, m)
-        gd.setToolTip("左半「本地」只管本机大脑 Qwen，右半「OLLAMA」只管 ollama；"
-                      "两边各点各的，互不干扰。中间那个小红方块 = 两边一起关")
+        gd.setToolTip(TR("左半「本地」只管本机大脑 Qwen，右半「OLLAMA」只管 ollama；"
+                      "两边各点各的，互不干扰。中间那个小红方块 = 两边一起关"))
         wa_local = QWidgetAction(m)
         wa_local.setDefaultWidget(gd)
         m.addAction(wa_local)
@@ -14687,8 +16017,8 @@ class PetWindow(QWidget):
 
         gi_net = MenuSwitchItem("联网", bool(net_on()), m)
         gi_net.center_text = True                     # 就两个字，居中显示；右边照样留「开 / 关」
-        gi_net.setToolTip("联网：开 = 云端、在线语音、天气、更新都能用；关 = 一律不出网。"
-                          "开和关都要点两下（防误触）")
+        gi_net.setToolTip(TR("联网：开 = 云端、在线语音、天气、更新都能用；关 = 一律不出网。"
+                          "开和关都要点两下（防误触）"))
         wa_net = QWidgetAction(m)
         wa_net.setDefaultWidget(gi_net)
         m.addAction(wa_net)
@@ -14744,7 +16074,7 @@ class PetWindow(QWidget):
         # ---- 语言（一级一行：◀ 左两个 现在 右两个 ▶，没有二级菜单）----
         gl = MenuLangItem([("zh", "中文"), ("hant", "繁體中文"), ("en", "English"),
                            ("ja", "日本語"), ("ko", "한국어")], lang_get(), m)
-        gl.setToolTip("点两边的箭头换语言；直接点旁边的字也行")
+        gl.setToolTip(TR("点两边的箭头换语言；直接点旁边的字也行"))
         wa_lg = QWidgetAction(m)
         wa_lg.setDefaultWidget(gl)
         wa_lg.setProperty("mkey", "语言 Language")
@@ -14761,11 +16091,11 @@ class PetWindow(QWidget):
 
         # ---- 菜单自己也能改：排过顺序的话，给一条一键还原 ----
         if (self.cfg.get("menu_order") or {}):
-            a_rst = m.addAction("还原菜单顺序（拖动排过的话）")
+            a_rst = m.addAction(TR("还原菜单顺序（拖动排过的话）"))
             a_rst.triggered.connect(self.reset_menu_order)
 
         m.addSeparator()
-        a_quit = m.addAction("退出")
+        a_quit = m.addAction(TR("退出"))
         a_quit.triggered.connect(self.quit_app)
         # 「AI 对话」这一层的旧顺序不再套用：不然那 6 条剪贴板功能会被甩到最下面去
         try:
@@ -14828,39 +16158,8 @@ class PetWindow(QWidget):
             dbg("排序提示出不来：" + traceback.format_exc()[-200:])
 
     def _localize_menu(self, menu):
-        """按当前语言把菜单里显示的中文换成译文。只动文字，不动逻辑。"""
-        try:
-            if lang_get() == "zh":
-                return menu
-            for act in menu.actions():
-                if act.isSeparator():
-                    continue
-                sub = act.menu()
-                if sub is not None:
-                    act.setText(TR(act.text()))
-                    self._localize_menu(sub)
-                else:
-                    act.setText(TR(act.text()))
-                    tip = act.toolTip()
-                    if tip:
-                        act.setToolTip(TR(tip))
-                    # 自带小部件的条目（聊天窗 / 两个开关）文字在控件里，单独换
-                    try:
-                        if isinstance(act, QWidgetAction):
-                            w = act.defaultWidget()
-                            if isinstance(w, MenuGlowItem) and w.text:
-                                w.text = TR(w.text)
-                                w.setMinimumWidth(w.fontMetrics().horizontalAdvance(w.text) + 30)
-                                w.update()
-                            elif isinstance(w, MenuSwitchItem) and w.text:
-                                w.text = TR(w.text)
-                                w.setMinimumWidth(w.fontMetrics().horizontalAdvance(w.text) + 64)
-                                w.update()
-                    except Exception:
-                        pass
-        except Exception:
-            dbg("菜单翻译出错：" + traceback.format_exc()[-200:])
-        return menu
+        """按当前语言把菜单里显示的中文换成译文（一级 / 二级 / 三级全都走模块级那个）。"""
+        return localize_menu_tree(menu)
 
     def set_lang(self, code):
         """右键菜单：切界面语言（中文 / 繁體中文 / English / 日本語 / 한국어）"""
@@ -14879,6 +16178,26 @@ class PetWindow(QWidget):
         try:
             if getattr(self, "tray", None) is not None:
                 self.tray.setToolTip(TR("桌面形象（右键菜单）"))
+        except Exception:
+            pass
+        # 已经开着的窗口跟着换字（检测面板这类常驻窗口自己不会重建）
+        try:
+            import sys as _sys
+            _ec = _sys.modules.get("env_check")
+            if _ec is not None:
+                _ec.retranslate_open()
+        except Exception:
+            pass
+        try:
+            d = getattr(self, "_env_dlg", None)
+            if d is not None and hasattr(d, "retranslate"):
+                d.retranslate()
+        except Exception:
+            pass
+        try:
+            cp = getattr(self, "chat_panel", None)
+            if cp is not None and hasattr(cp, "retranslate"):
+                cp.retranslate()
         except Exception:
             pass
         dbg("设置：语言 → %s" % code)
@@ -14951,9 +16270,9 @@ class PetWindow(QWidget):
         from PySide6.QtWidgets import QMessageBox
         try:
             box = QMessageBox(self)
-            box.setWindowTitle("云端要联网")
+            box.setWindowTitle(TR("云端要联网"))
             box.setIcon(QMessageBox.Question)
-            box.setText("现在「联网」是关着的，云端用不上。")
+            box.setText(TR("现在「联网」是关着的，云端用不上。"))
             box.setInformativeText("要现在打开联网、切到云端吗？不想联网就继续用本地的。")
             b_yes = box.addButton("打开联网", QMessageBox.AcceptRole)
             b_no = box.addButton("先用本地", QMessageBox.RejectRole)
@@ -15253,7 +16572,7 @@ class PetWindow(QWidget):
             self._rain_timer = t
         t.start(600)                           # 人物拖动时墙跟着挪
         if not silent:
-            self.toast("背景墙：%s" % WALL_THEMES[theme][1])
+            self.toast(TR("背景墙：%s") % TR(WALL_THEMES[theme][1]))
 
     def toggle_snow_wall(self, checked=False):
         """老接口：开＝雪花，关＝收（菜单里已经换成主题列表了）"""
@@ -15407,13 +16726,13 @@ class PetWindow(QWidget):
         self.speak("好，以后天气按%s报～" % name.replace("市", ""))
         return True
 
-    def chat_send(self, text, heard=False, mode="chat"):
-        """把一句话交给本地模型，回答念出来（mode=danmu 时用的是弹幕人设和另一套记忆）
+    def chat_send(self, text, heard=False):
+        """把一句话交给本地模型，回答念出来
         返回 True 表示已接手（调用方别再把忙旗子抹掉）"""
         text = (text or "").strip()
         if not text:
             return False
-        if mode != "danmu" and self._try_set_city(text):
+        if self._try_set_city(text):
             return False
         if (self.cfg.get("ai_mode", "local") == "cloud"
                 and not (self.cfg.get("ai_cloud_key") or "").strip()):
@@ -15431,33 +16750,29 @@ class PetWindow(QWidget):
         self.ai_busy = True
         self._ai_busy_at = time.time()
         self._chat_thinking(True)        # 开始想：聊天框转跑马灯
-        if mode != "danmu":
-            self._chat_log_append("我", text)
+        self._chat_log_append("我", text)
         if heard:
             self.sig_toast.emit("你说：" + text)
-        threading.Thread(target=self._chat_request, args=(text, mode), daemon=True).start()
+        threading.Thread(target=self._chat_request, args=(text,), daemon=True).start()
         return True
 
-    def _chat_request(self, text, mode="chat"):
-        hist = self.danmu_hist if mode == "danmu" else self.ai_hist
+    def _chat_request(self, text):
+        hist = self.ai_hist
         try:
             self.sig_toast.emit("嗯…让我想想")
             hist.append({"role": "user", "content": text})
             turns = max(1, int(self.cfg.get("ai_turns", 6) or 6))
             del hist[:-turns * 2]
-            long_ask = wants_long_reply(text) and mode != "danmu"
-            persona = DANMU_PERSONA if mode == "danmu" else self.persona_text()
+            long_ask = wants_long_reply(text)
+            persona = self.persona_text()
             if self.cfg.get("ai_mode") == "local":
                 persona += NO_THINK_HINT
             if long_ask:
                 persona += LONG_HINT
             msgs = [{"role": "system", "content": persona}] + list(hist)
-            if mode == "danmu":
-                mx = 60
-            else:
-                mx = int(self.cfg.get("ai_max_tokens", 700) or 700)
-                if long_ask:
-                    mx = max(mx, 2600)     # 写故事/列步骤：给足额度，别半路被砍
+            mx = int(self.cfg.get("ai_max_tokens", 700) or 700)
+            if long_ask:
+                mx = max(mx, 2600)     # 写故事/列步骤：给足额度，别半路被砍
             wx = weather_reply(text, self.cfg.get("city") or "")
             if wx:
                 ok, reply = True, wx
@@ -15495,8 +16810,7 @@ class PetWindow(QWidget):
                 # 长回答别整篇念（五百字要念三分钟），念开头，全文留在聊天窗
                 self.speak(reply if len(reply) <= 160
                            else reply[:150] + "……太长了，剩下的写在聊天窗里")
-            if mode != "danmu":
-                self.sig_chat.emit(self.chat_who(), reply)
+            self.sig_chat.emit(self.chat_who(), reply)
             self.sig_toast.emit(reply)
         finally:
             self.ai_busy = False
@@ -16139,9 +17453,9 @@ class PetWindow(QWidget):
         import chat_helper as ch
         win = self.chat_target()
         if not win:
-            self.toast("没找到聊天软件窗口：把微信/QQ 打开、别最小化")
+            self.toast("没找到聊天软件窗口：把微信/QQ/Telegram/WhatsApp 打开、别最小化")
             return
-        area = ch.chat_area(win["hwnd"], win["rect"])
+        area = ch.chat_area(win["hwnd"], win["rect"], win.get("app") or "")
         if not area:
             self.toast("取不到聊天区域，窗口是不是太小/最小化了")
             return
@@ -17386,8 +18700,8 @@ class PetWindow(QWidget):
             lm = (self.cfg.get("local_model") or "qwen")
             om = (self.cfg.get("ollama_model") or "qwen2.5:1.5b")
             gd.setToolTip(
-                "左半 本地（本机大脑 Qwen%s）：%s；右半 OLLAMA（%s）：%s。"
-                "两半各点各的、互不干扰；同一时刻 11434 端口只放得下一个，起一个会顶掉另一个"
+                TR("左半 本地（本机大脑 Qwen%s）：%s；右半 OLLAMA（%s）：%s。"
+                "两半各点各的、互不干扰；同一时刻 11434 端口只放得下一个，起一个会顶掉另一个")
                 % ((" %s" % lm) if lo else "", "开" if lo else "关",
                    om, "开" if ol else "关"))
         gn = getattr(self, "_sw_net", None)
@@ -17397,11 +18711,11 @@ class PetWindow(QWidget):
             if bool(getattr(self, "_net_armed", False)):
                 gn.set_state_text("确认？", warn=True)
                 pend = getattr(self, "_net_pending", None)
-                gn.setToolTip("再点一下才真的%s联网（2 秒多内有效；不点就自动收回）"
+                gn.setToolTip(TR("再点一下才真的%s联网（2 秒多内有效；不点就自动收回）")
                               % ("打开" if pend else "关掉"))
             else:
                 gn.set_state_text("")
-                gn.setToolTip("现在：%s。开/关都要点两下（防误触）" % ("联网中" if n else "已断网"))
+                gn.setToolTip(TR("现在：%s。开/关都要点两下（防误触）") % ("联网中" if n else "已断网"))
 
     def _on_eng_done(self):
         """切换跑完了（成功或失败）：清掉中间态，按真实结果重新显示"""
@@ -18086,10 +19400,12 @@ class PetWindow(QWidget):
         """
         sm = getattr(self, "_chat_menu", None)
         if sm is None or self.chat_sw is None:
+            dbg("聊天助手入口：菜单还没建（chat_sw=%r menu=%r）" % (self.chat_sw, sm))
             self.toast("聊天助手设置菜单没建起来，右键重新开一次菜单", 3500)
             return
         try:
             if sm.isVisible():
+                dbg("聊天助手入口：设置菜单已经开着，忽略这次")
                 return
         except Exception:
             self._chat_menu = None
@@ -18103,6 +19419,9 @@ class PetWindow(QWidget):
 
         def _go():
             try:
+                dbg("聊天助手入口：准备弹出 @%s（root=%r 开着=%s）"
+                    % (pos, root, bool(self.cfg.get("chat_watch_on"))))
+                self._localize_menu(sm)          # 设置菜单也要跟着语言走（它不在右键菜单树里）
                 _on = bool(self.cfg.get("chat_watch_on"))
                 _hint = getattr(self, "_chat_hint", None)
                 if _hint is not None:
@@ -18111,10 +19430,37 @@ class PetWindow(QWidget):
                     for _a in sm.actions():
                         if not _a.isSeparator():
                             _a.setEnabled(False)     # 总闸关着：能看不能点
-                sm.popup(pos)                        # popup 比 exec 宽容：不会卡住、失败也能看见
+                else:
+                    # 上次关着打开过一次，里面全被禁用了；这次开着进来要重新亮起来
+                    for _a in sm.actions():
+                        if not _a.isSeparator():
+                            _a.setEnabled(True)
+                    if _hint is not None:
+                        _hint.setEnabled(False)
+                # 桌宠本体是置顶窗口：菜单要是不够「上层」，就会被压在人物底下，
+                # 看着像没弹出来、点也点不到。先给它抬到置顶层。
+                try:
+                    sm.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+                except Exception:
+                    pass
+                sm.adjustSize()
+                _g = (sm.screen() or QApplication.primaryScreen()).availableGeometry()
+                _w, _h = sm.width(), sm.height()
+                _x = min(pos.x(), _g.right() - _w - 6)
+                _y = min(pos.y(), _g.bottom() - _h - 6)
+                _x = max(_g.left() + 6, _x)
+                _y = max(_g.top() + 6, _y)
+                try:
+                    # 再躲开桌宠本人：蹲在屏幕右边时，菜单正好压在人物身上
+                    if QRect(_x, _y, _w, _h).intersects(self.frameGeometry()):
+                        _x = max(_g.left() + 6, self.frameGeometry().left() - _w - 12)
+                except Exception:
+                    pass
+                sm.popup(QPoint(_x, _y))
+                sm.fit_on_screen()                   # 桌宠蹲屏幕右边时，别让菜单后半截跑出屏幕
                 sm.raise_()
                 sm.activateWindow()
-                dbg("聊天助手设置已弹出 @%s" % (pos,))
+                dbg("聊天助手设置已弹出 @%s -> %s" % (pos, sm.pos()))
             except Exception as e:
                 dbg("聊天助手设置弹不出来：%r" % (e,))
                 self.toast("聊天助手设置弹不出来：%r" % (e,), 4000)
@@ -18135,12 +19481,11 @@ class PetWindow(QWidget):
             self.toast("聊天助手入口异常：%r" % (e,), 4000)
 
     def _chat_settings_all_off(self):
-        """一级开关一关，里面也全关：自动回复 / 署名 / 识别框 / 气泡 / 弹幕这些一并归零。
+        """一级开关一关，里面也全关：自动回复 / 署名 / 识别框 / 气泡这些一并归零。
 
         「盯哪个软件」「回复后收窗时间」属于选项不是开关，保留不动，下次打开不用重设。
         """
-        keys = ("chat_auto", "chat_declare", "chat_sign", "chat_box_show",
-                "bubble_on", "danmu_on", "danmu_scan_on", "danmu_only_q", "danmu_gift")
+        keys = ("chat_auto", "chat_declare", "chat_sign", "chat_box_show", "bubble_on")
         hit = [k for k in keys if self.cfg.get(k)]
         if not hit:
             return False
@@ -18201,24 +19546,58 @@ class PetWindow(QWidget):
         if checked:
             win = self.chat_target()
             if not win:
-                # 没找到窗口就别假装开着：开关自己弹回去，配置也改回关
-                self.cfg["chat_watch_on"] = False
-                save_cfg(self.cfg)
-                try:
-                    self.chat_sw.set_on(False)
-                except Exception:
-                    pass
-                self.toast("没找到聊天软件窗口：把微信/QQ 打开、别最小化，再试一次")
+                # 找不到窗口不再偷偷弹回关（用户看着就是「点了没亮」）：
+                # 开关就留在开着，等聊天软件一开自己接上去。
+                self.toast("聊天软件还没开（微信/QQ/Telegram/WhatsApp）：开起来我就自动开始盯（先别最小化）", 5000)
+                self._chat_wait_for_win()
             else:
                 self.toast(f"开始盯着「{self.chat_app_name()}」窗口（默认先给你确认）")
                 self.chat_seen = set()
                 self.chat_tick()
         else:
+            t = getattr(self, "_chat_wait_tm", None)
+            if t is not None and t.isActive():
+                t.stop()
             # 关 = 全关（用户要求）：设置里那些功能项也一起归零，右半边也进不去了
             if self._chat_settings_all_off():
-                self.toast("已停止盯聊天窗口：自动回复 / 署名 / 识别框 / 气泡 / 弹幕也一起关了")
+                self.toast("已停止盯聊天窗口：自动回复 / 署名 / 识别框 / 气泡也一起关了")
             else:
                 self.toast("已停止盯聊天窗口")
+
+    def _chat_wait_for_win(self):
+        """开关开着但还没找到窗口：每 3 秒看一眼，微信/QQ 一起来就自动接上"""
+        t = getattr(self, "_chat_wait_tm", None)
+        if t is None:
+            t = QTimer(self)
+            t.setInterval(3000)
+            t.timeout.connect(self._chat_wait_tick)
+            self._chat_wait_tm = t
+        if not t.isActive():
+            t.start()
+
+    def _chat_wait_tick(self):
+        t = getattr(self, "_chat_wait_tm", None)
+        if not self.cfg.get("chat_watch_on"):
+            if t is not None:
+                t.stop()
+            return
+        win = None
+        try:
+            win = self.chat_target()
+        except Exception:
+            win = None
+        if not win:
+            return
+        if t is not None:
+            t.stop()
+        dbg("聊天助手：等到窗口了（%s）" % (win.get("app") or ""))
+        try:
+            self.chat_sw.set_on(True)
+        except Exception:
+            pass
+        self.toast(f"找到「{self.chat_app_name()}」了，开始盯", 3500)
+        self.chat_seen = set()
+        self.chat_tick()
 
     def _prime_chat_seen(self):
         """开机/开盯先认一遍屏幕上的旧消息，别把历史消息当成新消息自动回出去"""
@@ -18227,7 +19606,7 @@ class PetWindow(QWidget):
                 import chat_helper as ch
                 win = self.chat_target()
                 if not win:
-                    self.sig_toast.emit("聊天助手：没找到聊天窗口（打开微信/QQ 再试）")
+                    self.sig_toast.emit("聊天助手：没找到聊天窗口（打开微信/QQ/Telegram/WhatsApp 再试）")
                     return
                 area, custom = self._chat_area_now(win)
                 if not area:
@@ -18383,7 +19762,7 @@ class PetWindow(QWidget):
             if auto and auto[2] > 80 and auto[3] > 50:
                 return tuple(auto), True
         import chat_helper as ch
-        return ch.chat_area(win["hwnd"], win["rect"]), False
+        return ch.chat_area(win["hwnd"], win["rect"], win.get("app") or ""), False
 
     def _chat_grab(self, win, area, custom):
         """截识别区域：框在聊天窗口里就走 PrintWindow（被挡住也能读），否则直接抓屏"""
@@ -19017,210 +20396,6 @@ class PetWindow(QWidget):
         self.cfg["ai_speak"] = bool(checked)
         save_cfg(self.cfg)
 
-    # ---------------- 弹幕助手 ---------------- #
-    def toggle_danmu(self, checked):
-        if checked:
-            if not self.cfg.get("danmu_rect"):
-                self.toast("先框一下弹幕区域：右键 → 弹幕助手 → 框选弹幕区域")
-                self.cfg["danmu_on"] = False
-                save_cfg(self.cfg)
-                self.rebuild_tray()
-                return
-            if self.danmu_reader is None:
-                self.danmu_reader = DanmuReader(self.sig_danmu.emit)
-                self.danmu_reader.start()
-            self.cfg["danmu_on"] = True
-            self.cfg["danmu_scan_on"] = True
-            self.toast("弹幕助手开着了：认出有人提问就答，答之前会先显示在通知里")
-        else:
-            self.cfg["danmu_on"] = False
-            self.cfg["danmu_scan_on"] = False
-            self.danmu_queue.clear()
-            self.toast("弹幕助手已关")
-        save_cfg(self.cfg)
-        self.rebuild_tray()
-
-    def toggle_danmu_scan(self, checked):
-        self.cfg["danmu_scan_on"] = bool(checked)
-        save_cfg(self.cfg)
-
-    def toggle_danmu_only_q(self, checked):
-        self.cfg["danmu_only_q"] = bool(checked)
-        save_cfg(self.cfg)
-
-    def pick_danmu_rect(self):
-        self.toast("拖一个框住弹幕区域（Esc 取消）", 3000)
-        QTimer.singleShot(220, self._open_picker)
-
-    def _open_picker(self):
-        dlg = RegionPicker()
-        dlg.show()
-        dlg.activateWindow()
-        dlg.raise_()
-        self._picker = dlg
-        QTimer.singleShot(300, lambda: self._wait_picker(dlg))
-
-    def _wait_picker(self, dlg, i=0):
-        if dlg.isVisible():
-            if i < 600:
-                QTimer.singleShot(100, lambda: self._wait_picker(dlg, i + 1))
-            return
-        r = getattr(dlg, "rect_global", None)
-        if r:
-            self.cfg["danmu_rect"] = r
-            self.cfg["danmu_on"] = True
-            self.cfg["danmu_scan_on"] = True
-            if self.danmu_reader is None:
-                self.danmu_reader = DanmuReader(self.sig_danmu.emit)
-                self.danmu_reader.start()
-            save_cfg(self.cfg)
-            self.rebuild_tray()
-            self.toast(f"区域已记下：{r[2]}×{r[3]}，弹幕助手开始工作")
-        else:
-            self.toast("没选区域，弹幕助手没开")
-
-    def _danmu_grab(self):
-        """截弹幕区域，返回 BGR numpy（失败 None）"""
-        r = self.cfg.get("danmu_rect")
-        if not r or len(r) != 4 or np is None:
-            return None
-        try:
-            scr = QGuiApplication.screenAt(QPoint(int(r[0]) + int(r[2]) // 2, int(r[1]) + int(r[3]) // 2)) \
-                or QGuiApplication.primaryScreen()
-            pm = scr.grabWindow(0, int(r[0]), int(r[1]), int(r[2]), int(r[3]))
-            if pm.isNull():
-                return None
-            img = pm.toImage().convertToFormat(QImage.Format_RGB888)
-            w, h = img.width(), img.height()
-            if w < 10 or h < 10:
-                return None
-            bpl = img.bytesPerLine()
-            arr = np.frombuffer(img.constBits(), np.uint8, count=bpl * h).reshape(h, bpl)[:, :w * 3]
-            arr = arr.reshape(h, w, 3)
-            return np.ascontiguousarray(arr[:, :, ::-1])
-        except Exception as e:
-            print("[弹幕] 截图失败", e)
-            return None
-
-    def danmu_tick(self):
-        """每秒几次：有活就截图丢给 OCR 线程，顺手把队列里的问题交给 AI"""
-        if not self.cfg.get("danmu_on"):
-            return
-        now = time.time()
-        # 1) 采集
-        if self.cfg.get("danmu_scan_on", True) and self.danmu_reader is not None \
-                and now - getattr(self, "_danmu_shot_at", 0) >= float(self.cfg.get("danmu_interval", 1.2) or 1.2):
-            self._danmu_shot_at = now
-            img = self._danmu_grab()
-            if img is not None:
-                self.danmu_reader.submit(img)
-            elif self.danmu_reader.err:
-                self.toast(self.danmu_reader.err)
-        # 2) 该答了：礼物优先道谢，其次回答问题
-        if self.ai_busy:
-            return
-        if self.danmu_gifts and now - self._danmu_last >= float(self.cfg.get("danmu_gap", 5) or 5):
-            self._danmu_last = now
-            self.gift_thanks(self.danmu_gifts.pop(0))
-            return
-        if not self.danmu_queue:
-            return
-        if now - self._danmu_last < float(self.cfg.get("danmu_gap", 5) or 5):
-            return
-        text = self.danmu_queue.pop(0)
-        self._danmu_last = now
-        self.sig_toast.emit("弹幕：" + text[:40])
-        self.chat_send(text, mode="danmu")
-
-    def gift_thanks(self, line):
-        """有人刷礼物/进人：念一句感谢，嘴边弹对话框，顺手比个心"""
-        msg = gift_thanks_text(line)
-        self.sig_toast.emit("礼物：" + line[:30])
-        self.bubble_say(msg, ms=5200)
-        if self.cfg.get("ai_speak", True):
-            self.speak(msg)
-        # 飘几颗爱心
-        try:
-            for _ in range(6):
-                self.spawn_letter("♥")
-        except Exception:
-            pass
-
-    def on_danmu_lines(self, lines):
-        """界面线程：新认出来的行做去重 + 筛选"""
-        if not self.cfg.get("danmu_on"):
-            return
-        now = time.time()
-        # 老记录清理
-        for k in [k for k, ts in self._danmu_seen.items() if now - ts > 180]:
-            self._danmu_seen.pop(k, None)
-        only_q = bool(self.cfg.get("danmu_only_q", True))
-        for raw in lines:
-            t = (raw or "").strip()
-            key = norm_key(t)
-            if len(key) < 2 or key.isdigit():
-                continue
-            if key in self._danmu_seen:
-                continue
-            # 飞屏弹幕每帧位置不同，识别结果会抖：和最近几条像的就不算新的
-            dup = False
-            for old in self._danmu_seen:
-                if old == key or (abs(len(old) - len(key)) <= 4 and
-                                  difflib.SequenceMatcher(None, old, key).ratio() > 0.82):
-                    dup = True
-                    break
-            self._danmu_seen[key] = now
-            if dup:
-                continue
-            if looks_like_gift(t) and self.cfg.get("danmu_gift", True):
-                if len(self.danmu_gifts) < 4:
-                    self.danmu_gifts.append(t)
-                continue
-            if only_q and not looks_like_question(t):
-                continue
-            if len(self.danmu_queue) < 6:
-                self.danmu_queue.append(t)
-
-    def ask_danmu_gap(self):
-        v, ok = QInputDialog.getDouble(self, "回答间隔", "两条弹幕回答之间至少隔几秒：",
-                                       float(self.cfg.get("danmu_gap", 5)), 1, 120, 1)
-        if ok:
-            self.cfg["danmu_gap"] = v
-            save_cfg(self.cfg)
-
-    def ask_danmu_interval(self):
-        v, ok = QInputDialog.getDouble(self, "扫描频率", "多久看一次弹幕区域（秒）：",
-                                       float(self.cfg.get("danmu_interval", 1.2)), 0.4, 10, 1)
-        if ok:
-            self.cfg["danmu_interval"] = v
-            save_cfg(self.cfg)
-
-    def test_danmu_once(self):
-        """立刻截一次、认一次，把认到的文字报出来（调试用）"""
-        if not self.cfg.get("danmu_rect"):
-            self.toast("还没框区域呢")
-            return
-
-        def work():
-            img = self._danmu_grab()
-            if img is None:
-                self.sig_toast.emit("截图失败：检查一下框选区域还在不在")
-                return
-            try:
-                eng = getattr(PetWindow, "_ocr_engine", None)
-                if eng is None:
-                    from rapidocr_onnxruntime import RapidOCR
-                    eng = PetWindow._ocr_engine = RapidOCR()
-                res, _ = eng(img)
-                texts = [str(i[1]) for i in (res or [])]
-            except Exception as e:
-                self.sig_toast.emit(f"识别失败：{e}")
-                return
-            msg = "｜".join(texts)[:180] if texts else "这块区域里没认出字"
-            self.sig_toast.emit("认出：" + msg)
-
-        threading.Thread(target=work, daemon=True).start()
-
     def open_env_check(self, auto=True):
         """打开环境/模型检测面板（依赖缺什么、模型下没下，勾上就能装）
         auto=False：打开但先不自动扫（首次启动自动弹时用，免得一开就十几项子进程）"""
@@ -19252,34 +20427,44 @@ class PetWindow(QWidget):
             self.toast("检测面板打不开：%s" % e)
 
     def _build_voice_menu(self, m_v):
-        """声音菜单：官方音色在上，克隆引擎状态 + 自建音色库在下；没装的一律灰色垫底"""
+        """声音菜单：先「要不要自动跟语言」，再按五种语言分组列音色，最后克隆音色库"""
+        auto = bool(self.cfg.get("voice_auto", True))
+        picked = dict(self.cfg.get("voice_pick") or {})
         cur = str(self.cfg.get("voice") or "")
-        for label, v in (("晓晓（女声·温柔）", "zh-CN-XiaoxiaoNeural"),
-                         ("云希（男声·自然）", "zh-CN-YunxiNeural"),
-                         ("晓伊（女声·少女）", "zh-CN-XiaoyiNeural"),
-                         ("云健（男声·沉稳）", "zh-CN-YunjianNeural"),
-                         ("辽宁小北（女声·东北）", "zh-CN-liaoning-XiaobeiNeural")):
-            act = m_v.addAction(label)
-            act.setCheckable(True)
-            act.setChecked(cur == v)
-            act.triggered.connect(lambda _=False, vv=v: self.set_voice(vv))
+        a_auto = m_v.addAction(TR("🌐 自动跟语言换嗓子（现在：%s）")
+                               % (TR("开") if auto else TR("关")))
+        a_auto.setCheckable(True)
+        a_auto.setChecked(auto)
+        a_auto.triggered.connect(lambda c=False: self.set_voice_auto(bool(c)))
+        a_auto.setToolTip(TR("开：念中文用中文嗓子、念英文用英文嗓子；关：一直用下面选中的那个"))
+        m_v.addSeparator()
+
+        for lg, cn, vs in VOICE_BOOK:
+            now_v = (picked.get(lg) or VOICE_DEFAULT.get(lg)) if auto else cur
+            hd = m_v.addAction("— %s%s —" % (TR(cn), ("（%s）" % voice_label(now_v)) if auto else ""))
+            hd.setEnabled(False)
+            for nm, tag, v in vs:
+                act = m_v.addAction(voice_label(v))
+                act.setCheckable(True)
+                act.setChecked((not auto) and cur == v)
+                act.triggered.connect(lambda _=False, vv=v: self.set_voice(vv))
         m_v.addSeparator()
 
         ready = engine_ready()
         st = engine_state()
         if ready:
-            a = m_v.addAction("✅ 克隆引擎 F5-TTS：已装好")
+            a = m_v.addAction(TR("✅ 克隆引擎 F5-TTS：已装好"))
             a.setEnabled(False)
         elif st == "pkg":
-            a = m_v.addAction("⚠ 克隆引擎：权重有、运行库缺（点这里补装）")
+            a = m_v.addAction(TR("⚠ 克隆引擎：权重有、运行库缺（点这里补装）"))
             a.triggered.connect(self.download_clone_engine)
         else:
-            a = m_v.addAction("⬇ 克隆引擎 F5-TTS：未下载（约 1.3GB，点这里装）")
+            a = m_v.addAction(TR("⬇ 克隆引擎 F5-TTS：未下载（约 1.3GB，点这里装）"))
             a.triggered.connect(self.download_clone_engine)
         m_v.addSeparator()
 
         voices = list_clone_voices()
-        a_me = m_v.addAction("🗣 用我的声音（样本 %.0f 秒）" % self.sample_seconds())
+        a_me = m_v.addAction(TR("🗣 用我的声音（样本 %.0f 秒）") % self.sample_seconds())
         a_me.setCheckable(True)
         a_me.setChecked(cur == "master")
         a_me.setEnabled(bool(REF_WAV.exists()) and ready)
@@ -19294,55 +20479,70 @@ class PetWindow(QWidget):
 
         # 空位占位：列表看着长，也提醒还能放很多个音色
         for i in range(max(2, 8 - len(voices))):
-            a = m_v.addAction("＋ 空位 %d（复制声音后填进来）" % (len(voices) + i + 1))
+            a = m_v.addAction(TR("＋ 空位 %d（复制声音后填进来）") % (len(voices) + i + 1))
             a.setEnabled(False)
 
         m_v.addSeparator()
-        a_rec = m_v.addAction("🎙 现场录一段（照着念 15 秒）…")
+        a_rec = m_v.addAction(TR("🎙 现场录一段（照着念 15 秒）…"))
         a_rec.setEnabled(ready)
         a_rec.triggered.connect(self.record_clone_voice)
-        a_new = m_v.addAction("➕ 用一段录音复制新声音…")
+        a_new = m_v.addAction(TR("➕ 用一段录音复制新声音…"))
         a_new.setEnabled(ready)
         a_new.triggered.connect(self.clone_voice_from_file)
         have_local = sum(1 for v in LOCAL_VOICES if (V_REF / v / "ref.wav").exists())
-        a_lv = m_v.addAction("💾 把 5 个官方音色存到本地（断网也能念，现有 %d/5）" % have_local)
+        a_lv = m_v.addAction(TR("💾 把官方音色存到本地（断网也能念，现有 %d/%d）")
+                             % (have_local, len(LOCAL_VOICES)))
         a_lv.triggered.connect(self.build_local_voices)
-        a_ren = m_v.addAction("✏ 重命名克隆音色（改名字）…")
+        a_ren = m_v.addAction(TR("✏ 重命名克隆音色（改名字）…"))
         a_ren.setEnabled(bool(voices))
         a_ren.triggered.connect(self.rename_clone_voice)
-        a_chk = m_v.addAction("🔍 自检这个声音（念一句听回来）…")
+        a_chk = m_v.addAction(TR("🔍 自检这个声音（念一句听回来）…"))
         a_chk.setEnabled(bool(voices) and ready)
         a_chk.triggered.connect(lambda: self.clone_check_async())
-        a_del = m_v.addAction("🗑 删掉某个克隆音色…")
+        a_del = m_v.addAction(TR("🗑 删掉某个克隆音色…"))
         a_del.setEnabled(bool(voices))
         a_del.triggered.connect(self.delete_clone_voice)
-        a_dir = m_v.addAction("📂 打开克隆音色文件夹")
+        a_dir = m_v.addAction(TR("📂 打开克隆音色文件夹"))
         a_dir.triggered.connect(self.open_voices_dir)
         m_v.addSeparator()
-        a_ref = m_v.addAction("重新生成我的参考音")
+        a_ref = m_v.addAction(TR("重新生成我的参考音"))
         a_ref.triggered.connect(self.build_master_ref)
-        a_clr = m_v.addAction("清空我的声音样本…")
+        a_clr = m_v.addAction(TR("清空我的声音样本…"))
         a_clr.triggered.connect(self.clear_voice_samples)
+
+    def set_voice_auto(self, on):
+        """自动跟语言：开着一句话念完自动换嗓子，关掉就固定用选中那个"""
+        self.cfg["voice_auto"] = bool(on)
+        save_cfg(self.cfg)
+        self.toast(TR("自动跟语言：%s") % (TR("开") if on else TR("关")))
 
     def set_voice(self, v):
         self.cfg["voice"] = v
+        self.cfg["voice_backup"] = v
+        lg = VOICE_LANG.get(v)
+        if lg:
+            pick = dict(self.cfg.get("voice_pick") or {})
+            pick[lg] = v
+            self.cfg["voice_pick"] = pick
         save_cfg(self.cfg)
-        self.toast("音色已切换")
+        self.toast(TR("音色已切换"))
 
     # ---- 克隆音色库：一段录音复制一个声音，可以存很多个，列表里挑着用 ----
     def _voice_label(self):
         """菜单标题上直接写清楚现在用的是谁，不用展开看"""
         v = str(self.cfg.get("voice") or "")
         if v.startswith("clone:"):
-            return "克隆·" + v.split(":", 1)[1]
+            return TR("克隆·") + v.split(":", 1)[1]
         if v == "master":
-            return "我的声音"
-        for label, key in (("晓晓", "zh-CN-XiaoxiaoNeural"), ("云希", "zh-CN-YunxiNeural"),
-                           ("晓伊", "zh-CN-XiaoyiNeural"), ("云健", "zh-CN-YunjianNeural"),
-                           ("辽宁小北", "zh-CN-liaoning-XiaobeiNeural")):
-            if v == key:
-                return label
-        return v or "未设置"
+            return TR("我的声音")
+        if self.cfg.get("voice_auto", True) and v not in ("", "master"):
+            cur_v = VOICE_DEFAULT.get("tw" if lang_get() == "hant" else "zh")
+            pick = dict(self.cfg.get("voice_pick") or {})
+            cur_v = pick.get("tw" if lang_get() == "hant" else "zh") or cur_v
+            return TR("自动·") + voice_label(cur_v)
+        if v in VOICE_NAME:
+            return voice_label(v)
+        return v or TR("未设置")
 
     def record_clone_voice(self):
         """现场录一段：弹一张稿子照着念（参考文本就是稿子，最准），录完直接切成这个音色"""
@@ -19371,7 +20571,7 @@ class PetWindow(QWidget):
         self._rec_dlg.activateWindow()
 
     def build_local_voices(self):
-        """点一下：把 5 个官方音色各合成一段参考音存到本地，之后断网也能用同音色念任意话"""
+        """点一下：把官方音色各合成一段参考音存到本地，之后断网也能用同音色念任意话"""
         if not engine_ready():
             self.toast("先把克隆引擎装上，才能断网出声")
             return
@@ -19380,7 +20580,7 @@ class PetWindow(QWidget):
             return
         need = [v for v in LOCAL_VOICES if not (V_REF / v / "ref.wav").exists()]
         if not need:
-            self.toast("5 个官方音色都已经在本地了（voice_local 文件夹）")
+            self.toast("官方音色都已经在本地了（voice_local 文件夹）")
             return
         self.toast("开始把这 %d 个音色的声音存到本地，需要联网几十秒…" % len(need))
         py = str(BASE / ".venv" / "Scripts" / "python.exe")
@@ -19390,11 +20590,12 @@ class PetWindow(QWidget):
         def work():
             try:
                 subprocess.run([py, str(BASE / "gen_voice_refs.py")], cwd=str(BASE),
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=900,
                                **_no_window())
                 got = sum(1 for v in LOCAL_VOICES if (V_REF / v / "ref.wav").exists())
-                self.sig_toast.emit("官方音色已存本地：%d/5，断网也能用这些嗓子" % got)
-                dbg("官方音色本地化：%d/5" % got)
+                self.sig_toast.emit("官方音色已存本地：%d/%d，断网也能用这些嗓子"
+                                    % (got, len(LOCAL_VOICES)))
+                dbg("官方音色本地化：%d/%d" % (got, len(LOCAL_VOICES)))
             except Exception as e:
                 self.sig_toast.emit("存本地失败：%s" % e)
 
@@ -19787,7 +20988,7 @@ class PetWindow(QWidget):
                 continue
             try:
                 wav = VOICE_DIR / ("tts_mur_%d.wav" % (int(time.time() * 1000) % 100000000))
-                p = str(wav) if sapi_save(piece, wav) else ""
+                p = str(wav) if sapi_save(piece, wav, voice_locale(voice_for_text(piece, self.cfg))) else ""
             except Exception as e:
                 dbg("细语合成出错 %r" % (e,))
                 p = ""
@@ -20006,7 +21207,8 @@ class PetWindow(QWidget):
                 self.sig_toast.emit("还没有参考音：先说两句让我录下来，克隆才有声音")
             else:
                 self.sig_toast.emit("克隆声音没合成出来（可在面板补装克隆运行库），先用官方音色顶着")
-        v_use = (v if v and v not in ("master",) and not v.startswith("clone:")
+        v_pick = voice_for_text(text, self.cfg)
+        v_use = (v_pick if v_pick and v_pick not in ("master",) and not v_pick.startswith("clone:")
                  else "zh-CN-XiaoyiNeural")
         # 断网时 edge-tts 必然失败还得白等 9 秒：先判一下网，网不通就直接走本地语音包
         now = time.time()
@@ -20042,7 +21244,7 @@ class PetWindow(QWidget):
         if not ok:
             wav = VOICE_DIR / f"tts_{stamp}.wav"
             try:
-                ok = sapi_save(text, wav)
+                ok = sapi_save(text, wav, voice_locale(v_use))
             except Exception as e:
                 print("SAPI 失败:", e)
                 dbg("SAPI 异常: %r" % (e,))

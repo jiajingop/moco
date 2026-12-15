@@ -1,4 +1,4 @@
-# MOCO Desktop Pet — User Guide (v1.1.4)
+# MOCO Desktop Pet — User Guide (v1.1.5)
 
 > This file: **English** · [简体中文](使用说明.md) · [繁體中文](使用說明_繁體.md) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md)
 > Switch the interface language on the right-click menu row "语言 Language" — no restart needed.
@@ -6,7 +6,7 @@
 A white-haired girl who lives on your desktop: she reads text aloud, talks, taps along with your keyboard, listens and answers, can speak with **your own voice**, and keeps a small column on her right with usage bars, Wi-Fi, chip and a thermometer.
 
 - Repository: `https://github.com/jiajingop/moco`
-- Version: `1.1.4` (2026-12-16)
+- Version: `1.1.5` (2026-12-16)
 - Requirements: Windows 10 / 11 64-bit. No Python, no administrator rights.
 
 ---
@@ -17,9 +17,9 @@ All three contain the same program. Pick exactly one — do not install two.
 
 | Form | File | Size | For |
 |---|---|---|---|
-| Installer | `MOCOAI_v1.1.4.exe` | 96 MB | Double-click and done (recommended) |
-| Portable folder | `MOCOAI_v1.1.4_目录版.zip` | 122 MB | USB stick, or a PC that forbids registry writes |
-| Single file | `MOCOAI_v1.1.4_portable.exe` | 109 MB | Just one exe to carry around |
+| Installer | `MOCOAI_v1.1.5.exe` | 96 MB | Double-click and done (recommended) |
+| Portable folder | `MOCOAI_v1.1.5_目录版.zip` | 122 MB | USB stick, or a PC that forbids registry writes |
+| Single file | `MOCOAI_v1.1.5_portable.exe` | 109 MB | Just one exe to carry around |
 
 None of them bundle the optional runtime libraries (torch, voice cloning, OCR, pitch analysis) — see section 3 — and none bundle local chat models; download those from the Environment panel.
 
@@ -29,7 +29,7 @@ None of them bundle the optional runtime libraries (torch, voice cloning, OCR, p
 
 ### 2.1 Installer
 
-1. Run `MOCOAI_v1.1.4.exe`, click Next through the wizard (the licence page is the full LICENSE).
+1. Run `MOCOAI_v1.1.5.exe`, click Next through the wizard (the licence page is the full LICENSE).
 2. Default target is `%LOCALAPPDATA%\Programs\MOCO` — **no admin rights needed**; change the drive at the folder step if you want.
 3. Choose the shortcuts: Desktop, Start Menu (program / guide / uninstall).
 4. Tick "Launch now" — she peeks in from the right edge, says hello, then parks in the bottom-right corner.
@@ -69,7 +69,7 @@ The pet runs out of the box: artwork, lip-sync, keyboard tapping, menu, backgrou
 
 ### 3.1 Recommended: the offline dependency pack (3.25 GB, one shot)
 
-1. Download `MOCO_v1.1.4_离线依赖包.zip` (Quark drive).
+1. Download `MOCO_v1.1.5_离线依赖包.zip` (Quark drive).
 2. Extract it **inside the `MOCOAI\` folder**; the folder may be named `yilai` or `moco_offline`.
 3. Run `MOCOAI\一键安装依赖.bat`.
 
@@ -88,7 +88,7 @@ Do not close the window while it runs. If it is interrupted, just run it again �
 
 The panel installs 9 items in order: portable Python first, the middle items three at a time (pip calls queue up so they never collide), **torch last**.
 
-torch is a 2.6 GB download, and v1.1.4 rewrote this path:
+torch is a 2.6 GB download, and v1.1.5 rewrote this path:
 
 - Five sources (upstream, upstream R2, SJTU mirror, Aliyun, Tsinghua) are **speed-tested** with a 2 MB probe and ranked;
 - The fastest one is used with **16 parallel range requests** and resumable state (`.part` + `.state`);
@@ -128,7 +128,7 @@ AI chat window (numpad .)
 Environment
 Local | OLLAMA        Online
 Language
-Version v1.1.4
+Version v1.1.5
 ────
 Exit
 ```
@@ -163,7 +163,7 @@ How the update check works:
 2. To decide whether a version has a build it asks `releases/tags/<version>` first, then **falls back to the legacy `1.1.3` folder** and looks for an exe whose name contains `v<version>`;
 3. A green click downloads `releases/download/<version>/MOCOAI_v<version>.exe` (tag name = version);, automatically prefixed with the `ghfast.top` / `gh-proxy.com` / `ghproxy.net` mirrors when the direct link is slow.
 
-> **Publishing rule**: from 1.1.4 on, **one tag per version, tag name = version number** (e.g. `1.1.4`), holding `MOCOAI_v<version>.exe` and `MOCOAI_v<version>_test.exe`. The old `1.1.1` folder has been renamed to `1.1.3` (it still carries the 1.1.0 / 1.1.1 / 1.1.3 builds) — **never delete or rename it again**, legacy direct links depend on it. The updater asks `releases/tags/<version>` first and only falls back to `UPDATE_FOLDER_LOCK = "1.1.3"`.
+> **Publishing rule**: from 1.1.5 on, **one tag per version, tag name = version number** (e.g. `1.1.5`), holding `MOCOAI_v<version>.exe` and `MOCOAI_v<version>_test.exe`. The old `1.1.1` folder has been renamed to `1.1.3` (it still carries the 1.1.0 / 1.1.1 / 1.1.3 builds) — **never delete or rename it again**, legacy direct links depend on it. The updater asks `releases/tags/<version>` first and only falls back to `UPDATE_FOLDER_LOCK = "1.1.3"`.
 
 ---
 
@@ -188,7 +188,7 @@ Model tier (local / cloud), the **Online toggle**, and Send. The toggle spells o
 - **Murmur**: quiet thinking-out-loud while the model is still generating;
 - **Full answer**: read out once the answer is final, with lip-sync.
 
-Offline still has a voice: local voice pack first (every sentence she has said is cached), then the local cloning engine, then the Windows system voice.
+Offline still has a voice: local voice pack first (every sentence she has said is cached), then the local cloning engine, then the Windows system voice (picked by language when one is installed).
 
 ---
 
@@ -196,8 +196,9 @@ Offline still has a voice: local voice pack first (every sentence she has said i
 
 Under "Voice & lips ▸":
 
-- **Five official online voices**: Xiaoxiao, Yunxi, Xiaoyi (default), Yunjian, Liaoning Xiaobei. Microsoft edge synthesis — instant, no VRAM, needs the network.
-- **Save the five voices locally**: one click synthesises a reference sample per voice into `voice_local/<voice>/`. Afterwards those five timbres work offline for any sentence, synthesised on the spot by the local cloning engine.
+- **Official online voices in five languages** (new in v1.1.5): Simplified Chinese 5 (Xiaoxiao, Yunxi, Xiaoyi (default), Yunjian, Liaoning Xiaobei), Traditional Chinese 3 (HsiaoChen, YunJhe, HsiaoYu), English 4 (Aria, Guy, Jenny, Ryan), Japanese 2 (Nanami, Keita), Korean 2 (SunHi, InJoon). Microsoft edge synthesis — instant, no VRAM, needs the network.
+- **Voice follows the language (on by default)**: what matters is the language of *the sentence itself* — Chinese text uses a Chinese voice, English an English one, Japanese a Japanese one; with the Traditional Chinese UI, Han text switches to the Taiwan voice. Each group header shows which voice is currently in use. Turn the switch off to lock the voice you ticked; every language remembers its own last pick.
+- **Save official voices locally**: one click synthesises a reference sample per voice into `voice_local/<voice>/` (each language uses its own reference script). Afterwards those timbres work offline for any sentence, synthesised on the spot by the local cloning engine.
 - **Lip-sync**: follows playback progress; nothing to configure.
 - **Microphone lip-sync**: after you allow the microphone she moves her lips to your volume, processed locally only.
 
@@ -290,7 +291,7 @@ MOCOAI\
 ├─ _internal\                internal files — do not edit
 ├─ assets_lib\               character library (16 characters)
 ├─ voice_pack\               bundled voice lines
-├─ voice_local\              local references for the 5 official voices
+├─ voice_local\              local references for the official voices (5 languages)
 ├─ voices\                   your cloned voices
 ├─ models\                   local chat / transcription models
 ├─ config_girl.json          all settings
@@ -300,13 +301,20 @@ MOCOAI\
 
 ---
 
-## 12. What changed in v1.1.4
+## 12. What changed in v1.1.5
 
-A small release - one real change:
+Three things: **all five UI languages finished**, **speech now speaks all five languages**, and **a batch of long-standing bugs fixed**.
 
-- **Chat assistant is now one row split in two: left half is the switch, off by default**: the row reads `Chat assistant (WeChat/QQ)  OFF | Settings ▸`. Click the left half to toggle; it ships off and never touches your chat window while off, and the left half gets a running marquee while it is on. **While off the right half is locked** (cursor turns into a no-entry sign, a click only shows a hint), and switching off also resets the items inside (auto-reply, signature, recognition box, bubble, danmaku) to off. Turn it on and it watches the window and drafts a reply for your approval (it does not send on its own); if WeChat/QQ cannot be found it flips back to off. The old separate switch row and the standalone `settings...` row are both gone.
-- Everything detailed (recognition box, which app to watch, auto-reply, signature, auto-close delay) lives under `Settings ▸` on the right half; `which app to watch` and `auto-close delay` are preferences, so they survive a switch-off.
-- All five guides and both READMEs were aligned with 1.1.4: one tag per version, how the `_test` package works, and the chat-assistant row in the menu map.
+- **Languages**: English / 日本語 / 한국어 now cover what was still hard-coded Chinese - menus, split rows, On/Off labels, 26 tooltips, the environment & models panel, the chat window, skin and back-wall theme names, and 57 leftover strings in lip-sync calibration, character dressing, the recorder, the updater and the AI clipboard. 繁體中文 follows automatically. A language switch applies immediately, even to windows that are already open.
+- **Speech in five languages**: the voice menu is grouped by 简中 / 繁體 / English / 日本語 / 한국어 with 16 official voices. "Voice follows the language" is on by default - the language of the sentence itself decides the timbre (not the UI language), and with the Traditional Chinese UI Han text uses the Taiwan voice. Turn it off to lock one voice; each language keeps its own pick. "Save official voices locally" now covers all 16, and the offline fallback picks a matching Windows voice per language.
+- **Fixed**:
+  - The environment panel stayed Chinese whatever language you picked. Root cause: it did `import pet`, which re-ran the whole app and handed back a second copy stuck on the default language; the panel now asks the module that is actually running.
+  - "Clicking the chat assistant does nothing": the settings menu used to land off-screen or under the always-on-top pet; it is now clamped into the screen, forced on top and steps aside from the pet.
+  - "The chat assistant won't stay lit": when WeChat/QQ was not open it silently flipped the switch back off. Now it stays on and waits - the window is polled every 3 seconds and picked up as soon as it appears, with a toast telling you so.
+  - A crash on exit when lip-sync was off (`meter` was empty) - null-guarded.
+  - The unfinished "Danmaku assistant" entry is **gone for good** - menu, code, config keys and translations all removed.
+- **Chat assistant is one row split in two: left half is the switch, off by default**: the row reads `Chat assistant (WeChat/QQ)  OFF | Settings ▸`. Click the left half to toggle; while off it never touches your chat window, while on the left half gets a running marquee. **While off the right half is locked** and switching off also resets the items inside (auto-reply, signature, recognition box, bubble). Everything detailed (recognition box, which app to watch, auto-reply, signature, auto-close delay) lives under `Settings ▸`; `which app to watch` and `auto-close delay` are preferences and survive a switch-off.
+- **Two more apps**: `which app to watch` now lists 6 - WeChat / QQ / DingTalk / Feishu / **Telegram** / **WhatsApp** - each with its own crop ratio (Telegram and WhatsApp keep roughly a third for the chat list). Text is still read off the screen, so English and Japanese chats work, and sending is still Enter.
 
 - **The AI clipboard is also one row split in two** (inside `AI chat`): the left half is the master switch, **off by default** - while it is off the clipboard is never read at all and the items below (auto-translate foreign clipboard, translate now, select-to-translate, speak the result, same-language to AI) are greyed out and dead. After switching it on, each item still has to be ticked again. Saved originals and translations live in the `AI剪切板\` folder next to the program (one txt per day).
-Previous release notes (torch download, stop button, offline dependency pack, exit crash) are kept in `CHANGELOG.md`.
+Earlier release notes (torch download, stop button, offline dependency pack) are kept in `CHANGELOG.md`.

@@ -331,7 +331,7 @@ def _chk_engine_env():
     """下载环境本身：便携 Python + pip 有没有、能不能跑（面板只认两个返回值）"""
     py = python_exe()
     if not py:
-        return False, "还没展开（装的时候会自动展开，也能点这里补）"
+        return False, _T("还没展开（装的时候会自动展开，也能点这里补）")
     d, err = _run_py_json(py, (
         "import sys,json,subprocess\n"
         "d={'v':sys.version.split()[0],'pip':'','path':sys.executable}\n"
@@ -343,11 +343,11 @@ def _chk_engine_env():
         "    pass\n"
         "print('RESULT'+json.dumps(d))\n"), timeout=120)
     if not d:
-        return False, "python 起不来：%s" % (err or "未知")
+        return False, _T("python 起不来：%s") % (err or _T("未知"))
     ok = bool(d.get("pip"))
     if ok:
         return True, "Python %s / pip %s" % (d.get("v"), d["pip"])
-    return False, "Python %s 在，但没有 pip（点安装补上）" % d.get("v")
+    return False, _T("Python %s 在，但没有 pip（点安装补上）") % d.get("v")
 
 
 def _chk_torch():
@@ -366,25 +366,25 @@ def _chk_torch():
             "    d['err']=str(e)[:60]\n"
             "print('RESULT'+json.dumps(d))\n"), timeout=300)
         if d is None:
-            return False, "torch 起不来：%s" % (err or "未知")
+            return False, _T("torch 起不来：%s") % (err or _T("未知"))
         if d.get("err") or not d.get("v"):
-            return False, "还没装 torch（点安装，约 2.5GB）"
+            return False, _T("还没装 torch（点安装，约 2.5GB）")
         if d.get("cuda"):
-            return True, "torch %s（CUDA 可用 %s）" % (d["v"], d.get("gpu"))
-        return True, "torch %s 能跑；CUDA 没用上（纯 CPU，慢些，想修点安装）" % d["v"]
+            return True, _T("torch %s（CUDA 可用 %s）") % (d["v"], d.get("gpu"))
+        return True, _T("torch %s 能跑；CUDA 没用上（纯 CPU，慢些，想修点安装）") % d["v"]
     try:
         import torch
         v = torch.__version__
         if torch.cuda.is_available():
-            return True, "torch %s（CUDA 可用 %s）" % (v, torch.cuda.get_device_name(0)[:30])
-        return True, "torch %s 能跑；CUDA 没用上（纯 CPU，慢些）" % v
+            return True, _T("torch %s（CUDA 可用 %s）") % (v, torch.cuda.get_device_name(0)[:30])
+        return True, _T("torch %s 能跑；CUDA 没用上（纯 CPU，慢些）") % v
     except Exception:
-        return False, "还没装 torch（点安装，约 2.5GB）"
+        return False, _T("还没装 torch（点安装，约 2.5GB）")
 
 
 def _chk_audio():
     ok = _has_mod("torchaudio") and _has_mod("soundfile")
-    return ok, "语音读写 %s" % ("就绪" if ok else "缺 torchaudio / soundfile")
+    return ok, _T("语音读写 %s") % (_T("就绪") if ok else _T("缺 torchaudio / soundfile"))
 
 
 def _chk_all():
@@ -396,11 +396,11 @@ def _chk_all():
     miss_key = [n for n in key if not d.get(n)]
     miss_nice = [n for n in nice if not d.get(n)]
     if not miss_key and not miss_nice:
-        return True, "全部依赖 已装齐（和源码版一致）"
+        return True, _T("全部依赖 已装齐（和源码版一致）")
     if not miss_key:
-        return True, "主要依赖齐了（少 %d 个附属包：%s）" % (
+        return True, _T("主要依赖齐了（少 %d 个附属包：%s）") % (
             len(miss_nice), " / ".join(miss_nice[:3]))
-    return False, "还差关键 %d 项：%s（点安装补）" % (
+    return False, _T("还差关键 %d 项：%s（点安装补）") % (
         len(miss_key), " / ".join(miss_key[:4]))
 
 def _chk_f5():
@@ -417,20 +417,20 @@ def _chk_f5():
             "    d['e']=str(e)[:70]\n"
             "print('RESULT'+json.dumps(d))\n"), timeout=600)
         if d and d.get("ok"):
-            return True, "F5-TTS 运行库 可用（声音克隆就绪）"
+            return True, _T("F5-TTS 运行库 可用（声音克隆就绪）")
         if d and d.get("e") and "No module named" not in d["e"]:
-            return True, "F5-TTS 已装（自检提示：%s）" % d["e"]
+            return True, _T("F5-TTS 已装（自检提示：%s）") % d["e"]
     ok = _has_mod("f5_tts") and _has_mod("vocos")
-    return ok, "F5-TTS 运行库 已装" if ok else "F5-TTS 还没装（点安装，会照源码版装齐）"
+    return ok, _T("F5-TTS 运行库 已装") if ok else _T("F5-TTS 还没装（点安装，会照源码版装齐）")
 
 def _chk_whisper():
     ok = _has_mod("faster_whisper")
-    return ok, "语音识别库 %s" % ("已装" if ok else "未装")
+    return ok, _T("语音识别库 %s") % (_T("已装") if ok else _T("未装"))
 
 
 def _chk_tf():
     ok = _has_mod("transformers")
-    return ok, "transformers %s" % ("已装" if ok else "未装")
+    return ok, _T("transformers %s") % (_T("已装") if ok else _T("未装"))
 
 
 def _chk_ffmpeg():
@@ -440,15 +440,15 @@ def _chk_ffmpeg():
 
 def _chk_qt():
     if FROZEN:
-        return True, "界面库 PySide6 已内置（exe 自带，不用装）"
+        return True, _T("界面库 PySide6 已内置（exe 自带，不用装）")
     ok = _has_mod("PySide6")
-    return ok, "界面库 PySide6 %s" % ("已装" if ok else "未装")
+    return ok, _T("界面库 PySide6 %s") % (_T("已装") if ok else _T("未装"))
 
 
 def _chk_f5w():
     ok = _has_weight(HF_HUB / "models--SWivid--F5-TTS")
     mb = _dir_size_mb(HF_HUB / "models--SWivid--F5-TTS") if ok else 0
-    return ok, ("F5-TTS 权重 %.0f MB" % mb) if ok else "F5-TTS 权重没下（约 1.3GB）"
+    return ok, (_T("F5-TTS 权重 %.0f MB") % mb) if ok else _T("F5-TTS 权重没下（约 1.3GB）")
 
 
 def _chk_whisperw():
@@ -461,7 +461,7 @@ def _chk_model(name, label, need_gb=3.0):
     d = MODELS / name
     mb = _dir_size_mb(d)
     ok = mb > need_gb * 1024 * 0.6
-    return ok, ("%s %.1f GB" % (label, mb / 1024)) if ok else "%s 没下完（%.1f GB）" % (label, mb / 1024)
+    return ok, ("%s %.1f GB" % (label, mb / 1024)) if ok else _T("%s 没下完（%.1f GB）") % (label, mb / 1024)
 
 
 OLLAMA_SETUP_URL = "https://ollama.com/download/OllamaSetup.exe"
@@ -538,10 +538,10 @@ def _ollama_port_up():
 def _chk_ollama():
     exe, ver = _ollama_ver()
     if not exe:
-        return False, "还没装 ollama（点安装，约 700MB；7B/14B/32B 全靠它跑）"
+        return False, _T("还没装 ollama（点安装，约 700MB；7B/14B/32B 全靠它跑）")
     if _ollama_port_up():
-        return True, "ollama 就绪%s（服务在跑 11434）" % (("　" + ver) if ver else "")
-    return True, "ollama 装了%s；服务没起（点安装会帮你起）" % (("　" + ver) if ver else "")
+        return True, _T("ollama 就绪%s（服务在跑 11434）") % (("　" + ver) if ver else "")
+    return True, _T("ollama 装了%s；服务没起（点安装会帮你起）") % (("　" + ver) if ver else "")
 
 
 def _fix_ollama(log):
@@ -602,13 +602,13 @@ def _fix_ollama(log):
 
 def _chk_ol(tag, label, gb):
     if not ollama_exe():
-        return False, "%s 没下（这台还没装 ollama，点安装会先装它）" % label
+        return False, _T("%s 没下（这台还没装 ollama，点安装会先装它）") % label
     got = _ollama_models()
     base = tag.split(":")[0]
     for n in got:
         if n == tag or n == base + ":latest":
-            return True, "%s 已有（ollama %s）" % (label, n)
-    return False, "%s 没下（约 %.0f GB）" % (label, gb)
+            return True, _T("%s 已有（ollama %s）") % (label, n)
+    return False, _T("%s 没下（约 %.0f GB）") % (label, gb)
 
 
 def _ollama_pull(tag, log=None):
@@ -702,6 +702,49 @@ def safe_to_delete(p):
         return p.name.lower().startswith(("qwen", "deepseek", "whisper", "models--swivid"))
     except Exception:
         return False
+
+def _live_pet():
+    """拿到「正在跑的那个 pet 模块」——不是 import 出来的副本。
+
+    直接跑 pet.py 时它叫 __main__；先前这里写的是 `import pet`，会把这
+    两万行再执行一遍得到另一个 pet（LANG 默认 zh），面板就永远中文。
+    """
+    import sys
+    for name in ("__main__", "pet"):
+        m = sys.modules.get(name)
+        if m is None:
+            continue
+        try:
+            if hasattr(m, "TR") and hasattr(m, "LANG"):
+                return m
+        except Exception:
+            continue
+    return None
+
+
+def _T(s):
+    """界面文字走桌宠同一张四语言表（pet.TR）；拿不到就原样返回。"""
+    try:
+        m = _live_pet()
+        if m is not None:
+            return m.TR(s)
+        import pet
+        return pet.TR(s)
+    except Exception:
+        return s
+
+
+def _TS(s):
+    """状态行：整句先翻，再把「没下完 / 已有 / 就绪」这类小词逐个换掉。"""
+    out = _T(s)
+    for w in ("没下完", "已有", "没下", "就绪", "待检测…", "缺", "可用", "不通"):
+        try:
+            tr = _T(w)
+            if tr != w:
+                out = out.replace(w, tr)
+        except Exception:
+            pass
+    return out
 
 
 ITEMS = []
@@ -1210,7 +1253,7 @@ def _fix_all(log=None):
     # torch / torchaudio 放最后：小件先落地，立刻就能用；2.7 GB 的巨无霸最后慢慢下
     ok_t = _fix_torch(log)
     if rc != 0:
-        log("✘ 有包没装上，往上看报错；也可以去跑「install_deps.bat」")
+        log("✘ 有包没装上，往上看报错；也可以去跑「一键安装依赖.bat」")
         return False
     log("✔ 依赖装完了（和源码版同一套）")
     return ok_t or True
@@ -1410,7 +1453,7 @@ def _measure_speed(limit_sec=1.6, cap_kb=600):
 
 def _fmt_speed(kb):
     if kb is None or kb < 0:
-        return "速度 —"
+        return _T("速度 —")
     if kb >= 1024:
         return "↓ %.1f MB/s" % (kb / 1024.0)
     return "↓ %d KB/s" % int(kb)
@@ -1450,7 +1493,7 @@ class EnvDialog(QDialog):
         self.setWindowFlags(Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint
                             | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint
                             | Qt.WindowCloseButtonHint)
-        self.setWindowTitle("环境与模型检测  v1.0")
+        self.setWindowTitle(_T("环境与模型检测  v1.0"))
         self.resize(860, 620)
         self.setStyleSheet(DARK)
         self._proc = None
@@ -1482,28 +1525,30 @@ class EnvDialog(QDialog):
         lay.setSpacing(10)
 
         bar = QHBoxLayout()
-        self.lb = QLabel("缺的已经自动勾好，点「安装勾选」补齐；想一次装全就点「一键安装」")
+        self._hint_fmt = ("缺的已经自动勾好，点「安装勾选」补齐；想一次装全就点「一键安装」", ())
+        self.lb = QLabel(_T(self._hint_fmt[0]))
         bar.addWidget(self.lb, 1)
-        self.b_check = QPushButton("检测")
-        self.b_stop = QPushButton("停止")
-        self.b_one = QPushButton("一键安装")
+        self.b_check = QPushButton(_T("检测"))
+        self.b_stop = QPushButton(_T("停止"))
+        self.b_one = QPushButton(_T("一键安装"))
         self.b_one.setObjectName("go2")
         self.b_one.setMinimumWidth(96)
-        self.b_go = QPushButton("安装勾选")
+        self.b_go = QPushButton(_T("安装勾选"))
         self.b_go.setObjectName("go")
         self.b_go.setMinimumWidth(110)
-        self.b_del = QPushButton("删模型")
+        self.b_del = QPushButton(_T("删模型"))
         self.b_del.setObjectName("del")
         self.b_del.setToolTip("删掉勾选的模型权重，腾磁盘；以后能重新下")
-        self.b_bat = QPushButton("一键BAT")
+        self.b_bat = QPushButton(_T("一键BAT"))
         self.b_bat.setObjectName("go2")
-        self.b_bat.setToolTip("面板装不上时用这个：直接运行安装目录里的「install_deps.bat」")
+        self.b_bat.setToolTip("面板装不上时用这个：直接运行安装目录里的「一键安装依赖.bat」")
         self.b_bat.setMinimumWidth(90)
         for b in (self.b_check, self.b_stop, self.b_one, self.b_bat, self.b_del, self.b_go):
             bar.addWidget(b)
 
         # 检测旁边的小表：联网速度 + 最低延迟
-        self.lb_speed = QLabel("速度 —")
+        self._speed_fmt = (None, None, None)
+        self.lb_speed = QLabel(_fmt_speed(None))
         self.lb_speed.setMinimumWidth(126)
         self.lb_speed.setStyleSheet("color:#8fa3bd;font-size:12px;")
         self.lb_speed.setToolTip("点「检测」时顺手测：各下载源通不通、通得有多快（拿 PyPI 源下 ~0.5 MB 估算）")
@@ -1543,7 +1588,7 @@ class EnvDialog(QDialog):
 
         self.tree = QTreeWidget()
         self.tree.setColumnCount(4)
-        self.tree.setHeaderLabels(["勾选", "条目", "状态", "说明"])
+        self.tree.setHeaderLabels([_T("勾选"), _T("条目"), _T("状态"), _T("说明")])
         self.tree.setColumnWidth(0, 64)
         self.tree.setColumnWidth(1, 244)
         self.tree.setColumnWidth(2, 280)
@@ -1563,10 +1608,14 @@ class EnvDialog(QDialog):
         self.b_del.clicked.connect(self.delete_models)
         self.b_go.clicked.connect(self.install_checked)
         if FROZEN:
-            self.b_one.setText("一键装运行库")
-            self.lb.setText("面板装不上就点「一键BAT」，跑安装目录里的 install_deps.bat")
+            self.b_one.setText(_T("一键装运行库"))
+            self._hint("面板装不上就点「一键BAT」，跑安装目录里的 一键安装依赖.bat")
 
         self._rows = []
+        try:
+            _OPEN.append(self)
+        except Exception:
+            pass
         self._build_tree()
         # 小门状态从配置里恢复（默认开）
         try:
@@ -1580,15 +1629,91 @@ class EnvDialog(QDialog):
         BUSY["on"] = False
         py0 = python_exe()
         if py0:
-            self._log("下载环境：%s" % py0)
+            self._log(_T("下载环境：%s") % py0)
         elif FROZEN:
-            self._log("下载环境：还没展开（点「安装勾选」会自动从 runtime 展开便携 Python）")
+            self._log(_T("下载环境：还没展开（点「安装勾选」会自动从 runtime 展开便携 Python）"))
         if auto:
             self.check_all()
         else:
             # 首次启动自动弹出来时先不动手：全量检测要逐个起子进程（十几项、半分钟），
             # 一开就扫会让人觉得"卡住了"。点「检测」再跑。
-            self.lb.setText("点「检测」看看现在缺什么；缺的勾上再点「安装勾选」")
+            self._hint("点「检测」看看现在缺什么；缺的勾上再点「安装勾选」")
+
+    # ---- 翻译 / 切语言重翻 ----
+    def _hint_text(self):
+        s, args = getattr(self, "_hint_fmt", ("", ()))
+        out = _T(s)
+        if args:
+            tr = tuple((_T(a) if isinstance(a, str) else a) for a in args)
+            try:
+                out = out % tr
+            except Exception:
+                try:
+                    out = s % args
+                except Exception:
+                    out = s
+        return _TS(out)
+
+    def _hint(self, s, *args):
+        """提示条：记下中文原文和参数，切语言时能重翻一遍"""
+        try:
+            self._hint_fmt = (s, args)
+            self.lb.setText(self._hint_text())
+        except Exception:
+            pass
+
+    def retranslate(self):
+        """语言切换后，把整个面板的静态文字重刷一遍（状态列、勾选、日志保持不动）"""
+        try:
+            self.setWindowTitle(_T("环境与模型检测  v1.0"))
+        except Exception:
+            pass
+        try:
+            self.b_check.setText(_T("检测"))
+            self.b_stop.setText(_T("停止"))
+            self.b_one.setText(_T("一键装运行库") if FROZEN else _T("一键安装"))
+            self.b_go.setText(_T("安装勾选"))
+            self.b_del.setText(_T("删模型"))
+            self.b_bat.setText(_T("一键BAT"))
+            self.b_del.setToolTip(_T("删掉勾选的模型权重，腾磁盘；以后能重新下"))
+            self.b_bat.setToolTip(_T("面板装不上时用这个：直接运行安装目录里的「一键安装依赖.bat」"))
+            self.lb_speed.setToolTip(_T("点「检测」时顺手测：各下载源通不通、通得有多快（拿 PyPI 源下 ~0.5 MB 估算）"))
+            self.b_net.setToolTip(_T("只给「装依赖 / 下模型」用的联网开关，默认开。\n"
+                                     "它独立于主程序那颗「联网」灯：主程序断网也能在这儿装；\n"
+                                     "这个关掉，面板就一律不下载（其它功能照旧按主程序那颗灯走）。"))
+            self.logv.setPlaceholderText(_T("安装/检测日志会在这里滚动…"))
+            self.tree.setHeaderLabels([_T("勾选"), _T("条目"), _T("状态"), _T("说明")])
+            self.lb.setText(self._hint_text())
+        except Exception:
+            pass
+        try:
+            gs = [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
+            for g in gs:
+                grp = g.data(0, Qt.UserRole)
+                if grp:
+                    g.setText(0, _T(grp) + (_T("　（★ 是按显存挑的推荐项）") if "模型" in str(grp) else ""))
+                for k in range(g.childCount()):
+                    c = g.child(k)
+                    nm = c.data(0, Qt.UserRole + 1)
+                    nt = c.data(0, Qt.UserRole + 2)
+                    if nm:
+                        c.setText(1, _T(str(nm)))
+                        c.setToolTip(1, _T(str(nm)))
+                    if nt:
+                        c.setText(3, _T(str(nt)))
+                        c.setToolTip(3, _T(str(nt)))
+        except Exception:
+            pass
+        try:
+            self._sync_net_btn()
+        except Exception:
+            pass
+        try:
+            st = getattr(self, "_speed_fmt", None)
+            if st:
+                self._paint_speed(*st)
+        except Exception:
+            pass
 
     # ---- 表格 ----
     def _build_tree(self):
@@ -1598,8 +1723,8 @@ class EnvDialog(QDialog):
         for gi, (grp, name, fn, fix, note) in enumerate(ITEMS):
             g = groups.get(grp)
             if g is None:
-                _title = grp + ("　（★ 是按显存挑的推荐项）" if "模型" in grp else "")
-                g = QTreeWidgetItem(self.tree, [_title, "", "", ""])
+                _title = _T(grp) + (_T("　（★ 是按显存挑的推荐项）") if "模型" in grp else "")
+                g = QTreeWidgetItem(self.tree, [_T(_title), "", "", ""])
                 f = g.font(0)
                 f.setBold(True)
                 g.setFont(0, f)
@@ -1607,11 +1732,12 @@ class EnvDialog(QDialog):
                 g.setExpanded(True)
                 g.setFirstColumnSpanned(True)
                 groups[grp] = g
-            it = QTreeWidgetItem(g, ["", name, "待检测…", note])
+                g.setData(0, Qt.UserRole, grp)
+            it = QTreeWidgetItem(g, ["", _T(name), _T("待检测…"), _T(note)])
             if fn is None:                     # 分隔行：一条灰线，不勾不测
                 it.setFirstColumnSpanned(True)
                 it.setFlags(Qt.NoItemFlags)
-                it.setText(0, name)
+                it.setText(0, _T(name))
                 it.setText(1, "")
                 it.setText(2, "")
                 it.setText(3, "")
@@ -1621,8 +1747,10 @@ class EnvDialog(QDialog):
                 it.setFont(0, _f2)
                 self._rows.append(it)
                 continue
-            it.setToolTip(1, name)
-            it.setToolTip(3, note)
+            it.setToolTip(1, _T(name))
+            it.setToolTip(3, _T(note))
+            it.setData(0, Qt.UserRole + 1, name)
+            it.setData(0, Qt.UserRole + 2, note)
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
             it.setCheckState(0, Qt.Unchecked if fix else Qt.Unchecked)
             it.setData(0, Qt.UserRole, gi)
@@ -1635,7 +1763,9 @@ class EnvDialog(QDialog):
             if ITEMS[idx][2] is None:          # 分隔行
                 return
             it = self._rows[idx]
-            it.setText(2, text)
+            self._st_raw = getattr(self, "_st_raw", {})
+            self._st_raw[idx] = text
+            it.setText(2, _TS(text))
             it.setForeground(2, QColor("#63d68b" if ok else "#ff8f8f"))
             # 缺的运行库默认勾上（模型动辄几个 G，不替主人拿主意）
             fix = ITEMS[idx][3]
@@ -1711,7 +1841,7 @@ class EnvDialog(QDialog):
         self._beat_sec += 1
         self._live_refresh()
         if self.plive.isVisible():
-            self.lb.setText("正在装，别关窗口…")
+            self._hint("正在装，别关窗口…")
 
     def _log(self, s):
         try:
@@ -1725,7 +1855,7 @@ class EnvDialog(QDialog):
     # ---- 检测 ----
     def check_all(self):
         """点「检测」：先多线程敲一遍各下载源，通了把条目点亮，再逐条查缺什么"""
-        self.lb.setText("先测联通性…（PyPI / torch / 模型镜像 / Ollama 同时敲）")
+        self._hint("先测联通性…（PyPI / torch / 模型镜像 / Ollama 同时敲）")
         self.b_check.setEnabled(False)
         self._online = {}
 
@@ -1770,11 +1900,12 @@ class EnvDialog(QDialog):
             pass
 
     def _paint_speed(self, kb, best_ms=None, note=None):
+        self._speed_fmt = (kb, best_ms, note)
         txt = _fmt_speed(kb)
         if best_ms:
             txt += " · %dms" % best_ms
         if note:
-            txt += note
+            txt += _T(note)
         try:
             self.lb_speed.setText(txt)
             if kb is None or kb < 0:
@@ -1798,19 +1929,19 @@ class EnvDialog(QDialog):
                 ok = bool(self._online.get(k))
                 bits.append("%s %s" % (label.split("（")[0], "✓" if ok else "✗"))
                 self._log("联通性 %-16s %s  (%s:%d)"
-                          % (label, "可达" if ok else "不可达", host, port))
+                          % (label, _T("可达") if ok else _T("不可达"), host, port))
             okn = sum(1 for v in self._online.values() if v)
-            self._probe_note = "%d/%d 个源可达" % (okn, len(PROBE))
+            self._probe_note = _T("%d/%d 个源可达") % (okn, len(PROBE))
             lat = res.get("__lat__") or {}
             spd = res.get("__speed__")
             best = min([v for v in lat.values() if isinstance(v, int) and v > 0], default=None)
             self._paint_speed(spd, best, "（小门关）" if res.get("__nodoor__") else None)
             if lat:
-                self._log("延迟：" + "　".join("%s %s"
+                self._log(_T("延迟：") + "　".join("%s %s"
                                           % (PROBE[k][2].split("（")[0],
-                                             ("%dms" % lat[k]) if lat.get(k, -1) > 0 else "不通")
+                                             ("%dms" % lat[k]) if lat.get(k, -1) > 0 else _T("不通"))
                                           for k in PROBE))
-            self.lb.setText("联通性：%s　（%s）" % ("　".join(bits), self._probe_note))
+            self._hint("联通性：%s　（%s）", "　".join(bits), self._probe_note)
             # 逐行点灯：源可达的那行，名字前面亮一颗绿灯；本地件不点；源不通点灰灯
             for i, it in enumerate(self._rows):
                 if ITEMS[i][2] is None:        # 分隔行
@@ -1824,7 +1955,7 @@ class EnvDialog(QDialog):
                 it.setIcon(1, _lamp("#3ddc7f" if ok else "#5a6172"))
                 it.setData(1, Qt.UserRole, ok)
                 it.setToolTip(1, "%s\n下载源：%s（%s）"
-                              % (ITEMS[i][1], PROBE[key][2], "可达" if ok else "不可达"))
+                              % (ITEMS[i][1], PROBE[key][2], _T("可达") if ok else _T("不可达")))
         except Exception:
             self._log("联通性点灯失败：" + str(sys.exc_info()[1])[:60])
         finally:
@@ -1833,7 +1964,7 @@ class EnvDialog(QDialog):
     def _start_checks(self):
         """真正的逐条体检（起子进程那套），跑完发 done"""
         note = getattr(self, "_probe_note", "")
-        self.lb.setText("正在检测…" + ("　" + note if note else ""))
+        self._hint("%s%s", "正在检测…", ("　" + note if note else ""))
 
         def work():
             for i, (grp, name, fn, fix, note) in enumerate(ITEMS):
@@ -1859,7 +1990,7 @@ class EnvDialog(QDialog):
         except Exception:
             pass
         note = getattr(self, "_probe_note", "")
-        self.lb.setText(msg + ("　" + note if note else ""))
+        self._hint("%s%s", msg, ("　" + note if note else ""))
         self.b_check.setEnabled(True)
         try:
             self.tree.scrollToTop()
@@ -1872,29 +2003,29 @@ class EnvDialog(QDialog):
 
     # ---- 装不上时，指路到一键 BAT ----
     def _bat_file(self):
-        """安装版找 install_deps.bat，源码版退回原来的 install.bat。"""
-        for n in ("install_deps.bat", "install.bat"):
+        """安装版找 一键安装依赖.bat，源码版退回原来的 一键安装.bat。"""
+        for n in ("一键安装依赖.bat", "一键安装.bat"):
             p = BASE / n
             if p.exists():
                 return p
-        return BASE / "install_deps.bat"
+        return BASE / "一键安装依赖.bat"
 
     def _offer_bat(self, names):
         from PySide6.QtWidgets import QMessageBox
         bat = self._bat_file()
         box = QMessageBox(self)
-        box.setWindowTitle("这几项没装上")
+        box.setWindowTitle(_T("这几项没装上"))
         box.setIcon(QMessageBox.Warning)
-        box.setText("面板里有 %d 项没装成功：\n\n· %s" % (len(names), "\n· ".join(names[:6])))
+        box.setText(_T("面板里有 %d 项没装成功：\n\n· %s") % (len(names), "\n· ".join(names[:6])))
         box.setInformativeText(
-            "面板是一条命令跑到底，网络一抖就容易断。\n"
-            "最稳的办法：双击安装目录里的「install_deps.bat」，卡在哪一步黑窗口会写清楚。\n\n"
-            "文件就在：\n%s" % str(bat))
+            _T("面板是一条命令跑到底，网络一抖就容易断。\n"
+               "最稳的办法：双击安装目录里的「一键安装依赖.bat」，卡在哪一步黑窗口会写清楚。\n\n"
+               "文件就在：\n%s") % str(bat))
         if bat.exists():
-            b_run = box.addButton("现在帮我运行它", QMessageBox.AcceptRole)
+            b_run = box.addButton(_T("现在帮我运行它"), QMessageBox.AcceptRole)
         else:
-            b_run = box.addButton("打开安装目录", QMessageBox.AcceptRole)
-        box.addButton("我自己来", QMessageBox.RejectRole)
+            b_run = box.addButton(_T("打开安装目录"), QMessageBox.AcceptRole)
+        box.addButton(_T("我自己来"), QMessageBox.RejectRole)
         # 这里以前是 box.exec()：模态框一弹，整个面板（连带桌宠）都定在那儿等点，
         # 用户看到的就是"第一次启动又要等很久"。改成非模态，点不点都不影响后面。
         def _picked(btn):
@@ -1902,7 +2033,7 @@ class EnvDialog(QDialog):
                 if btn is b_run:
                     if bat.exists():
                         os.startfile(str(bat))
-                        self._log("已启动 install_deps.bat")
+                        self._log("已启动 一键安装依赖.bat")
                     else:
                         os.startfile(str(BASE))
             except Exception as e:
@@ -1923,58 +2054,58 @@ class EnvDialog(QDialog):
         if not bat.exists():
             from PySide6.QtWidgets import QMessageBox
             QMessageBox.information(
-                self, "没找到备用脚本",
-                "这个安装包里没有「install_deps.bat」。\n\n"
-                "两个办法：\n"
-                "1) 重新装一次新版安装包（带 bat 的那个）；\n"
-                "2) 或者就在这个面板里点「安装勾选」，一项一项装。")
+                self, _T("没找到备用脚本"),
+                _T("这个安装包里没有「一键安装依赖.bat」。\n\n"
+                   "两个办法：\n"
+                   "1) 重新装一次新版安装包（带 bat 的那个）；\n"
+                   "2) 或者就在这个面板里点「安装勾选」，一项一项装。"))
             self._log("没找到 %s" % bat)
             return
         r = QMessageBox.question(
-            self, "确认运行一键安装脚本",
-            "会打开一个黑窗口跑「install_deps.bat」：\n"
-            "展开便携 Python → 装 pip → 按清单装 100 多个包。\n\n"
-            "黑窗口里会一步步写进度，装完按任意键关闭；中途别关它。\n\n继续吗？",
+            self, _T("确认运行一键安装脚本"),
+            _T("会打开一个黑窗口跑「一键安装依赖.bat」：\n"
+               "展开便携 Python → 装 pip → 按清单装 100 多个包。\n\n"
+               "黑窗口里会一步步写进度，装完按任意键关闭；中途别关它。\n\n继续吗？"),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
         if r != QMessageBox.Yes:
-            self.lb.setText("没运行")
+            self._hint("没运行")
             return
         try:
             os.startfile(str(bat))
-            self.lb.setText("已打开一键安装窗口（黑窗口里看进度）")
+            self._hint("已打开一键安装窗口（黑窗口里看进度）")
             self._log("已启动 %s" % bat.name)
         except Exception as e:
-            self.lb.setText("启动失败：%s" % e)
+            self._hint("启动失败：%s", e)
 
     # ---- 安装 ----
     def one_click(self):
-        """源码版：直接拉 install.bat。
+        """源码版：直接拉 一键安装.bat。
         安装包版：没有 bat，就把该装的运行库全勾上，在这儿一条条联网装。"""
-        bat = BASE / "install.bat"
+        bat = BASE / "一键安装.bat"
         if bat.exists() and not FROZEN:
             if self._proc is not None and self._proc.poll() is None:
-                self.lb.setText("还有任务在跑，先点「停止」")
+                self._hint("还有任务在跑，先点「停止」")
                 return
-            self.lb.setText("已打开一键安装窗口")
-            self._log("\n▶ 启动 install.bat —— 弹出黑窗口，跟着里面的提示按回车就行")
+            self._hint("已打开一键安装窗口")
+            self._log("\n▶ 启动 一键安装.bat —— 弹出黑窗口，跟着里面的提示按回车就行")
             try:
                 os.startfile(str(bat))
             except Exception as e:
                 self._log("✘ 启动失败：%s" % e)
-                self.lb.setText("启动失败，见下面日志")
+                self._hint("启动失败，见下面日志")
             return
         # —— 安装包版 ——
-        if not self._confirm_start("一键装运行库（整套环境依赖，含 torch 约 2.5 GB）", "约 6 GB"):
+        if not self._confirm_start(_T("一键装运行库（整套环境依赖，含 torch 约 2.5 GB）"), _T("约 6 GB")):
             return
         if not python_exe():
-            self.lb.setText("第一次装：正在准备下载环境…")
+            self._hint("第一次装：正在准备下载环境…")
             ensure_engine(self._log)
         if not python_exe():
-            QMessageBox.information(self, "下载环境没准备好",
-                "没能展开便携 Python，装不了东西。\n\n"
-                "检查两处：\n"
-                "· 安装目录里有没有 runtime\\python-embed.zip\n"
-                "· 杀毒软件有没有拦（第一次运行常被拦）")
+            QMessageBox.information(self, _T("下载环境没准备好"),
+                _T("没能展开便携 Python，装不了东西。\n\n"
+                   "检查两处：\n"
+                   "· 安装目录里有没有 runtime\\python-embed.zip\n"
+                   "· 杀毒软件有没有拦（第一次运行常被拦）"))
             return
         n = 0
         for it in self._rows:
@@ -2008,19 +2139,19 @@ class EnvDialog(QDialog):
             elif name in OLLAMA_TAGS and ollama_exe() and _chk_ol(OLLAMA_TAGS[name], name, 1)[0]:
                 picks.append((name, OLLAMA_TAGS[name]))      # 第二项是 ollama tag
         if not picks:
-            self.lb.setText("先在【模型 · 权重】里勾上要删的（运行库不在这儿删）")
+            self._hint("先在【模型 · 权重】里勾上要删的（运行库不在这儿删）")
             self._log("· 「删模型」只处理模型权重的勾选；运行库是 Python 包，要卸请用 pip。")
             return
         total = sum(_dir_size_mb(p) if isinstance(p, Path) else OLLAMA_SIZE.get(p, 0.0) * 1024
                     for _n, p in picks)
         names = "、".join(n for n, _p in picks)
         r = QMessageBox.question(
-            self, "删模型",
-            "确定删掉这些权重吗？\n\n%s\n\n合计约 %.1f GB，删了以后要用得重新下。"
+            self, _T("删模型"),
+            _T("确定删掉这些权重吗？\n\n%s\n\n合计约 %.1f GB，删了以后要用得重新下。")
             % (names, total / 1024),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         if r != QMessageBox.Yes:
-            self.lb.setText("没删")
+            self._hint("没删")
             return
         ok, fail = 0, 0
         for name, p in picks:
@@ -2038,14 +2169,13 @@ class EnvDialog(QDialog):
             except Exception as e:
                 fail += 1
                 self._log("✘ 删 %s 失败：%s（克隆/模型服务在用它的话先关掉）" % (name, str(e)[:80]))
-        self.lb.setText("删了 %d 个，释放约 %.1f GB%s"
-                        % (ok, total / 1024, ("，%d 个没删掉" % fail) if fail else ""))
+        self._hint("删了 %d 个，释放约 %.1f GB%s", (ok, total / 1024, ("，%d 个没删掉" % fail) if fail else ""))
         self.check_all()
 
     # ---- 依赖/模型专用联网小门 ----
     def _sync_net_btn(self):
         on = env_net_on()
-        self.b_net.setText("依赖联网：开" if on else "依赖联网：关")
+        self.b_net.setText(_T("依赖联网：开") if on else _T("依赖联网：关"))
         self.b_net.setStyleSheet(
             "QPushButton{background:%s;color:%s;border:1px solid %s;border-radius:7px;"
             "padding:5px 10px;font-weight:bold;}"
@@ -2056,12 +2186,12 @@ class EnvDialog(QDialog):
         want = not env_net_on()
         if not want:
             r = QMessageBox.question(
-                self, "关掉依赖联网？",
-                "关掉之后，这个面板里的「安装勾选」「一键装运行库」「下载模型」都不会联网，"
-                "一律装不上。\n\n它只影响本面板，不影响主程序那颗「联网」灯。\n\n确定关掉吗？",
+                self, _T("关掉依赖联网？"),
+                _T("关掉之后，这个面板里的「安装勾选」「一键装运行库」「下载模型」都不会联网，"
+                   "一律装不上。\n\n它只影响本面板，不影响主程序那颗「联网」灯。\n\n确定关掉吗？"),
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
             if r != QMessageBox.Yes:
-                self.lb.setText("依赖联网还是开着的")
+                self._hint("依赖联网还是开着的")
                 return
         NET_DOOR["on"] = want
         cfg = getattr(self.parent(), "cfg", None)
@@ -2075,17 +2205,17 @@ class EnvDialog(QDialog):
         self._sync_net_btn()
         if want:
             self._log("· 依赖联网已打开：面板可以下载 / 安装了（主程序联网灯不受影响）")
-            self.lb.setText("依赖联网已打开")
+            self._hint("依赖联网已打开")
         else:
             self._log("· 依赖联网已关闭：面板不再联网，装不了任何东西")
-            self.lb.setText("依赖联网已关闭（要装东西先点开它）")
+            self._hint("依赖联网已关闭（要装东西先点开它）")
 
     def _confirm_start(self, what, gb_hint=""):
         """开始装之前先确认一次：既防误点，也把「别中途关」说在前面。"""
         if not env_net_on():
             r = QMessageBox.question(
-                self, "依赖联网是关的",
-                "「依赖联网」现在是关的，装不了任何东西。\n\n要不要先打开它？",
+                self, _T("依赖联网是关的"),
+                _T("「依赖联网」现在是关的，装不了任何东西。\n\n要不要先打开它？"),
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
             if r != QMessageBox.Yes:
                 return False
@@ -2099,16 +2229,16 @@ class EnvDialog(QDialog):
                 except Exception:
                     pass
             self._sync_net_btn()
-        extra = ("\n预计占用磁盘：%s" % gb_hint) if gb_hint else ""
+        extra = (_T("\n预计占用磁盘：%s") % gb_hint) if gb_hint else ""
         r = QMessageBox.question(
-            self, "确认开始安装",
-            "即将开始：%s%s\n\n"
-            "装的过程中程序要一直联网下载、解包，可能很久（torch 一项就有 2.5 GB）。\n"
-            "请别关掉这个面板、也别退出桌宠——中途断开会留下装一半的环境，下次还得重来。\n\n"
-            "现在开始吗？" % (what, extra),
+            self, _T("确认开始安装"),
+            _T("即将开始：%s%s\n\n"
+               "装的过程中程序要一直联网下载、解包，可能很久（torch 一项就有 2.5 GB）。\n"
+               "请别关掉这个面板、也别退出桌宠——中途断开会留下装一半的环境，下次还得重来。\n\n"
+               "现在开始吗？") % (what, extra),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
         if r != QMessageBox.Yes:
-            self.lb.setText("已取消")
+            self._hint("已取消")
             return False
         return True
 
@@ -2116,9 +2246,9 @@ class EnvDialog(QDialog):
         """正在装的时候关窗口要先问一句，默认「不关」。"""
         if BUSY.get("on") or self._busy:
             r = QMessageBox.question(
-                self, "正在安装",
-                "依赖 / 模型还在装，现在关掉会中断，可能留下装一半的文件。\n\n"
-                "要中断并关闭吗？",
+                self, _T("正在安装"),
+                _T("依赖 / 模型还在装，现在关掉会中断，可能留下装一半的文件。\n\n"
+                   "要中断并关闭吗？"),
                 QMessageBox.No, QMessageBox.No)
             if r != QMessageBox.Yes:
                 e.ignore()
@@ -2135,7 +2265,7 @@ class EnvDialog(QDialog):
         # 先保证有个能 pip 的 python：全功能版第一次点安装会自动展开便携环境
         py = python_exe()
         if not py:
-            self.lb.setText("第一次装：正在准备下载环境…")
+            self._hint("第一次装：正在准备下载环境…")
             self._log("· 要先展开便携 Python（这样才有 pip），稍等…")
             ensure_engine(self._log)
             py = python_exe()
@@ -2159,7 +2289,7 @@ class EnvDialog(QDialog):
                 continue
             picks.append((gi, name, fix))
         if not picks:
-            self.lb.setText("下载环境没准备好，装不了" if exe_only else "没勾任何可自动安装的条目")
+            self._hint("下载环境没准备好，装不了" if exe_only else "没勾任何可自动安装的条目")
             return
         # 装之前确认一次（防误点 + 提前说清「别中途关」）
         _names = "、".join(n for _gi, n, _f in picks)
@@ -2180,7 +2310,7 @@ class EnvDialog(QDialog):
         self.prg.setRange(0, 0)
         self.prg.show()
         self._beat_t.start()
-        self.lb.setText("开始安装 %d 项…" % len(picks))
+        self._hint("开始安装 %d 项…", len(picks))
 
         def work():
             fails = []
@@ -2304,7 +2434,7 @@ class EnvDialog(QDialog):
             BUSY["on"] = False
             if fails:
                 self.sig.log.emit("\n有 %d 项没装上：%s" % (len(fails), "、".join(fails)))
-                self.sig.log.emit("→ 最稳的补装办法：点上面的「一键BAT」，或双击安装目录里的 install_deps.bat")
+                self.sig.log.emit("→ 最稳的补装办法：点上面的「一键BAT」，或双击安装目录里的 一键安装依赖.bat")
                 self.sig.done.emit("有 %d 项没装上，建议改用「一键BAT」" % len(fails))
             else:
                 self.sig.log.emit("\n全部处理完，重新检测一遍看结果")
@@ -2333,7 +2463,19 @@ class EnvDialog(QDialog):
                 pass
         self._log("已发停止信号（掐掉 %d 条命令）" % killed if killed else "当前没有在跑的任务")
         self.b_go.setEnabled(True)
-        self.lb.setText("已停止")
+        self._hint("已停止")
+
+
+_OPEN = []
+
+
+def retranslate_open():
+    """主程序切语言时调一下：把还开着的面板整套重翻"""
+    for d in list(_OPEN):
+        try:
+            d.retranslate()
+        except Exception:
+            pass
 
 
 def open_env_dialog(parent=None, auto=True):

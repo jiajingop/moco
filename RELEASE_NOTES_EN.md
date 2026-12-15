@@ -111,7 +111,7 @@ Either way, model weights are not bundled. Use right-click → Environment & mod
 ## Docs
 
 - [README](README.md) — project overview, features, setup
-- [USER_GUIDE_zh.md](USER_GUIDE_zh.md) — full Chinese manual, menu by menu
+- [使用说明.md](使用说明.md) — full Chinese manual, menu by menu
 - [CHANGELOG.md](CHANGELOG.md) — version history
 
 After changing code, sync the version in three places: `installer/version_info.txt`, `installer/佳佳桌宠.iss`, and `pet.py:APP_VERSION`.

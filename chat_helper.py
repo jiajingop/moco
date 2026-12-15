@@ -6,7 +6,7 @@
   2. 把窗口带到前台
   3. 到点把窗口关掉（用于「回复完 2 分钟后收起多余的窗口」）
 
-读消息靠抓屏 + OCR（在 pet.py 里做，复用弹幕那套 RapidOCR）。
+读消息靠抓屏 + OCR（在 pet.py 里用 RapidOCR 做）。
 """
 import ctypes
 import ctypes.wintypes as wt
@@ -20,6 +20,7 @@ APP_KEYWORDS = {
     "dingtalk": ["钉钉", "DingTalk"],
     "feishu": ["飞书", "Feishu", "Lark"],
     "telegram": ["Telegram"],
+    "whatsapp": ["WhatsApp"],
 }
 
 # 按进程名认人最准：标题会变成联系人名字，光看标题会认不出来
@@ -29,6 +30,18 @@ APP_PROCS = {
     "dingtalk": ("dingtalk.exe",),
     "feishu": ("feishu.exe", "lark.exe"),
     "telegram": ("telegram.exe", "telegram desktop.exe"),
+    "whatsapp": ("whatsapp.exe", "whatsapp beta.exe", "whatsappbusiness.exe"),
+}
+
+# 各软件的布局不一样：左边会话列表占多宽、顶部条多高、底部输入框多高
+# (左列表比例, 顶部比例, 底部输入框起点比例)  取不到就用微信那套
+APP_LAYOUT = {
+    "wechat": (0.22, 0.09, 0.72),
+    "qq": (0.22, 0.09, 0.72),
+    "dingtalk": (0.22, 0.09, 0.72),
+    "feishu": (0.24, 0.09, 0.74),
+    "telegram": (0.30, 0.07, 0.78),      # Telegram：左栏三分之一，底部输入框更高
+    "whatsapp": (0.30, 0.07, 0.76),      # WhatsApp：左边会话列表约三成
 }
 
 _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -68,7 +81,7 @@ def _proc_name(hwnd):
     return ""
 
 # 这些窗口标题后缀是"群/联系人"，说明已经打开了具体会话
-_SKIP_TITLE = ("微信", "WeChat", "QQ", "TIM", "钉钉", "DingTalk", "飞书", "Feishu", "Telegram")
+_SKIP_TITLE = ("微信", "WeChat", "QQ", "TIM", "钉钉", "DingTalk", "飞书", "Feishu", "Telegram", "WhatsApp")
 
 
 def _win_title(hwnd):
@@ -130,17 +143,23 @@ def main_window(app="wechat"):
     return ws[0] if ws else None
 
 
-def chat_area(hwnd, rect=None):
-    """从窗口客户区里截出"聊天内容区"：右侧 62% 宽、去掉顶部标题条和底部输入框
-    微信/QQ 的布局都是：左边会话列表、右边聊天区、下面输入框。"""
+def chat_area(hwnd, rect=None, app=""):
+    """从窗口客户区里截出"聊天内容区"：右侧大部分宽、去掉顶部标题条和底部输入框
+    各软件布局不同（微信列表两成、Telegram/WhatsApp 左栏约三成），按 APP_LAYOUT 取比例。"""
     r = rect or _client_rect(hwnd)
     if not r:
         return None
+    try:
+        if not app:
+            app, _t = app_of_window(hwnd)
+    except Exception:
+        app = ""
+    lf, tp, bt = APP_LAYOUT.get(app, (0.22, 0.09, 0.72))
     x, y, w, h = r
-    left = x + int(w * 0.22)          # 跳过左侧会话列表（QQ/微信列表大约占两成宽）
-    top = y + int(h * 0.09)           # 跳过顶部标题/搜索
-    bottom = y + int(h * 0.72)        # 跳过底部输入框
-    width = w - int(w * 0.22) - 4
+    left = x + int(w * lf)            # 跳过左侧会话列表
+    top = y + int(h * tp)             # 跳过顶部标题/搜索
+    bottom = y + int(h * bt)          # 跳过底部输入框
+    width = w - int(w * lf) - 4
     height = max(80, bottom - top)
     return (left, top, int(width), int(height))
 

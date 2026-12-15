@@ -58,7 +58,11 @@ datas = [
     ("USER_GUIDE_JA.md", "."),
     ("USER_GUIDE_KO.md", "."),
     ("README_EN.md", "."),
-    ("RELEASE_NOTES_1.1.3.md", "."),
+    ("RELEASE_NOTES_1.1.5.md", "."),
+    ("RELEASE_NOTES_1.1.5_繁體.md", "."),
+    ("RELEASE_NOTES_1.1.5_EN.md", "."),
+    ("RELEASE_NOTES_1.1.5_JA.md", "."),
+    ("RELEASE_NOTES_1.1.5_KO.md", "."),
     ("dl_whl.py", "."),
 ]
 datas = [(d, t) for d, t in datas if os.path.exists(d)]

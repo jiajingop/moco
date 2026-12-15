@@ -7,7 +7,7 @@
 原计划当天上午出包，实际 **21:38** 才编译完成。不是功能没做完，是打包后暴露的 BUG 必须一条条修完才能发，否则装上去就是"打不开、装不上、一点就崩"：
 
 1. **温度模块在断网时崩溃，直接导致程序起不来** —— 取数失败后数据被置空，绘制时仍在读 `d["temp"]`，抛 `KeyError`，Qt 绘制回调里的异常把进程带走。修法见下节。
-2. **安装包没带便携 Python 和「install_deps.bat」** —— 面板点什么都说"还没便携 Python"，等于空壳。
+2. **安装包没带便携 Python 和「一键安装依赖.bat」** —— 面板点什么都说"还没便携 Python"，等于空壳。
 3. **安装程序写不出 `install_marker.txt`** —— `CurStepChanged` 里 `Type Mismatch`，首次安装的环境检测面板永远不弹。
 4. **头像回落成"默认 LOGO"扁平笑脸** —— onedir 打包后图标落在 `_internal\`，程序只在 exe 旁找。
 5. **联网策略返工两轮** —— 从"面板一开就强制联网"改为"面板独立小门 + 装前确认"，改完还要重打包验证。
@@ -28,7 +28,7 @@
 ### 2. 断网也能把便携 Python 和随包资源铺好
 
 - 安装包现在**真的带了** `runtime\`：`python-embed.zip`（8.23 MB，解压 34 文件 15.9 MB）、`get-pip.py`；
-- 新增 `install_deps.bat`：展开 zip → `engine\`、改写 `python310._pth`、装 pip、按 `requirements-engine.txt`（187 行，版本锁定）安装；
+- 新增 `一键安装依赖.bat`：展开 zip → `engine\`、改写 `python310._pth`、装 pip、按 `requirements-engine.txt`（187 行，版本锁定）安装；
 - 开始菜单加了「一键安装依赖（装便携 Python）」；
 - 面板不再因为主程序断网就拒绝安装。
 - **离线语音包随包发**：5 套官方音色（`voice_pack\`，155 文件 / 2.02 MB，含 `index.json` 索引）+ 本地克隆参考（`voice_local\`，10 文件 / 3.51 MB）。断网时直接读本地 mp3 播放，不走 edge-tts；仓库源码版把它折成一个 `voice_offline.zip`（5.5 MB），解压到程序目录即可。
@@ -122,7 +122,7 @@
 et_allowed = True；老配置里是「断网」的，新包装好后第一次启动会强制打开一次并写回配置。日志里能看到「启动：联网灯已打开（默认开）」。
 2. **环境面板不再被自家开关挡住**：打开「环境（检测 / 装模型）」时先把联网打开，再拉面板。以前灯关着，面板里什么都装不了，表现就是「没网络，连依赖都不给装」。
 3. **便携 Python 随包带上**：untime\python-embed.zip（8.23 MB）展开成 ngine\ 后 15.9 MB，装完 pip 约 30 MB——只预装 Python 本体占这么大；要把 187 个依赖（含 torch 2.5 GB）也装齐，磁盘留 6 GB。
-4. **install_deps.bat 随包**：展开便携 Python → 装 pip → 按 equirements-engine.txt 从清华源装 187 个包，不碰系统环境；开始菜单里有入口。
+4. **一键安装依赖.bat 随包**：展开便携 Python → 装 pip → 按 equirements-engine.txt 从清华源装 187 个包，不碰系统环境；开始菜单里有入口。
 5. **每次新装必弹一次环境检测**：安装程序写 install_marker.txt，程序认这个标记，老配置 nv_intro=1 也照弹。
 6. **温度计不再崩**：数据统一洗成 float/int/str；断网保留最后一个稳定值，没缓存就显示「离线」，窗口不再消失；绘制包了 	ry/except，最坏退成占位字，不会带崩整个程序。
 7. **头像换成白发少女**：修掉打包版找不到 icon_girl.png 而退回「默认 LOGO」扁脸的问题（启动时把图标复制到 exe 旁，并三处路径兜底查找）。
