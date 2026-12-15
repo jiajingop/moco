@@ -2,24 +2,24 @@
 ; 做法：PyInstaller 目录版 dist_112\MOCOAI\* → Inno Setup 打包
 ; 装完就是 MOCOAI.exe + 全部依赖 DLL 的普通文件夹，不做任何自解压，启动即普通进程。
 #ifndef MyVer
-  #define MyVer "1.1.4"
+  #define MyVer "1.1.5"
 #endif
 #ifndef SrcDist
-  #define SrcDist "dist_114"
+  #define SrcDist "dist_115"
 #endif
 #define SrcRoot "E:\Comfy-Desktop\gongJu\desktop_pet"
 #ifndef MyOut
-  #define MyOut "MOCOAI_v1.1.4"
+  #define MyOut "MOCOAI_v1.1.5"
 #endif
 
 [Setup]
 AppId={{7C3E9A54-8B21-4F6D-9A3E-5D8C1B2A4F60}
 AppName=MOCO
 AppVersion={#MyVer}
-VersionInfoVersion=1.1.4.0
+VersionInfoVersion=1.1.5.0
 VersionInfoProductVersion={#MyVer}
 VersionInfoProductName=MOCO
-VersionInfoDescription=MOCO 1.1.4 安装程序
+VersionInfoDescription=MOCO 1.1.5 安装程序
 AppVerName=MOCO {#MyVer} 全功能版
 DefaultDirName={autopf}\MOCOAI
 DefaultGroupName=MOCO
@@ -48,17 +48,21 @@ Name: "startup"; Description: "开机自动出现（推荐）"; GroupDescription
 Source: "{#SrcRoot}\{#SrcDist}\MOCOAI\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; 「环境检测」面板里一键装便携 Python 靠的就是这个 runtime 目录（照 1.1.1 的规范）
 Source: "{#SrcRoot}\installer\runtime\*"; DestDir: "{app}\runtime"; Flags: ignoreversion recursesubdirs createallsubdirs
-; 面板「一键BAT」要找的install_deps.bat，以及它要用的全量清单（照源码 .venv 导出）
-Source: "{#SrcRoot}\install_deps.bat"; DestDir: "{app}"; Flags: ignoreversion
+; 面板「一键BAT」要找的一键安装依赖.bat，以及它要用的全量清单（照源码 .venv 导出）
+Source: "{#SrcRoot}\一键安装依赖.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcRoot}\requirements-engine.txt"; DestDir: "{app}"; Flags: ignoreversion
 ; 说明文档：PyInstaller 会把 datas 里的 md 塞进 _internal\，快捷方式和"打开说明"都找不到，
 ; 所以在这里再放一份到根目录（几十 KB，用户双击就能看）
-Source: "{#SrcRoot}\USER_GUIDE_zh.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SrcRoot}\USER_GUIDE_zh-Hant.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SrcRoot}\使用说明.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SrcRoot}\使用說明_繁體.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcRoot}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcRoot}\README_EN.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcRoot}\CHANGELOG.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SrcRoot}\RELEASE_NOTES_1.1.4.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SrcRoot}\RELEASE_NOTES_1.1.5.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SrcRoot}\RELEASE_NOTES_1.1.5_繁體.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SrcRoot}\RELEASE_NOTES_1.1.5_EN.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SrcRoot}\RELEASE_NOTES_1.1.5_JA.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SrcRoot}\RELEASE_NOTES_1.1.5_KO.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcRoot}\USER_GUIDE_EN.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcRoot}\USER_GUIDE_JA.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcRoot}\USER_GUIDE_KO.md"; DestDir: "{app}"; Flags: ignoreversion
@@ -70,8 +74,8 @@ Name: "{app}\voices"
 
 [Icons]
 Name: "{group}\MOCO"; Filename: "{app}\MOCOAI.exe"; WorkingDir: "{app}"
-Name: "{group}\一键安装依赖（装便携 Python）"; Filename: "{app}\install_deps.bat"; WorkingDir: "{app}"
-Name: "{group}\使用说明"; Filename: "{app}\USER_GUIDE_zh.md"
+Name: "{group}\一键安装依赖（装便携 Python）"; Filename: "{app}\一键安装依赖.bat"; WorkingDir: "{app}"
+Name: "{group}\使用说明"; Filename: "{app}\使用说明.md"
 Name: "{group}\卸载 MOCO"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\MOCO"; Filename: "{app}\MOCOAI.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 Name: "{userstartup}\MOCO"; Filename: "{app}\MOCOAI.exe"; WorkingDir: "{app}"; Tasks: startup

@@ -27,19 +27,19 @@ BUNDLE_DIRS = {"voice_pack", "voice_local"}
 
 # 英文文件名映射
 EN_NAME = {
-    "USER_GUIDE_zh.md": "USER_GUIDE_zh.md",
-    "USER_GUIDE_zh-Hant.md": "USER_GUIDE_zh-Hant.md",
-    "install.bat": "install.bat",
-    "install_deps.bat": "install_deps.bat",
-    "run.bat": "run.bat",
+    "使用说明.md": "USER_GUIDE_zh.md",
+    "使用說明_繁體.md": "USER_GUIDE_zh-Hant.md",
+    "一键安装.bat": "install.bat",
+    "一键安装依赖.bat": "install_deps.bat",
+    "启动桌宠.bat": "run.bat",
 }
 # 文档里对这些文件名的引用同步替换
 EN_REF = {
-    "USER_GUIDE_zh.md": "USER_GUIDE_zh.md",
-    "USER_GUIDE_zh-Hant.md": "USER_GUIDE_zh-Hant.md",
-    "install.bat": "install.bat",
-    "install_deps.bat": "install_deps.bat",
-    "run.bat": "run.bat",
+    "使用说明.md": "USER_GUIDE_zh.md",
+    "使用說明_繁體.md": "USER_GUIDE_zh-Hant.md",
+    "一键安装.bat": "install.bat",
+    "一键安装依赖.bat": "install_deps.bat",
+    "启动桌宠.bat": "run.bat",
 }
 
 TEXT_EXT = {".md", ".txt", ".html", ".bat", ".py", ".json", ".iss", ".gitignore", ""}

@@ -53,8 +53,8 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 ; 主程序：单文件，内置素材（首次运行自动释放到安装目录）
 Source: {#SrcExe}; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags: ignoreversion
 ; 文档
-Source: "{#SrcRoot}\USER_GUIDE_zh.md";        DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SrcRoot}\USER_GUIDE_zh-Hant.md";   DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SrcRoot}\使用说明.md";        DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SrcRoot}\使用說明_繁體.md";   DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcRoot}\README.md";          DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcRoot}\README_EN.md";       DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcRoot}\CHANGELOG.md";       DestDir: "{app}"; Flags: ignoreversion
@@ -66,7 +66,7 @@ Source: "{#SrcRoot}\LICENSE";            DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"
-Name: "{group}\使用说明"; Filename: "{app}\USER_GUIDE_zh.md"
+Name: "{group}\使用说明"; Filename: "{app}\使用说明.md"
 Name: "{group}\卸载 {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
