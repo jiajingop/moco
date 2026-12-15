@@ -4,11 +4,249 @@
 --------------------------------
 * 透明、无边框、置顶窗口，左键拖动，滚轮 / 右下角拖拽自由缩放
 * 口型由实时音量驱动（系统声音回环采集，任何播放出来的声音都算）
-* 三种声音来源：TTS 朗读文字 / 播放音频文件 / 直接跟系统声音
+* 两种声音来源：TTS 朗读文字 / 直接跟系统声音
 * 动作：敲键盘（飘字母）、发怒砸键盘；默认绑小键盘 1 / 2，可自行改键
 * 形象：默认内置矢量占位角色；放入 assets/character.png（可加 character_open.png）即换成自己的立绘
 """
-APP_VERSION = "1.1.1"    # 内部版本号（跟安装包版本一致）
+APP_VERSION = "1.1.2"    # 内部版本号（跟安装包版本一致）
+WALL_K = 0.60            # 人物身后那片背景墙（代码墙 / 雪花墙）占多大：0.6 = 原来的 60%
+UPDATE_REPO = "jiajingop/moco"      # 更新走这个 GitHub 仓库的 Releases
+UPDATE_FOLDER_LOCK = "1.1.1"        # 早期几个包都塞在 1.1.1 这个 tag 下面，兜底用
+
+
+def ver_tuple(v):
+    """'v1.1.12' → (1,1,12)，比大小不会被 '1.10' 骗"""
+    out = []
+    for part in str(v or "").strip().lstrip("vV").replace("-", ".").split("."):
+        m = re.match(r"\d+", part)
+        out.append(int(m.group()) if m else 0)
+    return tuple(out) or (0,)
+
+
+def ver_newer(a, b):
+    """a 比 b 新？位数补齐再比，1.1 和 1.1.0 算一样"""
+    ta, tb = list(ver_tuple(a)), list(ver_tuple(b))
+    n = max(len(ta), len(tb))
+    ta += [0] * (n - len(ta))
+    tb += [0] * (n - len(tb))
+    return tuple(ta) > tuple(tb)
+
+
+def next_version(v=None):
+    """上一个版本规定下一个版本号：只把最后一位 +1
+    1.1.1 → 1.1.2，1.1.9 → 1.1.10（不是字符串拼接，别变成 1.1.10 变成 1.1.2）"""
+    parts = re.findall(r"\d+", str(v or APP_VERSION))
+    if not parts:
+        return APP_VERSION
+    nums = [int(x) for x in parts]
+    nums[-1] += 1
+    return ".".join(str(n) for n in nums)
+
+
+def update_exe_url(ver, folder=None):
+    """安装包地址：releases/download/<tag>/MOCOAI_v<ver>.exe"""
+    ver = str(ver or "").strip().lstrip("vV")
+    tag = str(folder or ver).strip().lstrip("vV")
+    return "https://github.com/%s/releases/download/%s/MOCOAI_v%s.exe" % (UPDATE_REPO, tag, ver)
+
+
+def update_page_url():
+    return "https://github.com/%s/releases" % UPDATE_REPO
+
+
+def check_update(timeout=6):
+    """问 GitHub 现在最新是哪个版本；拿不到就返回 ""（联网关着 = 直接不出去）"""
+    try:
+        if not net_on():
+            return ""
+    except Exception:
+        pass
+    import urllib.request
+    api = "https://api.github.com/repos/%s/releases/latest" % UPDATE_REPO
+    page = "https://github.com/%s/releases/latest" % UPDATE_REPO
+    for url in (api, page):
+        try:
+            req = urllib.request.Request(url, headers={
+                "User-Agent": "MOCO/%s" % APP_VERSION,
+                "Accept": "application/vnd.github+json"})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                if "api.github" in url:
+                    tag = str((json.loads(r.read().decode("utf-8", "ignore")) or {}).get("tag_name") or "")
+                    if tag.strip():
+                        return tag.strip().lstrip("vV")
+                else:
+                    m = re.search(r"/tag/([^/?#]+)", str(r.geturl() or ""))   # 跟着跳转看最终 tag
+                    if m:
+                        return m.group(1).strip().lstrip("vV")
+        except Exception:
+            continue
+    return ""
+
+
+def probe_release(ver, timeout=6):
+    """联网嗅一下：这个版本在 GitHub 上到底有没有那个安装包。
+
+    只看 API 的 releases/tags/<版本>（HEAD 探测在这台机器上全被挡，别走那条路）。
+    返回 {ver, ok, name, url, size}：ok=True 才算「文件真的挂在那儿，点了能下」。"""
+    ver = str(ver or "").strip().lstrip("vV")
+    out = {"ver": ver, "ok": False, "name": "", "url": "", "size": 0}
+    if not ver:
+        return out
+    try:
+        if not net_on():
+            return out
+    except Exception:
+        return out
+    import urllib.request
+    api = "https://api.github.com/repos/%s/releases/tags/%s" % (UPDATE_REPO, ver)
+    for tmo in (timeout, timeout + 4):          # 第一次慢就再给一次机会
+        try:
+            req = urllib.request.Request(api, headers={
+                "User-Agent": "MOCO/%s" % APP_VERSION,
+                "Accept": "application/vnd.github+json"})
+            with urllib.request.urlopen(req, timeout=tmo) as r:
+                rel = json.loads(r.read().decode("utf-8", "ignore")) or {}
+            exes = [a for a in (rel.get("assets") or [])
+                    if str(a.get("name") or "").lower().endswith(".exe")
+                    and "moco" in str(a.get("name") or "").lower()
+                    and not str(a.get("state") or "").lower() == "starter"]
+            if exes:
+                want = ("v%s" % ver).lower()
+                hit = [a for a in exes if want in str(a.get("name") or "").lower()]
+                a = (hit or sorted(exes, key=lambda x: int(x.get("size") or 0), reverse=True))[0]
+                out.update(ok=True,
+                           name=str(a.get("name") or ""),
+                           url=str(a.get("browser_download_url") or ""),
+                           size=int(a.get("size") or 0))
+            return out
+        except Exception:
+            continue
+    return out
+
+
+def probe_range(base_ver=None, span=4, timeout=9):
+    """一次请求把这几个版本全嗅一遍（默认从「下一个版本」往后连看 4 个，1.1.3→1.1.6）。
+
+    走 releases 列表接口（一条就带全部 tag 和资产），比一个版本发一次请求省事，
+    也不会因为嗅得太勤把 GitHub 惹烦。
+    返回 {"base": 起始版本, "scanned": [版本...], "ok": {版本: {name,url,size}}, "newest": 最高的有效版本}
+    """
+    out = {"base": "", "scanned": [], "ok": {}, "newest": ""}
+    try:
+        if not net_on():
+            return out
+    except Exception:
+        return out
+    base = str(base_ver or next_version(APP_VERSION)).strip().lstrip("vV")
+    vers = []
+    cur = base
+    for _ in range(max(1, int(span))):
+        if cur in vers:
+            break
+        vers.append(cur)
+        cur = next_version(cur)
+    out["base"], out["scanned"] = base, vers
+    if not base:
+        return out
+    import urllib.request
+    rels = None
+    for tmo in (timeout, timeout + 5):
+        try:
+            api = "https://api.github.com/repos/%s/releases?per_page=30" % UPDATE_REPO
+            req = urllib.request.Request(api, headers={
+                "User-Agent": "MOCO/%s" % APP_VERSION,
+                "Accept": "application/vnd.github+json"})
+            with urllib.request.urlopen(req, timeout=tmo) as r:
+                rels = json.loads(r.read().decode("utf-8", "ignore")) or []
+            break
+        except Exception:
+            rels = None
+            continue
+    if not isinstance(rels, list):
+        return out
+    for rel in rels:
+        if not isinstance(rel, dict) or rel.get("draft"):
+            continue
+        tag = str(rel.get("tag_name") or "").strip().lstrip("vV")
+        if not tag:
+            continue
+        exes = [a for a in (rel.get("assets") or [])
+                if str(a.get("name") or "").lower().endswith(".exe")
+                and "moco" in str(a.get("name") or "").lower()
+                and int(a.get("size") or 0) > 0]
+        if not exes:
+            continue
+        want = ("v%s" % tag).lower()
+        hit = [a for a in exes if want in str(a.get("name") or "").lower()]
+        a = (hit or sorted(exes, key=lambda x: int(x.get("size") or 0), reverse=True))[0]
+        out["ok"][tag] = {"name": str(a.get("name") or ""),
+                          "url": str(a.get("browser_download_url") or ""),
+                          "size": int(a.get("size") or 0)}
+    got = [v for v in vers if v in out["ok"]]
+    if got:
+        out["newest"] = max(got, key=ver_tuple)
+    else:
+        allnew = [v for v in out["ok"] if ver_newer(v, APP_VERSION)]
+        if allnew:
+            out["newest"] = max(allnew, key=ver_tuple)
+    return out
+
+
+def pick_download_url(ver, timeout=6):
+    """这个版本安装包的直链（问不到 API 就按规矩拼）"""
+    return release_asset(ver, timeout=timeout).get("url") or update_exe_url(ver)
+
+
+# GitHub 在国内时快时慢：直连不通就走这几层代理，接口完全一样
+UPDATE_MIRRORS = ("https://ghfast.top/", "https://gh-proxy.com/", "https://ghproxy.net/")
+
+
+def mirror_urls(url):
+    """同一个文件的几个候选地址：直连排第一，后面是代理"""
+    url = str(url or "").strip()
+    if not url:
+        return []
+    out = [url]
+    for m in UPDATE_MIRRORS:
+        out.append(m + url)
+    return out
+
+
+def release_asset(ver, timeout=6):
+    """这个版本 release 里的安装包：{name, url, size, digest}
+    先问 API 拿真实文件名/大小/校验值；问不到就按约定拼一个（size=0，没法校验）"""
+    ver = str(ver or "").strip().lstrip("vV")
+    info = {"name": ("MOCOAI_v%s.exe" % ver), "url": update_exe_url(ver), "size": 0, "digest": ""}
+    if not ver:
+        return info
+    try:
+        if not net_on():
+            return info
+    except Exception:
+        return info
+    import urllib.request
+    api = "https://api.github.com/repos/%s/releases/tags/%s" % (UPDATE_REPO, ver)
+    try:
+        req = urllib.request.Request(api, headers={
+            "User-Agent": "MOCO/%s" % APP_VERSION,
+            "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            rel = json.loads(r.read().decode("utf-8", "ignore")) or {}
+        exes = [a for a in (rel.get("assets") or [])
+                if str(a.get("name") or "").lower().endswith(".exe")
+                and "moco" in str(a.get("name") or "").lower()]
+        if exes:
+            want = ("v%s" % ver).lower()
+            hit = [a for a in exes if want in str(a.get("name") or "").lower()]
+            a = (hit or sorted(exes, key=lambda x: int(x.get("size") or 0), reverse=True))[0]
+            info["name"] = str(a.get("name") or info["name"])
+            info["url"] = str(a.get("browser_download_url") or info["url"])
+            info["size"] = int(a.get("size") or 0)
+            info["digest"] = str(a.get("digest") or "")
+    except Exception:
+        pass
+    return info
+
 
 import os
 import re
@@ -33,20 +271,36 @@ try:
 except Exception:      # 没装 numpy 时敲键声等功能自动降级
     np = None
 
-from PySide6.QtCore import (Qt, QTimer, QRectF, QRect, QPointF, QPoint, Signal, QObject, QAbstractNativeEventFilter,
-                            QPropertyAnimation, QEasingCurve, QThread, QEvent, QLockFile)
+from PySide6.QtCore import (Qt, QTimer, QRectF, QRect, QPointF, QPoint, QSize, Signal, QObject,
+                            QAbstractNativeEventFilter,
+                            QPropertyAnimation, QVariantAnimation, QEasingCurve, QThread, QEvent, QLockFile)
 from PySide6.QtGui import (QPainter, QColor, QPen, QBrush, QPainterPath, QLinearGradient, QFontMetricsF,
-                           QRadialGradient, QPixmap, QImage, QIcon, QFont, QCursor,
-                           QGuiApplication,  QFontMetrics)
+                           QRadialGradient, QConicalGradient, QPixmap, QImage, QIcon, QFont, QCursor,
+                           QGuiApplication,  QFontMetrics, QPolygonF)
 from PySide6.QtWidgets import (QApplication, QWidget, QMenu, QInputDialog, QFileDialog,
                                QSystemTrayIcon, QDialog, QVBoxLayout,
                                QTextEdit, QPushButton, QHBoxLayout, QLabel,
-                               QPlainTextEdit, QComboBox, QLineEdit, QProgressBar)
+                               QPlainTextEdit, QComboBox, QLineEdit, QProgressBar, QSizePolicy,
+                               QWidgetAction)
 
 # 打包成 exe 之后，__file__ 指向解压出来的临时目录，配置、素材、音色都必须落在 exe 旁边，
 # 所以这两种运行方式的“家目录”要分开算
 FROZEN = bool(getattr(sys, "frozen", False))
 BASE = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
+
+# exe 里自带的那套素材（形象库、图标、启动图）：第一次运行时从解包目录搬到 exe 旁边，
+# 之后就一直用旁边这份——这样配置、换形象、攒语音包都落在 exe 目录，卸载删目录即可
+if FROZEN:
+    try:
+        import shutil as _sh
+        _MEI = Path(getattr(sys, "_MEIPASS", "") or "")
+        for _n in ("assets_lib", "assets", "voice_pack", "voice_local"):
+            _src = _MEI / _n
+            _dst = BASE / _n
+            if _src.is_dir() and not _dst.exists():
+                _sh.copytree(_src, _dst)
+    except Exception:
+        pass
 # 「全功能版」安装包里带来的便携引擎（安装时联网装出来的那套），
 # 有它 exe 也能跑本地大模型；没有就是纯净版
 ENGINE_PY = BASE / "engine" / "python.exe"
@@ -65,7 +319,7 @@ INSTANCE = {"slot": None, "pos": None}
 SLOT_ASSETS = {"girl": "assets_girl"}
 SLOT_TITLES = {"girl": "MOCO"}
 SLOT_BINDS = {
-    "girl": {"typing": (0x61, "小键盘1"), "angry": (0x62, "小键盘2"), "read": (0x63, "小键盘3"),
+    "girl": {"typing": (0x61, "小键盘1"), "angry": (0x62, "小键盘2"),
              "chat": (0x6E, "小键盘.")},
 }
 ASSETS.mkdir(exist_ok=True)
@@ -685,19 +939,24 @@ LANG_EN = {
     # ---- 一级 ----
     "打个招呼（试口型）": "Say hi (test lip sync)",
     "朗读": "Read aloud",
+    "还原菜单顺序（拖动排过的话）": "Reset menu order (undo your drag sorting)",
+    "AI聊天窗（小键盘.）": "AI chat window (Numpad .)",
     "声音与口型": "Voice & lip sync",
     "形象与外观": "Appearance",
-    "动作与快捷键": "Actions & hotkeys",
     "AI 对话": "AI chat",
+    "剪贴板外语自动翻译": "Auto-translate foreign clipboard text",
+    "划词翻译（选中停1秒自动翻）": "Select-to-translate (1s)",
+    "翻译结果直接念出来（不弹窗）": "Speak the translation (no popup)",
+    "剪贴板同语种：念出来就发给 AI": "Same-language clipboard: read it aloud and ask AI right away",
+        "翻译剪贴板（现在就翻）": "Translate clipboard now",
     "聊天助手（微信/QQ）": "Chat assistants",
     "启动与系统": "Startup & system",
-    "环境与模型": "Environment & models",
+    "开机启动": "Start on boot",
     "语言 Language": "Language",
+    "本地": "Local (off = free RAM/VRAM)",
+    "联网（关掉就全部不联网）": "Network (off = fully offline)",
     "退出": "Exit",
     # ---- 朗读 ----
-    "朗读文字…": "Read text…",
-    "朗读剪贴板": "Read clipboard",
-    "播放音频文件…": "Play audio file…",
     # ---- 声音与口型 ----
     "敲键声": "Key sound",
     "音量…": "Volume…",
@@ -725,17 +984,15 @@ LANG_EN = {
     "打开形象文件夹…": "Open character folder…",
     "保持在最上层": "Always on top",
     "🔒 固定位置（萌宠和温度计都不许拖）": "🔒 Lock position (no dragging)",
-    "温度计（挂在萌宠角上）": "Thermometer (pinned to the corner)",
+    "温度计（固定方形小卡）": "Thermometer (fixed square card)",
     "绿色代码墙（人物身后，不占地方）": "Green code rain (behind the pet)",
     "　└ 模型思考时把想法滚到墙上": "　└ Scroll model thoughts onto the wall",
     # ---- 动作与快捷键 ----
-    "改键位…": "Rebind keys…",
-    "停掉当前动作": "Stop current action",
     # ---- AI 对话 ----
     "聊天窗（打字聊，开着不关）…": "Chat window (type, stays open)…",
     "聊天窗开着不关，历史一直留着": "The chat window stays open and keeps history",
     "回答念出来": "Speak the answer",
-    "大脑选哪个": "Which brain",
+    "云端 KEY…（填 / 换智谱的 Key）": "Cloud KEY… (fill / replace)",
     "本机模型（不联网、不花钱）": "Local model (offline, free)",
     "云端大模型…（填 Key / 里面有点去官网注册的链接）": "Cloud model… (enter a key; signup link inside)",
     "听我说话": "Hearing",
@@ -746,7 +1003,6 @@ LANG_EN = {
     "读到拼音时自动全选复制输入框（抓到我打的原文）": "Auto-select the input box when pinyin is detected",
     "听到外语自动翻译成中文": "Auto-translate foreign speech",
     "外语：只念译文、不再回答": "Foreign speech: read the translation only",
-    "本地大脑用哪个模型": "Which local model",
     "Qwen2.5-1.5B-Instruct（默认，听话、没思考）": "Qwen2.5-1.5B-Instruct (default, no thinking)",
     "DeepSeek-R1 蒸馏 1.5B（会先想、答得更绕）": "DeepSeek-R1 distill 1.5B (thinks first, wordier)",
     "大模型（ollama 里的 14B / 32B）": "Large models (14B / 32B in ollama)",
@@ -785,8 +1041,8 @@ LANG_EN = {
     "开机自动出现": "Start with Windows",
     "启动时从右边探头打招呼": "Peek in from the right on startup",
     "重播入场动画": "Replay the intro animation",
-    # ---- 环境与模型 ----
-    "环境与模型检测（装模型 / 查缺什么，联网下）": "Environment & model check (install / diagnose)",
+    # ---- 环境 ----
+    "环境（检测 / 装模型，联网下）": "Environment (check / install models)",
     "启动时预热本地模型（占显存约 1~2GB，默认关）": "Preload the local model at startup (~1-2 GB VRAM, off)",
     "打开本地模型（先起 ollama，再加载模型）": "Start the local model (launch ollama, then load)",
     "重启本地模型（先关干净，再重新开）": "Restart the local model",
@@ -827,18 +1083,23 @@ LANG_EN = {
 LANG_JA = {
     "打个招呼（试口型）": "あいさつ（リップシンク確認）",
     "朗读": "読み上げ",
+    "还原菜单顺序（拖动排过的话）": "メニュー順を元に戻す（ドラッグで並べ替えた場合）",
+    "AI聊天窗（小键盘.）": "AIチャット窓（テンキー .）",
     "声音与口型": "声と口パク",
     "形象与外观": "キャラと見た目",
-    "动作与快捷键": "動作とホットキー",
-    "AI 对话": "AI 会話",
+    "AI 会話": "AI 会話",
+    "剪贴板外语自动翻译": "クリップボードの外国語を自動翻訳",
+    "划词翻译（选中停1秒自动翻）": "選択テキストを翻訳（1秒で自動）",
+    "翻译结果直接念出来（不弹窗）": "翻訳結果を読み上げる（窓なし）",
+    "剪贴板同语种：念出来就发给 AI": "同じ言語のクリップボード：読み上げと同時に AI へ送る",
+        "翻译剪贴板（现在就翻）": "クリップボードを今すぐ翻訳",
     "聊天助手（微信/QQ）": "チャット補助",
     "启动与系统": "起動とシステム",
-    "环境与模型": "環境とモデル",
+    "开机启动": "起動時に自動起動",
     "语言 Language": "言語",
+    "本地": "ローカル（オフでメモリ解放）",
+    "联网（关掉就全部不联网）": "ネット（オフで完全オフライン）",
     "退出": "終了",
-    "朗读文字…": "テキストを読み上げ…",
-    "朗读剪贴板": "クリップボードを読み上げ",
-    "播放音频文件…": "音声ファイルを再生…",
     "敲键声": "キー音",
     "音量…": "音量…",
     "琴声音量…": "ピアノ音量…",
@@ -864,15 +1125,13 @@ LANG_JA = {
     "打开形象文件夹…": "キャラフォルダを開く…",
     "保持在最上层": "常に最前面",
     "🔒 固定位置（萌宠和温度计都不许拖）": "🔒 位置を固定（ペットも温度計も移動不可）",
-    "温度计（挂在萌宠角上）": "温度計（ペットの角に固定）",
+    "温度计（固定方形小卡）": "温度計（固定の四角カード）",
     "绿色代码墙（人物身后，不占地方）": "緑のコードの壁（後ろ、場所を取らない）",
     "　└ 模型思考时把想法滚到墙上": "　└ モデルの思考を壁に流す",
-    "改键位…": "キー割り当てを変更…",
-    "停掉当前动作": "現在の動作を止める",
     "聊天窗（打字聊，开着不关）…": "チャット窓（入力して会話、開いたまま）…",
     "聊天窗开着不关，历史一直留着": "チャット窓は開いたまま、履歴は保持",
     "回答念出来": "返答を読み上げる",
-    "大脑选哪个": "頭脳を選ぶ",
+    "云端 KEY…（填 / 换智谱的 Key）": "クラウドKEY…（入力／変更）",
     "本机模型（不联网、不花钱）": "ローカルモデル（オフライン・無料）",
     "云端大模型…（填 Key / 里面有点去官网注册的链接）": "クラウドモデル…（Key を入力／登録リンクあり）",
     "听我说话": "聞き取り",
@@ -883,7 +1142,6 @@ LANG_JA = {
     "读到拼音时自动全选复制输入框（抓到我打的原文）": "ピンイン検出時に入力欄を全選択コピー",
     "听到外语自动翻译成中文": "外国語を自動で中国語に翻訳",
     "外语：只念译文、不再回答": "外国語：訳文だけ読む",
-    "本地大脑用哪个模型": "ローカルで使うモデル",
     "Qwen2.5-1.5B-Instruct（默认，听话、没思考）": "Qwen2.5-1.5B-Instruct（既定、従順・思考なし）",
     "DeepSeek-R1 蒸馏 1.5B（会先想、答得更绕）": "DeepSeek-R1 蒸留 1.5B（まず考える、回りくどい）",
     "大模型（ollama 里的 14B / 32B）": "大モデル（ollama の 14B / 32B）",
@@ -920,7 +1178,7 @@ LANG_JA = {
     "开机自动出现": "Windows 起動時に自動表示",
     "启动时从右边探头打招呼": "起動時に右からひょっこり挨拶",
     "重播入场动画": "登場アニメを再生",
-    "环境与模型检测（装模型 / 查缺什么，联网下）": "環境とモデルの検査（導入・不足確認）",
+    "环境（检测 / 装模型，联网下）": "環境（検査・モデル導入）",
     "启动时预热本地模型（占显存约 1~2GB，默认关）": "起動時にローカルモデルを先読み（約1〜2GB、既定オフ）",
     "打开本地模型（先起 ollama，再加载模型）": "ローカルモデルを起動",
     "重启本地模型（先关干净，再重新开）": "ローカルモデルを再起動",
@@ -960,18 +1218,23 @@ LANG_JA = {
 LANG_KO = {
     "打个招呼（试口型）": "인사하기 (입모양 테스트)",
     "朗读": "읽어주기",
+    "还原菜单顺序（拖动排过的话）": "메뉴 순서 초기화 (드래그로 바꾼 경우)",
+    "AI聊天窗（小键盘.）": "AI 채팅 창 (넘패드 .)",
     "声音与口型": "목소리와 입모양",
     "形象与外观": "캐릭터와 겉모습",
-    "动作与快捷键": "동작과 단축키",
     "AI 对话": "AI 대화",
+    "剪贴板外语自动翻译": "클립보드 외국어 자동 번역",
+    "划词翻译（选中停1秒自动翻）": "선택 번역(1초 뒤 자동)",
+    "翻译结果直接念出来（不弹窗）": "번역 결과 바로 읽기(창 없음)",
+    "剪贴板同语种：念出来就发给 AI": "같은 언어 클립보드: 읽으면서 바로 AI에 보내기",
+        "翻译剪贴板（现在就翻）": "지금 클립보드 번역",
     "聊天助手（微信/QQ）": "채팅 도우미",
     "启动与系统": "시작 및 시스템",
-    "环境与模型": "환경과 모델",
+    "开机启动": "부팅 시 자동 실행",
     "语言 Language": "언어",
+    "本地": "로컬 (끄면 메모리 해제)",
+    "联网（关掉就全部不联网）": "네트워크 (끄면 완전 오프라인)",
     "退出": "종료",
-    "朗读文字…": "텍스트 읽기…",
-    "朗读剪贴板": "클립보드 읽기",
-    "播放音频文件…": "오디오 파일 재생…",
     "敲键声": "키 소리",
     "音量…": "음량…",
     "琴声音量…": "피아노 볼륨…",
@@ -997,15 +1260,13 @@ LANG_KO = {
     "打开形象文件夹…": "캐릭터 폴더 열기…",
     "保持在最上层": "항상 위에",
     "🔒 固定位置（萌宠和温度计都不许拖）": "🔒 위치 고정 (펫·온도계 모두 이동 불가)",
-    "温度计（挂在萌宠角上）": "온도계 (펫 모서리에 고정)",
+    "温度计（固定方形小卡）": "온도계 (고정 정사각 카드)",
     "绿色代码墙（人物身后，不占地方）": "초록 코드 벽 (뒤쪽, 자리 차지 없음)",
     "　└ 模型思考时把想法滚到墙上": "　└ 모델 생각을 벽에 흘리기",
-    "改键位…": "키 변경…",
-    "停掉当前动作": "현재 동작 멈추기",
     "聊天窗（打字聊，开着不关）…": "채팅 창 (입력해서 대화, 항상 열기)…",
     "聊天窗开着不关，历史一直留着": "채팅 창은 열린 채로, 기록 유지",
     "回答念出来": "답변 읽어주기",
-    "大脑选哪个": "두뇌 선택",
+    "云端 KEY…（填 / 换智谱的 Key）": "클라우드 KEY…（입력/변경）",
     "本机模型（不联网、不花钱）": "로컬 모델 (오프라인, 무료)",
     "云端大模型…（填 Key / 里面有点去官网注册的链接）": "클라우드 모델… (Key 입력 / 가입 링크 있음)",
     "听我说话": "듣기",
@@ -1016,7 +1277,6 @@ LANG_KO = {
     "读到拼音时自动全选复制输入框（抓到我打的原文）": "병음 감지 시 입력창 전체 선택 복사",
     "听到外语自动翻译成中文": "외국어를 자동으로 중국어 번역",
     "外语：只念译文、不再回答": "외국어: 번역만 읽기",
-    "本地大脑用哪个模型": "로컬 모델 선택",
     "Qwen2.5-1.5B-Instruct（默认，听话、没思考）": "Qwen2.5-1.5B-Instruct (기본, 순종·사고 없음)",
     "DeepSeek-R1 蒸馏 1.5B（会先想、答得更绕）": "DeepSeek-R1 증류 1.5B (먼저 생각, 길게 답)",
     "大模型（ollama 里的 14B / 32B）": "대형 모델 (ollama의 14B / 32B)",
@@ -1053,7 +1313,7 @@ LANG_KO = {
     "开机自动出现": "Windows 시작 시 자동 실행",
     "启动时从右边探头打招呼": "시작 시 오른쪽에서 인사",
     "重播入场动画": "등장 애니메이션 재생",
-    "环境与模型检测（装模型 / 查缺什么，联网下）": "환경·모델 점검 (설치 / 진단)",
+    "环境（检测 / 装模型，联网下）": "환경 (점검·모델 설치)",
     "启动时预热本地模型（占显存约 1~2GB，默认关）": "시작 시 로컬 모델 예열 (약 1~2GB, 기본 꺼짐)",
     "打开本地模型（先起 ollama，再加载模型）": "로컬 모델 켜기",
     "重启本地模型（先关干净，再重新开）": "로컬 모델 재시작",
@@ -1094,7 +1354,6 @@ LANG_TEXTS = {"en": LANG_EN, "ja": LANG_JA, "ko": LANG_KO}
 # 带变量的项：正则配对（比前缀更准，能翻到括号里面去）
 LANG_DYN = {
     "en": {
-        "read": "Read selected text ({0})",
         "voic": "Voice chat ({0})",
         "voice": "Voice (in use: {0})",
         "art": "● My artwork ({0})",
@@ -1116,7 +1375,6 @@ LANG_DYN = {
         "slot": "＋ Slot {0} (empty — clone a voice in)",
     },
     "ja": {
-        "read": "選択した文字を読み上げ（{0}）",
         "voic": "音声会話（{0}）",
         "voice": "声（使用中：{0}）",
         "art": "● 自分のイラスト（{0}）",
@@ -1138,7 +1396,6 @@ LANG_DYN = {
         "slot": "＋ 空き {0}（声を複製して入れる）",
     },
     "ko": {
-        "read": "선택한 텍스트 읽기 ({0})",
         "voic": "음성 대화 ({0})",
         "voice": "목소리 (사용 중: {0})",
         "art": "● 내 일러스트 ({0})",
@@ -1189,10 +1446,7 @@ def _tr_dynamic(s, code):
     T = LANG_DYN.get(code)
     if not T:
         return None
-    m = re.match(r"^朗读选中的文字（(.+)）$", s)
-    if m:
-        return T["read"].format(_tr_word(m.group(1), code))
-    m = re.match(r"^语音对话（(.+)）$", s)
+    m = re.match(r"^呼出聊天窗（(.+)）$", s)
     if m:
         return T["voic"].format(_tr_word(m.group(1), code))
     m = re.match(r"^声音（在用：(.+)）$", s)
@@ -1248,7 +1502,6 @@ def _tr_dynamic(s, code):
     return None
 LANG_PREFIX_TEXTS = {
     "en": (
-        ("朗读选中的文字（", "Read selected text ("),
         ("声音（在用：", "Voice (in use: "),
         ("● 我的立绘（", "● My artwork ("),
         ("换一个形象（", "Another character ("),
@@ -1266,7 +1519,6 @@ LANG_PREFIX_TEXTS = {
         ("改成自动识别：", "Auto-detect: "),
     ),
     "ja": (
-        ("朗读选中的文字（", "選択した文字を読み上げ ("),
         ("声音（在用：", "声（使用中："),
         ("● 我的立绘（", "● 自分のイラスト（"),
         ("换一个形象（", "キャラを変更（"),
@@ -1284,7 +1536,6 @@ LANG_PREFIX_TEXTS = {
         ("改成自动识别：", "自動認識に変更："),
     ),
     "ko": (
-        ("朗读选中的文字（", "선택한 텍스트 읽기 ("),
         ("声音（在用：", "목소리 (사용 중: "),
         ("● 我的立绘（", "● 내 일러스트 ("),
         ("换一个形象（", "캐릭터 변경 ("),
@@ -1332,13 +1583,23 @@ def TR(s):
 DEFAULT_CFG = {
     "scale": 1.0,
     "lang": "zh",            # 界面语言：zh（默认）/ hant / en / ja / ko —— 右键菜单「语言 Language」里切
+    "latest_ver": "",        # 上次问到的 GitHub 最新版本号（空 = 还没查过）
+    "update_checked_at": 0,  # 上次查更新的时间戳：六小时内不重复查
+    "update_seen": "",       # 已经提醒过的新版本，别每次开都念一遍
     "code_rain": True,       # 绿色代码墙默认开（人物身后那片，可在右键菜单关）
+    "snow_wall": False,      # 老字段：雪花墙开关（新版统一走 wall_theme，这里跟着同步）
+    "wall_theme": "meteor",        # 背景墙主题："snow"雪花 / "plum"梅花 / "sakura"樱花 / "ginkgo"银杏 /
+                             # "ember"炉火 / "lantern"孔明灯 / "firefly"萤火 / "meteor"流星 /
+                             # "frost"冰晶 / "rain"细雨 / ""关
+    "wall_alpha": 0.62,      # 背景墙透明度 0.10 ~ 0.90（菜单第二行中间那个滑块）
+    "menu_portrait": True,   # 菜单里那张「她自己的图」（当前立绘上半身），钉在名字下面
+    "menu_portrait_zoom": 1.0,  # 菜单里那张图的放大倍数（鼠标停在图上滚滚轮，0.7~3.0）
     "wall_think": True,      # 模型思考时把思考文字滚到代码墙上
     "preload_local": False,  # 启动时预热本地模型：默认关（占 1~2GB 显存、要等十几秒），
-                             # 想要开就在右键菜单「环境与模型检测」下面勾「启动时预热本地模型」
+                             # 想要开就在右键菜单「环境」里把 preload_local 打开
     "cloud_first_cold": True,  # 本地还没挂好时，这句先让云端答，装完立刻回本地
-    "mute_sys_rec": True,    # 录音时把整个系统静音（BGM/视频声别录进麦里）
-    "menu_alpha": 0.5,       # 右键菜单底色不透明度：0.3（透）~1.0（实），深色系统默认半透
+    "menu_alpha": 0.47,       # 右键菜单底色不透明度：0.3（透）~1.0（实），深色系统默认半透
+    "menu_skin": "dusk",   # 菜单皮肤：system 跟随系统 / frost 磨砂玻璃 / ink 墨夜 …
     "x": None,
     "y": None,
     "sensitivity": 1.0,
@@ -1360,27 +1621,38 @@ DEFAULT_CFG = {
     "lip_on": False,         # 对口型默认关：麦克风不采集；按小键盘 0 才开（只听不说话、不存文件）
     "lip_vk": 96,            # 小键盘 0
     "kb_vol": 0.02,          # 敲键声音量 0~1（默认很轻，嫌吵就 0）
+    "clip_trans": True,      # 剪贴板里出现外语（跟界面语言不同）就自动弹翻译窗
+    "select_trans": True,    # 划词翻译：选中文字停 1 秒，不是界面语言就自动翻
+    "trans_speak_only": True,  # 翻译结果不弹窗，直接念出来
+    "clip_trans_max": 1500,  # 超过这个字数不自动翻（多半是整篇文档）
+    "clip_same_ask": True,    # 剪贴板跟界面同语种：先念一遍，再原样发给 AI
+    "clip_same_max": 300,     # 同语种超过这个字数就不念不问（免得复制整篇文档就开聊）
+    "clip_ask_delay": 0,      # 同语种：念出来的同时就发问（0=不等待）
     # 动作热键：动作名 -> {vk: 虚拟键码, label: 显示名}
     "binds": {
         "typing": {"vk": 0x61, "label": "小键盘1"},
         "angry": {"vk": 0x62, "label": "小键盘2"},
         "chat": {"vk": 0x6E, "label": "小键盘."},
     },
-    # 本地 AI 语音对话（需要先手动启动「启动AI大脑.bat」）
+    "menu_order": {},          # 菜单拖动排序的结果：{"菜单路径": [项目名, ...]}
+    "chat_geom": [],           # 聊天窗上次的位置大小 [x, y, w, h]
+    "menu_drag_hint": 0,       # 排序演示播过几回（前两回才播）
+    # 本地 AI 对话（需要先手动启动「启动AI大脑.bat」）
     "ai_url": "http://127.0.0.1:11434",
     "ai_max_tokens": 700,      # 一句话别太长，桌宠念不完（要长内容时会临时加大）
     "ai_turns": 6,             # 记住最近几轮对话
-    "ai_mic_seconds": 5,       # 最多录几秒，录完自动开始识别
-    "ai_lang": "zh-CN",        # 本机离线识别用的语言
     "ai_speak": True,          # 回答要不要念出来
-    "ai_translate_only": False,  # 听到外语：只念译文、不再接着回答
-    "hold_to_talk": True,        # 语音对话：按住说、松手就结束
+    "ai_murmur": True,         # 想的过程/没定稿的碎念：只用细语小声念（正式回答才正常音量）
+    "murmur_vol": 240,         # 细语音量（MCI 0~1000，越小越像嘟囔）
     "slash_ask": True,           # 句尾敲 \ 或 | 或 、 = 把这段话交给 AI 语音回答
     "slash_ask_key": 220,        # 触发键（220 = 反斜杠键）
     "ask_pause": 0.6,            # 敲完触发符停手多久才发问（秒）；连敲两下则立刻发问
     "ime_letters": False,       # 默认不读焦点输入框：UIA 在别人窗口上会 access violation，一打字就整只崩掉
     "ask_copy_grab": True,       # 读到拼音时，自动全选复制一次焦点输入框，拿到主人真正打的那行字
     "local_model": "qwen",       # 本地大脑：qwen=Qwen2.5-1.5B-Instruct（默认）/ ds=DeepSeek-R1-1.5B
+    "local_off": True,          # 聊天窗第一个灯：True=关掉本地模型、释放内存/显存，不再自动拉起
+    "ollama_off": True,         # 聊天窗第二个灯：True=关掉 ollama（它跑的本地模型也卸掉）
+    "net_allowed": False,         # 聊天窗第三个灯：False=切断一切外网（云端、在线语音都不发）
     "ollama_model": "",          # 装了 ollama 时用它跑：写模型名，比如 qwen2.5:1.5b（空=用桌宠自带大脑）
     "ai_auto_translate": True,   # 听到外语自动翻译（关掉就当普通话处理）
     "ai_name": "",             # 空 = 按女娃/男娃自动取名
@@ -1400,7 +1672,10 @@ DEFAULT_CFG = {
     "city": "",                # 问天气默认报哪；空着就按 IP 自动认（装好第一次运行会填上）
     "thermo_on": True,         # 桌面温度计
     "thermo_pos": None,        # [x, y] 上次拖到的位置
+    "usage_on": True,          # 人物右边那列最上面：GPU / 显存 / 内存 三根占用条
     "thermo_zoom": 0.4,        # 温度计大小（1.0 = 原尺寸，越小越迷你）
+    "thermo_shape": "square",  # 固定方卡（跟 wifi/芯片 排一列）；老配置里的 tall 不再生效
+    "thermo_hint": 0,          # 温度计用法引导播过几回（前两回才播）
     "thermo_dock": "left_bottom",   # 绑在萌宠哪个角：left_bottom/left_top/right_bottom/right_top，空=不跟
     "chat_box": None,          # [x, y, w, h] 屏幕坐标：只识别这块
     "chat_box_rel": None,      # [rx, ry, rw, rh] 相对聊天窗口的比例（窗口移动也跟着走）
@@ -1427,7 +1702,7 @@ AI_PERSONA = (
 )
 
 ANIM_NAMES = {"typing": "敲键盘", "angry": "发怒砸键盘", "read": "朗读选中的文字",
-              "chat": "语音对话"}
+              "chat": "呼出聊天窗"}
 
 DANMU_PERSONA = (
     "你正陪主人一起看直播/视频，屏幕上滚动的弹幕里有人在提问。"
@@ -1712,6 +1987,25 @@ class MicMeter(threading.Thread):
 # --------------------------------------------------------------------------- #
 # 用 Windows MCI 播放音频（wav / mp3 都行，不依赖额外库）
 # --------------------------------------------------------------------------- #
+def cleanup_tts_files(max_age=3600):
+    """扫掉上次留下的临时配音：正常播完就删了，剩下的都是崩溃/强杀残留"""
+    n = 0
+    try:
+        now = time.time()
+        for f in VOICE_DIR.glob("tts_*"):
+            try:
+                if f.is_file() and now - f.stat().st_mtime > max_age:
+                    f.unlink()
+                    n += 1
+            except Exception:
+                pass
+    except Exception:
+        pass
+    if n:
+        dbg("清掉 %d 个残留临时配音" % n)
+    return n
+
+
 class MciPlayer:
     ALIAS = "petvoice"
 
@@ -1719,6 +2013,7 @@ class MciPlayer:
         self.winmm = ctypes.WinDLL("winmm")
         self.opened = False
         self.path = ""
+        self.tmp_delete = ""     # 播完要删掉的临时音频（tts_*.mp3 / tts_*.wav）
         self.muted = False       # 录音期间置 True：一点声音都不往外放
 
     def _cmd(self, cmd, want_ret=False):
@@ -1728,14 +2023,37 @@ class MciPlayer:
             return err, buf.value
         return self.winmm.mciSendStringW(ctypes.c_wchar_p(cmd), None, 0, None), ""
 
+    def _drop_tmp(self):
+        """播完/切下一句时把临时音频删掉；删不掉（还被占着）就下次再删"""
+        p = self.tmp_delete
+        self.tmp_delete = ""
+        if not p:
+            return
+        try:
+            f = Path(p)
+            if f.exists():
+                f.unlink()
+        except Exception:
+            pass
+
     def close(self):
         if self.opened:
             self._cmd(f"close {self.ALIAS}")
             self.opened = False
             self.path = ""
+        self._drop_tmp()
 
-    def play(self, path):
+    def release(self):
+        """一句话播完：关掉设备顺手删掉临时文件"""
+        self.close()
+
+    def play(self, path, delete_after=False, volume=None):
         if getattr(self, "muted", False):
+            if delete_after:
+                try:
+                    Path(path).unlink(missing_ok=True)
+                except Exception:
+                    pass
             return False         # 录音中：静音，别一边录一边放
         self.close()
         p = str(Path(path))
@@ -1752,7 +2070,14 @@ class MciPlayer:
         if not self.opened:
             return False
         self.path = p
+        self.tmp_delete = p if delete_after else ""
         self._cmd(f"set {self.ALIAS} time format milliseconds")
+        if volume is not None:
+            # 细语音量：MCI 的 volume 是 0~1000
+            try:
+                self._cmd(f"setaudio {self.ALIAS} volume to {int(max(0, min(1000, volume)))}")
+            except Exception:
+                pass
         self._cmd(f"play {self.ALIAS}")
         return True
 
@@ -2131,6 +2456,23 @@ def edge_tts_save(text, voice, rate, out_path, timeout=9.0):
 
 
 V_PACK = BASE / "voice_pack"        # 5 个官方音色的离线常用句：没网也照样出声
+V_REF = BASE / "voice_local"        # 5 个官方音色的本地参考音：断网时用克隆引擎按同音色念任意文字
+LOCAL_VOICES = ("zh-CN-XiaoxiaoNeural", "zh-CN-YunxiNeural", "zh-CN-XiaoyiNeural",
+                "zh-CN-YunjianNeural", "zh-CN-liaoning-XiaobeiNeural")
+
+
+def local_voice_ref(voice):
+    """官方音色的本地参考音：返回 (wav 路径, 参考文本)，没有就 (None, "")"""
+    v = str(voice or "")
+    if not v or v.startswith("clone:") or v == "master":
+        return None, ""
+    d = V_REF / v
+    w = d / "ref.wav"
+    if not w.exists():
+        return None, ""
+    t = d / "ref.txt"
+    txt = t.read_text(encoding="utf-8").strip() if t.exists() else ""
+    return w, txt
 
 
 def _pack_key(text):
@@ -2147,6 +2489,38 @@ def voice_pack_hit(text, voice):
     except Exception:
         pass
     return None
+
+
+def _pack_gc(dirp, keep=1500):
+    """一个音色最多留 1500 句（约 45MB），超了删最旧的，别把硬盘吃光"""
+    try:
+        fs = sorted(dirp.glob("*.mp3"), key=lambda p: p.stat().st_mtime)
+        for f in fs[:-keep]:
+            try:
+                f.unlink()
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
+def pack_save(text, voice, mp3_path):
+    """把刚合成的一句也留进本地语音包：同一句第二次、以及断网时都用原音色播"""
+    v = str(voice or "")
+    if not v or v == "master" or v.startswith("clone:"):
+        return False
+    try:
+        d = V_PACK / v
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / (_pack_key(text) + ".mp3")
+        if f.exists() and f.stat().st_size > 1200:
+            return False
+        import shutil
+        shutil.copyfile(str(mp3_path), str(f))
+        _pack_gc(d)
+        return True
+    except Exception:
+        return False
 
 
 def _no_window():
@@ -2300,6 +2674,221 @@ def record_wav_from_meter(meter, seconds=6.0, path=None, stop_event=None):
     return str(path) if peak > 1e-4 else None
 
 
+def _read_audio_mono(path):
+    """读任意音频 → (float32 单声道, 采样率)。先 soundfile，读不了就让 ffmpeg 解码。"""
+    p = Path(path)
+    try:
+        import soundfile as sf
+        d, sr = sf.read(str(p), dtype="float32", always_2d=True)
+        if d.size:
+            return d.mean(axis=1).astype(np.float32), int(sr)
+    except Exception:
+        pass
+    try:
+        r = subprocess.run(["ffmpeg", "-v", "quiet", "-i", str(p), "-f", "f32le",
+                            "-ac", "1", "-ar", "24000", "-"],
+                           capture_output=True, timeout=120, **_no_window())
+        if r.returncode == 0 and len(r.stdout) > 8:
+            return np.frombuffer(r.stdout, dtype=np.float32).copy(), 24000
+    except Exception:
+        pass
+    import wave
+    with wave.open(str(p), "rb") as w:
+        sr = w.getframerate()
+        ch = w.getnchannels()
+        raw = w.readframes(w.getnframes())
+    a = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+    if ch > 1:
+        a = a.reshape(-1, ch).mean(axis=1)
+    return a, int(sr)
+
+
+def _denoise(a, sr):
+    """轻量谱减降噪：只压掉持续的背景底噪，人声不动（过了会发闷，宁可轻一点）"""
+    try:
+        from scipy import signal as _sg
+        nperseg = 1024 if sr >= 16000 else 512
+        f, _t, Z = _sg.stft(a, fs=sr, nperseg=nperseg, noverlap=nperseg * 3 // 4)
+        mag = np.abs(Z)
+        noise = np.percentile(mag, 20, axis=1, keepdims=True)      # 20% 分位当底噪
+        gain = np.clip(1.0 - 1.7 * noise / np.maximum(mag, 1e-10), 0.22, 1.0)
+        k = np.ones(5) / 5.0                                        # 时间轴上抹平，别出"水声"
+        gain = np.apply_along_axis(lambda g: np.convolve(g, k, mode="same"), 1, gain)
+        _t2, y = _sg.istft(Z * gain, fs=sr, nperseg=nperseg, noverlap=nperseg * 3 // 4)
+        if y.size >= int(a.size * 0.9):
+            y = y[: a.size]
+            if y.size < a.size:
+                y = np.pad(y, (0, a.size - y.size))
+            return y.astype(np.float32)
+    except Exception:
+        pass
+    return a
+
+
+def _best_window(a, sr, rms, hop, target=12.0, longest=15.0):
+    """在一段（可能很长的）录音里挑最像"干净朗读"的 window：覆盖率×音量最高，
+    边界再往两边挪到能量最低处，避免把字切开。返回 (i0, i1) 采样点下标。"""
+    n = rms.size
+    if n == 0:
+        return 0, a.size
+    thr = max(float(rms.max()) * 0.06, 10 ** (-45 / 20.0))
+    voice = (rms > thr).astype(np.float32)
+    span = int((np.where(voice > 0)[0][-1] - np.where(voice > 0)[0][0]) * hop) if voice.any() else a.size
+    if span <= longest * sr:            # 本来就不长：整段（首尾留气口）
+        idx = np.where(voice > 0)[0]
+        i0 = max(0, int(idx[0] * hop) - int(sr * 0.12))
+        i1 = min(a.size, int((idx[-1] + 1) * hop) + int(sr * 0.15))
+        return i0, i1
+    win = int(target * sr / hop)                       # 以帧为单位
+    win = min(win, n)
+    k = np.ones(win, dtype=np.float32)
+    cover = np.convolve(voice, k, mode="valid") / max(win, 1)
+    loud = np.convolve(rms, k, mode="valid") / max(win, 1)
+    score = cover * np.minimum(loud / (loud.max() + 1e-9), 1.0)
+    best = int(np.argmax(score))
+    i0 = best * hop
+    i1 = min(a.size, i0 + int(target * sr))
+    # 边界微调：附近 0.4 秒里挑能量最低的位置，别切在字中间
+    sl = int(0.4 * sr)
+    lo = max(0, i0 - sl)
+    seg = a[lo:i0 + 1]
+    if seg.size > 8:
+        i0 = lo + int(np.argmin(np.abs(seg)))
+    hi0 = max(0, i1 - sl)
+    seg2 = a[hi0:min(a.size, i1 + 1)]
+    if seg2.size > 8:
+        i1 = hi0 + int(np.argmin(np.abs(seg2)))
+    return max(0, i0 - int(sr * 0.1)), min(a.size, i1 + int(sr * 0.12))
+
+
+def _voice_profile(path):
+    """提一小段录音的音色画像：MFCC 均值（去静音）+ 基频中位数。只用来自己跟自己比。"""
+    try:
+        import librosa
+        import numpy as np
+        y, sr = librosa.load(str(path), sr=16000, mono=True)
+        y, _idx = librosa.effects.trim(y, top_db=30)
+        if len(y) < sr * 0.6:
+            return None
+        mf = librosa.feature.mfcc(y=y, sr=sr, n_mfcc=20)
+        rms = librosa.feature.rms(y=y)[0]
+        keep = rms > np.percentile(rms, 40)
+        mfv = mf[:, :len(keep)][:, keep].mean(axis=1)
+        f0, _v, _p = librosa.pyin(y, fmin=60, fmax=420, sr=sr, frame_length=1024)
+        f0 = f0[~np.isnan(f0)]
+        return {"mfcc": (mfv - mfv.mean()).astype("float32"),
+                "f0": float(np.median(f0)) if len(f0) else 0.0, "sec": len(y) / sr}
+    except Exception as e:
+        dbg("音色画像失败: %r" % (e,))
+        return None
+
+
+def _voice_similarity(a, b):
+    """0~1 相似度：MFCC 余弦为主，基频差越大扣得越多（差 12 个半音扣满 0.2）"""
+    try:
+        import numpy as np
+        import math
+        if not a or not b:
+            return 0.0, 0.0
+        va, vb = a["mfcc"], b["mfcc"]
+        cos = float(float(va @ vb) / (float(np.linalg.norm(va)) * float(np.linalg.norm(vb)) + 1e-9))
+        semis = abs(12.0 * math.log2(b["f0"] / a["f0"])) if a["f0"] > 0 and b["f0"] > 0 else 0.0
+        return max(0.0, cos - 0.20 * min(1.0, semis / 12.0)), semis
+    except Exception:
+        return 0.0, 0.0
+
+
+def prep_ref_wav(src, dst, max_sec=16.0, target_sr=24000):
+    """把一段录音收拾成"能拿去克隆"的参考音，尽量让 F5 学到音色而不是噪音/静音：
+
+    1) 任意格式读出、混成单声道、抗混叠重采样到 24k
+    2) 80Hz 高通去轰声 → 轻量谱减降噪（只压持续底噪）
+    3) 在长录音里自动挑最干净的 12 秒（覆盖率×音量最高，边界落在能量最低处）
+    4) 音量按 RMS 归一到 −20dBFS（再限峰值 −1.5dB），两端 20ms 淡入淡出
+
+    返回 dict：{ok, sec, peak_db, rms_db, snr_db, speech_ratio, clip_ratio}"""
+    if np is None:
+        return {"ok": False, "sec": 0.0, "peak_db": -99.0, "rms_db": -99.0,
+                "snr_db": 0.0, "speech_ratio": 0.0, "clip_ratio": 1.0}
+    bad = {"ok": False, "sec": 0.0, "peak_db": -99.0, "rms_db": -99.0,
+           "snr_db": 0.0, "speech_ratio": 0.0, "clip_ratio": 1.0}
+    try:
+        a, sr = _read_audio_mono(src)
+        if a is None or a.size == 0 or sr <= 0:
+            return bad
+        clip = float(np.mean(np.abs(a) > 0.985))
+        # 重采样到 24k（多相重采样，抗混叠；linear 会把高频噪音折进来）
+        if int(sr) != int(target_sr):
+            try:
+                from math import gcd
+                from scipy.signal import resample_poly
+                g = gcd(int(sr), int(target_sr))
+                a = resample_poly(a, int(target_sr) // g, int(sr) // g).astype(np.float32)
+            except Exception:
+                idx = np.linspace(0, a.size - 1, int(a.size * target_sr / sr))
+                a = np.interp(idx, np.arange(a.size), a).astype(np.float32)
+            sr = int(target_sr)
+        # 高通 + 降噪
+        try:
+            from scipy.signal import butter, sosfiltfilt
+            sos = butter(4, 80.0 / (sr / 2.0), btype="highpass", output="sos")
+            a = sosfiltfilt(sos, a).astype(np.float32)
+        except Exception:
+            pass
+        a = _denoise(a, sr)
+        a = np.nan_to_num(a).astype(np.float32)
+        # 20ms 一帧能量
+        hop = max(1, int(sr * 0.02))
+        n = a.size // hop
+        if n < 4:
+            return bad
+        rms = np.sqrt(np.mean(a[: n * hop].reshape(n, hop) ** 2, axis=1) + 1e-12)
+        thr = max(float(rms.max()) * 0.06, 10 ** (-45 / 20.0))
+        voice = rms > thr
+        if not voice.any():
+            return bad
+        noise_db = 20 * np.log10(max(float(np.percentile(rms, 10)), 1e-6))
+        voice_db = 20 * np.log10(max(float(rms[voice].mean()), 1e-6))
+        snr = voice_db - noise_db
+        speech_ratio = float(voice.mean())
+        # 挑窗口
+        i0, i1 = _best_window(a, sr, rms, hop, target=min(12.0, max_sec), longest=min(15.0, max_sec))
+        seg = a[i0:i1].copy()
+        if seg.size < int(sr * 0.5):
+            seg = a.copy()
+        # 音量：先按 RMS 提到 −20dB，再把峰值压到 −1.5dB（防削波）
+        cur_rms = float(np.sqrt(np.mean(seg ** 2) + 1e-12))
+        if cur_rms > 1e-6:
+            seg = seg * (10 ** (-20 / 20.0) / cur_rms)
+        pk = float(np.max(np.abs(seg))) or 1.0
+        ceil = 10 ** (-1.5 / 20.0)
+        if pk > ceil:
+            seg = seg * (ceil / pk)
+        fade = min(int(sr * 0.02), seg.size // 4)
+        if fade > 1:
+            seg[:fade] *= np.linspace(0, 1, fade)
+            seg[-fade:] *= np.linspace(1, 0, fade)
+        pcm = (np.clip(seg, -1, 1) * 32767).astype(np.int16)
+        import wave
+        with wave.open(str(dst), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(int(sr))
+            w.writeframes(pcm.tobytes())
+        sec = seg.size / float(sr)
+        peak_db = 20 * np.log10(max(float(np.max(np.abs(seg))), 1e-6))
+        rms_db = 20 * np.log10(max(float(np.sqrt(np.mean(seg ** 2))), 1e-6))
+        # 硬指标：够长、够响、没削波、底噪别盖过说话
+        ok = (sec >= 4.0 and peak_db > -32.0 and clip < 0.02 and snr >= 8.0
+              and speech_ratio >= 0.25)
+        return {"ok": bool(ok), "sec": round(sec, 2), "peak_db": round(float(peak_db), 1),
+                "rms_db": round(float(rms_db), 1), "snr_db": round(float(snr), 1),
+                "speech_ratio": round(speech_ratio, 2), "clip_ratio": round(clip, 4)}
+    except Exception as e:
+        dbg("参考音整理失败: %r" % (e,))
+        return bad
+
+
 def _torch_dll():
     """ctranslate2 用 CUDA 要 cublas/cudnn：torch 目录里就有，先挂到 DLL 搜索路径"""
     try:
@@ -2314,14 +2903,31 @@ def _torch_dll():
     return False
 
 
-_WHISPER = {"model": None, "dev": "", "busy": False}
+_WHISPER = {"model": None, "dev": "", "busy": False, "t": 0.0}
 _WHISPER_LOCK = threading.Lock()
+
+
+def free_whisper_idle(idle=180):
+    """听写模型闲着超过 idle 秒就放掉，把显存还回去（下次说话再懒加载）"""
+    if _WHISPER["model"] is None:
+        return False
+    if time.time() - float(_WHISPER.get("t") or 0) < idle:
+        return False
+    try:
+        _WHISPER["model"] = None
+        _WHISPER["dev"] = ""
+        release_gpu()
+        dbg("whisper 闲置 %d 秒，已从显存释放" % idle)
+        return True
+    except Exception:
+        return False
 
 
 def whisper_model(cuda=True):
     """懒加载 faster-whisper 模型：有显卡走 cuda(float16)，没有就 cpu(int8)
     自带的 exe 里没打 faster-whisper，那就返回 None，让上层改走 engine 子进程"""
     if _WHISPER["model"] is not None:
+        _WHISPER["t"] = time.time()
         return _WHISPER["model"]
     with _WHISPER_LOCK:
         if _WHISPER["model"] is not None:
@@ -2346,13 +2952,6 @@ def whisper_model(cuda=True):
         _WHISPER["dev"] = "cpu"
         dbg("whisper 就绪：cpu/int8")
         return _WHISPER["model"]
-
-
-def warm_whisper():
-    try:
-        whisper_model()
-    except Exception as e:
-        dbg("whisper 预热失败: %r" % (str(e)[:80],))
 
 
 _STT_PROMPT = "以下是普通话的句子，请用简体中文。"
@@ -2494,6 +3093,7 @@ def whisper_stt(wav_path, lang="zh-CN"):
                 return txt
             return ""
         code = "zh" if str(lang).lower().startswith("zh") else "en"
+        _WHISPER["t"] = time.time()
         segs, info = m.transcribe(
             str(wav_path), language=code, vad_filter=True, beam_size=1,
             initial_prompt=_STT_PROMPT if code == "zh" else None)
@@ -2594,6 +3194,157 @@ def looks_foreign(text):
 
 TRANSLATE_PROMPT = ("你是翻译。把用户这句话翻译成自然口语的中文。"
                     "只输出译文本身，不要解释、不要加引号、不要加“翻译：”这类前缀。")
+
+# 剪贴板翻译：目标语言名（界面语言代码 → 让人话+模型都能懂的写法）
+TRANS_LANG_NAME = {"zh": "简体中文", "hant": "繁體中文", "en": "English",
+                   "ja": "日本語", "ko": "한국어"}
+
+# 念译文前的短标记：一句话开头点明"下面是译文"，各语言各写一个
+TRANS_PREFIX = {"zh": "译：",
+                "hant": "譯：",
+                "en": "Translation: ",
+                "ja": "訳：",
+                "ko": "번역: "}
+
+
+def _lang_of_text(text):
+    """粗略判断一段文字是什么语种：zh / ja / ko / en / ru，认不出就返回空串。
+    只看字符集比例，不猜"这是不是中文方言"——够用即可。"""
+    t = (text or "").strip()
+    if len(t) < 2:
+        return ""
+    han = kana = hangul = latin = cyr = 0
+    for c in t:
+        o = ord(c)
+        if 0x4E00 <= o <= 0x9FFF or 0x3400 <= o <= 0x4DBF:
+            han += 1
+        elif 0x3040 <= o <= 0x30FF:
+            kana += 1
+        elif 0xAC00 <= o <= 0xD7AF or 0x1100 <= o <= 0x11FF:
+            hangul += 1
+        elif ("a" <= c.lower() <= "z") or ("\u00c0" <= c <= "\u024f"):
+            latin += 1
+        elif 0x0400 <= o <= 0x04FF:
+            cyr += 1
+    total = han + kana + hangul + latin + cyr
+    if total < 2:
+        return ""                       # 纯数字/符号：不翻
+    if kana >= 2:
+        return "ja"                     # 有假名就是日语（汉字再多也算日语）
+    if hangul >= 2:
+        return "ko"
+    if han >= 2 and han >= 0.45 * total:
+        return "zh"                     # 简繁不细分：都算中文，跟界面语言比
+    if cyr >= 2 and cyr >= 0.4 * total:
+        return "ru"
+    if latin >= 0.6 * total:
+        return "en"
+    return ""
+
+
+class TransWin(QDialog):
+    """剪贴板翻译小窗：上面原文，下面译文，可重译/复制。
+    不抢焦点、不切前台，翻译请求全在这个窗口自己的后台线程里跑。"""
+
+    sig_ok = Signal(bool, str)
+
+    def __init__(self, pet):
+        super().__init__()
+        self.pet = pet
+        self.setWindowTitle("翻译")
+        self.setWindowFlags(self.windowFlags() | Qt.WindowStaysOnTopHint)
+        self.resize(520, 380)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setSpacing(6)
+        self.lb_src = QLabel("原文")
+        self.src = QPlainTextEdit()
+        self.src.setReadOnly(True)
+        self.src.setMaximumHeight(120)
+        self.lb_dst = QLabel("译文")
+        self.dst = QPlainTextEdit()
+        self.dst.setReadOnly(True)
+        row = QHBoxLayout()
+        self.bt_retry = QPushButton("重新翻译")
+        self.bt_copy = QPushButton("复制译文")
+        self.bt_close = QPushButton("关闭")
+        row.addWidget(self.bt_retry)
+        row.addWidget(self.bt_copy)
+        row.addStretch(1)
+        row.addWidget(self.bt_close)
+        lay.addWidget(self.lb_src)
+        lay.addWidget(self.src)
+        lay.addWidget(self.lb_dst)
+        lay.addWidget(self.dst)
+        lay.addLayout(row)
+        self.bt_close.clicked.connect(self.hide)
+        self.bt_copy.clicked.connect(self.copy_out)
+        self.bt_retry.clicked.connect(lambda: self.translate(self._text, self._lang))
+        self.sig_ok.connect(self.on_result)
+        self._text = ""
+        self._lang = "zh"
+
+    def show_text(self, text, lang):
+        self._text = text
+        self._lang = lang
+        name = TRANS_LANG_NAME.get(lang, "简体中文")
+        self.lb_src.setText("原文（%s）" % (_lang_of_text(text) or "?"))
+        self.lb_dst.setText("译文（%s）" % name)
+        self.src.setPlainText(text[:4000])
+        self.dst.setPlainText("翻译中…")
+        self.show()
+        self.raise_()
+        self.translate(text, lang)
+
+    def translate(self, text, lang):
+        if not text:
+            return
+        self.dst.setPlainText("翻译中…")
+        name = TRANS_LANG_NAME.get(lang, "简体中文")
+
+        def work():
+            try:
+                cfg = self.pet.cfg
+                use_cloud = (cfg.get("ai_mode", "local") == "cloud"
+                             and (cfg.get("ai_cloud_key") or "").strip())
+                if not use_cloud:
+                    okb, _ = brain_health(1.0)
+                    if not okb:
+                        self.sig_ok.emit(False, "__loading__")
+                        okb, _info = ensure_brain(cfg.get("local_model", "qwen"), wait=45)
+                        if not okb:
+                            self.sig_ok.emit(False, "__nobrain__")
+                            return
+                prompt = ("你是翻译。把用户给的这段文字翻译成自然的%s。"
+                          "只输出译文本身，不要解释、不要加引号、不要写“译文：”这类前缀。"
+                          % name)
+                ok, res = self.pet.ai_ask(
+                    [{"role": "system", "content": prompt},
+                     {"role": "user", "content": text[:4000]}], 1200, 0.2, 120)
+            except Exception as e:
+                ok, res = False, "翻译失败：%r" % (e,)
+            self.sig_ok.emit(bool(ok), (res or "").strip())
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_result(self, ok, text):
+        if text == "__loading__":
+            self.dst.setPlainText("正在打开本地大模型（约 10～20 秒），起来后自动翻…")
+            return
+        if text == "__nobrain__":
+            self.dst.setPlainText("本地大模型没开起来。右键「环境」里检测一下，或把滑块拨到左边「本地」，"
+                                  "或在底栏「云端」那一栏点一下，切到云端再试。")
+            return
+        if ok and text:
+            self.dst.setPlainText(text)
+        else:
+            self.dst.setPlainText("没翻出来：%s"
+                                  % (text or "模型没有返回内容（看看本地模型是否在跑 / 云端 Key 是否过期）"))
+
+    def copy_out(self):
+        t = self.dst.toPlainText().strip()
+        if t and not t.startswith(("翻译中", "没翻出来")):
+            QApplication.clipboard().setText(t)
+            self.pet.toast("译文已复制")
 
 NO_THINK_HINT = ("\n【硬性要求】不要写出任何思考过程、分析、计划、复述用户的话，"
                  "也不要出现“好，我现在要…”“用户说…”“我需要…”这类句子。"
@@ -2981,6 +3732,8 @@ def _pick_city(text, default="广州市"):
 
 def ip_city():
     """按 IP 猜本机在哪个城市（中文名优先），查不到返回空"""
+    if not net_on():
+        return ""                     # 联网灯关着：不出去查
     tries = ("http://ip-api.com/json/?lang=zh-CN&fields=status,city",
              "https://ipapi.co/json/",
              "https://api.ip.sb/geoip")
@@ -3027,6 +3780,8 @@ def _city_candidates(text, default="广州市"):
 
 def weather_data(text="", default_city=""):
     """查一次天气，返回 dict；查不到返回 None（话术和桌面温度计共用这一份）"""
+    if not net_on():
+        return None                    # 联网灯关着：不查外网天气
     cands = _city_candidates(text, default_city)
     if not cands:                      # 没写地名、配置也没填：按 IP 认一个
         c = ip_city()
@@ -3141,8 +3896,21 @@ def brain_python():
     return None if FROZEN else Path(sys.executable)
 
 
-def start_brain(model="qwen", port=11434):
-    """后台把本地大脑拉起来：完全不弹黑框，不抢焦点（打游戏时也能用）"""
+def start_brain(model="qwen", port=11434, manual=False):
+    """后台把本地大脑拉起来：完全不弹黑框，不抢焦点（打游戏时也能用）
+
+    两道闸：① 用户手动关过本地模型，就别再自动拉起；② 端上已经有人占着了，
+    绝不再拉第二个（ollama 和自带大脑只准有一个活着）。
+    """
+    if LOCAL_OFF["on"] and not manual:
+        dbg("start_brain: 本地模型已被用户关掉，不自动拉起（右键可再打开）")
+        return False
+    if port_alive(port):
+        dbg("start_brain: %d 上已经有服务在跑，不再拉第二个模型" % int(port))
+        return False
+    if time.time() - float(_BRAIN_START["t"] or 0) < 90:
+        dbg("start_brain: 上一个还在加载（90 秒内不重复拉），本地只跑一个")
+        return False
     exe = brain_python()
     if not exe:
         dbg("start_brain: 没有可用的 Python 引擎（纯净版），跳过")
@@ -3152,18 +3920,26 @@ def start_brain(model="qwen", port=11434):
         dbg("start_brain: 找不到 ai_brain.py")
         return False
     try:
-        subprocess.Popen([str(exe), str(script), "--model", str(model), "--port", str(port)],
-                         cwd=str(BASE), **_no_window())
-        dbg("start_brain: 已拉起 model=%s port=%s" % (model, port))
+        p = subprocess.Popen([str(exe), str(script), "--model", str(model), "--port", str(port)],
+                             cwd=str(BASE), **_no_window())
+        _BRAIN_START["t"] = time.time()
+        _STARTED["brain_pid"] = getattr(p, "pid", 0)
+        dbg("start_brain: 已拉起 model=%s port=%s pid=%s" % (model, port, _STARTED["brain_pid"]))
         return True
     except Exception as e:
         dbg("start_brain: 失败 %r" % (e,))
         return False
 
 
-def start_ollama():
+def start_ollama(manual=False):
     """ollama 装了、但 serve 没起：后台拉起来（不弹黑框）"""
     import shutil
+    if LOCAL_OFF["on"] and not manual:
+        dbg("start_ollama: 本地模型已被用户关掉，不自动拉起 ollama")
+        return False
+    if OLLAMA_OFF["on"] and not manual:
+        dbg("start_ollama: ollama 灯是关的，不拉起")
+        return False
     cands = [shutil.which("ollama")]
     la = os.environ.get("LOCALAPPDATA") or ""
     if la:
@@ -3173,6 +3949,7 @@ def start_ollama():
         try:
             if c and Path(c).exists():
                 subprocess.Popen([str(c), "serve"], **_no_window())
+                _STARTED["ollama"] = True
                 dbg("start_ollama: 已拉起 %s serve" % c)
                 return True
         except Exception as e:
@@ -3180,12 +3957,15 @@ def start_ollama():
     return False
 
 
-def ensure_brain(model="qwen", wait=100):
+def ensure_brain(model="qwen", wait=100, manual=False):
     """确保本地大脑在跑：没跑就开，最多等 wait 秒。返回 (就绪吗, 状态信息)"""
     ok, info = brain_health()
     if ok:
         return True, info
-    started = start_brain(model)
+    if LOCAL_OFF["on"] and not manual:
+        dbg("ensure_brain: 用户关过本地模型，不强制拉起")
+        return False, {}
+    started = start_brain(model, manual=manual)
     if not started:
         return False, {}
     t0 = time.time()
@@ -3256,6 +4036,161 @@ def kill_image(name):
         return r.returncode == 0
     except Exception:
         return False
+
+
+# ---------- 本地模型：只准起一个、关了就别再拉、退出全清 ----------
+LOCAL_OFF = {"on": False}          # 用户手动"关闭本地模型"后为 True：谁都别再自动拉起
+OLLAMA_OFF = {"on": False}         # 第二个灯：关了 ollama，就别再起它、也别往里装模型
+NET = {"on": True}                 # 第三个灯：False = 这个程序不对外发任何请求
+_STARTED = {"brain_pid": 0, "ollama": False}
+_BRAIN_START = {"t": 0.0}          # 上次拉大脑的时间：装着的时候别重复拉第二个
+
+
+def set_local_off(on):
+    """记下"用户已经把本地模型关了"，写进 config 的 local_off"""
+    LOCAL_OFF["on"] = bool(on)
+
+
+def local_is_off():
+    return bool(LOCAL_OFF["on"])
+
+
+def set_ollama_off(on):
+    OLLAMA_OFF["on"] = bool(on)
+
+
+def ollama_is_off():
+    return bool(OLLAMA_OFF["on"])
+
+
+def set_net_on(on):
+    NET["on"] = bool(on)
+
+
+def net_on():
+    return bool(NET["on"])
+
+
+def release_gpu():
+    """把显存和内存尽量吐干净：ollama 卸模型 → torch 放缓存 → gc"""
+    try:
+        unload_ollama(wait_free=3)
+    except Exception:
+        pass
+    try:
+        import torch
+        if torch.cuda.is_available():
+            try:
+                torch.cuda.empty_cache()
+            except Exception:
+                pass
+            try:
+                torch.cuda.ipc_collect()
+            except Exception:
+                pass
+    except Exception:
+        pass                      # 纯净版没 torch，正常
+    try:
+        import gc
+        gc.collect()
+    except Exception:
+        pass
+
+
+def kill_brain_leftovers():
+    """按命令行扫一遍 ai_brain.py 的残留进程（自带大脑起的是 pythonw 子进程，
+    端口杀了它有时还赖在显存里）。返回杀掉的个数"""
+    ps = ("Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' or Name='python.exe'\" | "
+          "Where-Object { $_.CommandLine -like '*ai_brain.py*' -or $_.CommandLine -like '*clone_tts.py*' } | "
+          "ForEach-Object { $_.ProcessId }")
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                           capture_output=True, text=True, timeout=15, **_no_window())
+        pids = [x.strip() for x in (r.stdout or "").splitlines() if x.strip().isdigit()]
+    except Exception:
+        return 0
+    n = 0
+    for pid in pids:
+        if int(pid) == os.getpid():
+            continue
+        try:
+            subprocess.run(["taskkill", "/PID", pid, "/T", "/F"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=10, **_no_window())
+            n += 1
+        except Exception:
+            pass
+    if n:
+        dbg("kill_brain_leftovers: 清掉 %d 个 ai_brain 残留" % n)
+    return n
+
+
+def kill_brain_only():
+    """只收自带大脑（ai_brain.py），**不碰** clone_tts —— 切引擎时不能让声音服务跟着死"""
+    ps = ("Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' or Name='python.exe'\" | "
+          "Where-Object { $_.CommandLine -like '*ai_brain.py*' } | "
+          "ForEach-Object { $_.ProcessId }")
+    pids = []
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                           capture_output=True, text=True, timeout=15, **_no_window())
+        pids = [x.strip() for x in (r.stdout or "").splitlines() if x.strip().isdigit()]
+    except Exception:
+        return 0
+    n = 0
+    for pid in pids:
+        if int(pid) == os.getpid():
+            continue
+        try:
+            subprocess.run(["taskkill", "/PID", pid, "/T", "/F"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=10, **_no_window())
+            n += 1
+        except Exception:
+            pass
+    if n:
+        dbg("kill_brain_only: 清掉 %d 个自带大脑进程" % n)
+    return n
+
+
+def stop_local_models(kill_all=True):
+    """关掉本地模型，把内存/显存还回去。返回清掉的进程数。
+
+    kill_all=True 连 ollama.exe 一起关（菜单"关闭本地模型"、退出程序都用这个）；
+    False 只卸模型、停 11434 上那个服务，不动用户自己的 ollama 客户端。
+    """
+    n = 0
+    try:
+        unload_ollama(wait_free=4)          # 先让它自己把模型从显存里卸出来
+    except Exception:
+        pass
+    _pid = _STARTED.get("brain_pid") or 0
+    if _pid and _pid != os.getpid():
+        try:
+            subprocess.run(["taskkill", "/PID", str(_pid), "/T", "/F"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=10, **_no_window())
+        except Exception:
+            pass
+    if port_alive(11434):
+        n += kill_port(11434)               # 自带大脑 / ollama serve
+    if kill_all and port_alive(11435):
+        n += kill_port(11435)               # 声音克隆的 TTS 服务，也吃显存
+    n += kill_brain_leftovers()             # pythonw 子进程也一并收掉
+    if kill_all:
+        if kill_image("ollama.exe"):
+            n += 1
+        kill_image("ollama_llama_server.exe")   # 老版 ollama 的 runner
+        kill_image("ollama_runner.exe")         # 新版 ollama 的 runner
+    _STARTED["brain_pid"] = 0
+    _STARTED["ollama"] = False
+    try:
+        _WHISPER["model"] = None            # 听写模型也放掉，别留着占显存
+    except Exception:
+        pass
+    release_gpu()
+    dbg("stop_local_models: 清掉 %d 个进程，显存已释放" % n)
+    return n
 
 
 def ollama_exe():
@@ -4727,6 +5662,7 @@ NUMPAD_VKS = set(range(0x60, 0x70))
 
 
 class _KbHook(QObject):
+    """全局键盘钩子（低层 WH_KEYBOARD_LL）。"""
     typed = Signal(str)
     hot = Signal(int, bool)      # (vk, 是否按下)：按住说话要听松开
     ask_hit = Signal()           # 物理反斜杠键被按下（\ | 、 都是这个键）
@@ -4780,7 +5716,7 @@ class _KbHook(QObject):
                                 self.hot.emit(int(kb.vkCode), True)
                             elif wParam in (0x0101, 0x0105):      # 松开
                                 self.hot.emit(int(kb.vkCode), False)
-                            # 录音键整颗吞掉：它只用来开聊天窗 + 录音，
+                            # 这个键整颗吞掉：它只用来呼出聊天窗，
                             # 不能再往后传，否则"."会打进正开着的输入框
                             try:
                                 return 1
@@ -4893,6 +5829,106 @@ class _KbHook(QObject):
 
 
 # --------------------------------------------------------------------------- #
+# 鼠标钩子：识别"拖选了一段文字"
+# --------------------------------------------------------------------------- #
+class _MouseHook(QObject):
+    """全局鼠标钩子。只观察不拦截：左键按下→拖过 8 像素→松开，就报一次"选完了"。
+    钩子必须装在"自己跑消息循环"的线程里才收得到事件，所以这里单开一条线程。"""
+    drag_done = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self._proc = None
+        self._hook = None
+        self._down = None      # (x, y, t)
+        self._moved = False
+        self._ready = threading.Event()
+
+    def start(self):
+        if self._hook:
+            return True
+        try:
+            threading.Thread(target=self._run, daemon=True).start()
+            self._ready.wait(1.5)
+        except Exception as e:
+            dbg("鼠标钩子线程起不来：%r" % (e,))
+        return bool(self._hook)
+
+    def _run(self):
+        try:
+            from ctypes import wintypes
+            user32 = ctypes.windll.user32
+
+            class POINT(ctypes.Structure):
+                _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+            class MSLLHOOKSTRUCT(ctypes.Structure):
+                _fields_ = [("pt", POINT), ("mouseData", ctypes.c_uint32),
+                            ("flags", ctypes.c_uint32), ("time", ctypes.c_uint32),
+                            ("dwExtraInfo", ctypes.c_size_t)]
+
+            MS = MSLLHOOKSTRUCT
+            HOOKPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, ctypes.c_size_t, ctypes.c_ssize_t)
+            user32.SetWindowsHookExW.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
+            user32.SetWindowsHookExW.restype = ctypes.c_void_p
+            user32.CallNextHookEx.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_size_t, ctypes.c_ssize_t]
+            user32.CallNextHookEx.restype = ctypes.c_ssize_t
+            user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), ctypes.c_void_p,
+                                           ctypes.c_uint, ctypes.c_uint]
+            user32.GetMessageW.restype = ctypes.c_int
+            user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+            user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+            user32.DispatchMessageW.restype = ctypes.c_ssize_t
+
+            def _cb(nCode, wParam, lParam):
+                try:
+                    if nCode == 0:
+                        ms = ctypes.cast(lParam, ctypes.POINTER(MS)).contents
+                        if wParam == 0x0201:                    # 左键按下
+                            self._down = (int(ms.pt.x), int(ms.pt.y), time.time())
+                            self._moved = False
+                        elif wParam == 0x0200 and self._down:    # 鼠标移动
+                            dx = abs(int(ms.pt.x) - self._down[0])
+                            dy = abs(int(ms.pt.y) - self._down[1])
+                            if dx > 8 or dy > 8:
+                                self._moved = True
+                        elif wParam == 0x0202:                  # 左键松开
+                            if self._down and self._moved and time.time() - self._down[2] < 6.0:
+                                self.drag_done.emit()           # 跨线程自动排队回主线程
+                            self._down = None
+                            self._moved = False
+                except Exception:
+                    pass
+                return user32.CallNextHookEx(None, nCode, wParam, lParam)
+
+            self._proc = HOOKPROC(_cb)
+            self._hook = user32.SetWindowsHookExW(14, self._proc, None, 0)   # WH_MOUSE_LL
+            self._ready.set()
+            if not self._hook:
+                dbg("鼠标钩子没装上（SetWindowsHookEx 返回空）")
+                return
+            msg = wintypes.MSG()
+            while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                user32.TranslateMessage(ctypes.byref(msg))
+                user32.DispatchMessageW(ctypes.byref(msg))
+        except Exception as e:
+            dbg("鼠标钩子出错：%r" % (e,))
+            try:
+                self._ready.set()
+            except Exception:
+                pass
+
+    def stop(self):
+        try:
+            if self._hook:
+                ctypes.windll.user32.UnhookWindowsHookEx(self._hook)
+        except Exception:
+            pass
+        self._hook = None
+        self._proc = None
+
+
+# --------------------------------------------------------------------------- #
 # 改键位对话框
 # --------------------------------------------------------------------------- #
 class _KeyButton(QPushButton):
@@ -4925,50 +5961,2449 @@ class _KeyButton(QPushButton):
         self.setText(self.label)
 
 
-class LampBar(QWidget):
-    """三个小圆灯：自带大脑 / ollama / 云端，绿=能用，红=用不了，灰=还没测"""
+class EngineSlider(QWidget):
+    """本地大模型的总开关：一枚**竖着的航天器式单联开关**（上=开，下=关）。
+    拉开/按下只影响本地那两路，具体跑谁由底栏的本地 / OLLAMA 栏决定。"""
 
-    ORDER = ("自带大脑", "ollama", "云端")
+    engine_switch = Signal(str)    # 往上扳：打开哪一路 "local" / "ollama"
+    engine_off = Signal()          # 往下扳：两个本地模型全关
+
+    _W, _H = 34, 62
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.states = [(n, None) for n in self.ORDER]
-        self.setFixedSize(46, 22)
-        self.setToolTip("三个通道：绿=能用，红=不可用")
+        self.mode = "local"        # 只用来判开关状态：off 以外都算「开」
+        self.health = [None, None]
+        self._last_on = "local"    # 上次开的是哪一路，再打开时接着用它
+        self.setFixedSize(self._W, self._H)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("本地大模型总开关：往上扳=开，往下扳=关（卸模型、清内存显存）")
         self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
 
-    def set_states(self, states):
-        """states: [(名字, True/False/None), ...]"""
-        got = {str(n): v for n, v in (states or [])}
-        self.states = [(n, got.get(n)) for n in self.ORDER]
-        lines = []
-        for n, v in self.states:
-            lines.append("%s：%s" % (n, "能用" if v else ("不可用" if v is False else "未检测")))
-        self.setToolTip("\n".join(lines))
+    def engine(self):
+        return self.mode
+
+    def is_on(self):
+        return self.mode != "off"
+
+    def set_engine(self, mode, health=None):
+        if mode in ("local", "off", "ollama"):
+            self.mode = mode
+            if mode != "off":
+                self._last_on = mode
+        if health is not None:
+            h = list(health)[:2]
+            self.health = (h + self.health[len(h):])[:2]
+        h0 = "能用" if self.health[0] is True else ("不可用" if self.health[0] is False else "未检测")
+        h1 = "能用" if self.health[1] is True else ("不可用" if self.health[1] is False else "未检测")
+        now = ("关着（内存显存已放掉）" if self.mode == "off"
+               else ("OLLAMA 开着" if self.mode == "ollama" else "本地大脑开着"))
+        self.setToolTip("现在：%s\n往上扳：%s\n本地：%s｜OLLAMA：%s"
+                        % (now, "关掉并清显存" if self.is_on() else "打开", h0, h1))
         self.update()
 
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
-        d = 9
-        gap = 6
-        x = 1
-        y = (self.height() - d) // 2
-        for _n, v in self.states:
-            if v is True:
-                col = QColor(40, 226, 122)        # 绿：能用
-                ring = QColor(28, 150, 84, 200)
-            elif v is False:
-                col = QColor(232, 66, 72)         # 红：不可用
-                ring = QColor(150, 40, 44, 200)
-            else:
-                col = QColor(120, 124, 134)       # 灰：还没测
-                ring = QColor(80, 84, 94, 180)
-            p.setPen(QPen(ring, 1))
-            p.setBrush(col)
-            p.drawEllipse(x, y, d, d)
-            x += d + gap
+        on = self.is_on()
+        W, H = float(self._W), float(self._H)
+
+        # 上下的「开 / 关」小字，像航天器面板上的档位标记
+        f = p.font()
+        f.setPointSizeF(4.8)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QColor(120, 205, 255) if on else QColor(96, 104, 118))
+        p.drawText(QRectF(0, -1, W, 9), Qt.AlignCenter, "开")
+        p.setPen(QColor(120, 126, 138) if on else QColor(210, 226, 244))
+        p.drawText(QRectF(0, H - 9, W, 9), Qt.AlignCenter, "关")
+
+        # 轨道：深灰金属胶囊 + 内凹阴影
+        r = QRectF(W / 2 - 8.0, 9.0, 16.0, H - 18.0)
+        track = QLinearGradient(r.left(), 0, r.right(), 0)
+        track.setColorAt(0.0, QColor(22, 26, 32))
+        track.setColorAt(0.5, QColor(38, 44, 53))
+        track.setColorAt(1.0, QColor(20, 24, 30))
+        p.setPen(QPen(QColor(58, 66, 78), 1))
+        p.setBrush(QBrush(track))
+        p.drawRoundedRect(r, r.width() / 2, r.width() / 2)
+        # 开着时轨道里透一点冷光
+        if on:
+            g = QLinearGradient(0, r.top(), 0, r.bottom())
+            g.setColorAt(0.0, QColor(70, 170, 255, 150))
+            g.setColorAt(0.45, QColor(60, 140, 230, 40))
+            g.setColorAt(1.0, QColor(60, 140, 230, 0))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QBrush(g))
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), r.width() / 2, r.width() / 2)
+
+        # 拉杆：一枚金属圆钮，往上=开、往下=关
+        kd = 13.0
+        ky = r.top() + 1.5 if on else r.bottom() - kd - 1.5
+        kx = r.center().x() - kd / 2
+        if on:
+            p.setPen(Qt.NoPen)
+            halo = QRadialGradient(QPointF(r.center().x(), ky + kd / 2), kd * 1.5)
+            halo.setColorAt(0.0, QColor(90, 180, 255, 120))
+            halo.setColorAt(1.0, QColor(90, 180, 255, 0))
+            p.setBrush(QBrush(halo))
+            p.drawEllipse(QPointF(r.center().x(), ky + kd / 2), kd * 1.5, kd * 1.5)
+        knob = QRadialGradient(QPointF(kx + kd * 0.36, ky + kd * 0.32), kd * 0.95)
+        if on:
+            knob.setColorAt(0.0, QColor(198, 232, 255))
+            knob.setColorAt(0.55, QColor(84, 158, 236))
+            knob.setColorAt(1.0, QColor(38, 92, 160))
+        else:
+            knob.setColorAt(0.0, QColor(196, 202, 212))
+            knob.setColorAt(0.55, QColor(126, 134, 148))
+            knob.setColorAt(1.0, QColor(78, 84, 96))
+        p.setPen(QPen(QColor(16, 20, 26, 200), 1))
+        p.setBrush(QBrush(knob))
+        p.drawEllipse(QRectF(kx, ky, kd, kd))
+        # 钮上一道细高光，像机加工的金属反光
+        p.setPen(QPen(QColor(255, 255, 255, 120 if on else 90), 1.2, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(QPointF(kx + kd * 0.34, ky + kd * 0.30),
+                   QPointF(kx + kd * 0.60, ky + kd * 0.22))
         p.end()
+
+    def mousePressEvent(self, e):
+        if e.button() != Qt.LeftButton:
+            return super().mousePressEvent(e)
+        try:
+            if self.is_on():
+                self.engine_off.emit()
+            else:
+                self.engine_switch.emit(self._last_on or "local")
+        except Exception:
+            pass
+
+
+class MenuGlowItem(QWidget):
+    """右键菜单里的一条「会跑马灯」的条目：一圈流动的亮光绕在字外面，点一下就执行。
+
+    用 QWidgetAction 塞进 QMenu 里，所以外观不受菜单样式表影响，自己画。
+    """
+
+    clicked = Signal()
+    renamed = Signal(str)     # 原地改完名字（editable=True 时才用）
+
+    _H = 27
+
+    def __init__(self, text="", parent=None):
+        super().__init__(parent)
+        self.text = text
+        self.marquee = True      # 要不要跑马灯（静态条目也能用这个类，只是不转）
+        self.dot = ""            # "ok"=绿点（能下）、"no"=红点（没传上去）、空=不显示
+        self.center_text = False  # True = 文字居中（名字条这种当标题用的）
+        self.card = True          # 要不要自己铺一块圆角小卡片（名字条有框了，关掉）
+        self.editable = False     # True = 点一下就地变成输入框（不弹对话框）
+        self._edit = None
+        self._editing = False
+        self._hover = False
+        self._phase = 0.0
+        self._dark = menu_is_dark()
+        self._tm = QTimer(self)
+        self._tm.setInterval(40)
+        self._tm.timeout.connect(self._tick)
+        self.setFixedHeight(self._H)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        f = self.font()
+        f.setPointSizeF(8.8)
+        self.setFont(f)
+        self.setMinimumWidth(self.fontMetrics().horizontalAdvance(text) + 30)
+        self._tm.start()
+
+    def _tick(self):
+        if not self.marquee:
+            return
+        self._phase = (self._phase + 0.018) % 1.0
+        self.update()
+
+    def sizeHint(self):
+        s = super().sizeHint()
+        fm = self.fontMetrics()
+        extra = 30 + (18 if self.dot else 0)
+        return QSize(max(self.minimumWidth(), fm.horizontalAdvance(self.text) + extra), self._H)
+
+    def enterEvent(self, _e):
+        self._hover = True
+        self.update()
+
+    def leaveEvent(self, _e):
+        self._hover = False
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            if self.editable and not self._editing:
+                self.begin_edit()        # 能改名的，点一下就地变输入框
+                return
+            self.clicked.emit()
+
+    # ---- 就地改名：不弹对话框，菜单这一条自己变成输入框 ----
+    def _ensure_edit(self):
+        if self._edit is None:
+            ed = QLineEdit(self)
+            ed.setFrame(False)
+            ed.setAlignment(Qt.AlignCenter)
+            ed.setMaxLength(24)
+            ed.setFont(self.font())
+            ed.setStyleSheet(
+                "QLineEdit{background:%s;color:%s;border:1px solid #6aa8ff;"
+                "border-radius:5px;padding:0 4px;"
+                "selection-background-color:#3f7fe0;selection-color:#ffffff;}"
+                % ("rgba(28,32,40,235)" if self._dark else "rgba(255,255,255,245)",
+                   "#eaf0ff" if self._dark else "#2b2b33"))
+            ed.returnPressed.connect(self._commit_edit)
+            ed.installEventFilter(self)
+            self._edit = ed
+        return self._edit
+
+    def begin_edit(self):
+        ed = self._ensure_edit()
+        ed.setText(self.text)
+        ed.setGeometry(6, 3, max(40, self.width() - 12), self.height() - 6)
+        self._editing = True
+        ed.show()
+        ed.raise_()
+        ed.setFocus(Qt.MouseFocusReason)
+        ed.selectAll()                   # 一进来全选中，直接打字覆盖
+        self.update()
+
+    def _cancel_edit(self):
+        self._editing = False
+        if self._edit is not None:
+            self._edit.hide()
+        self.update()
+
+    def _commit_edit(self):
+        if not self._editing:
+            return
+        txt = self._edit.text().strip()
+        self._editing = False
+        self._edit.hide()
+        if txt and txt != self.text:
+            self.text = txt
+            self.setMinimumWidth(self.fontMetrics().horizontalAdvance(txt) + 30)
+            self.update()
+            try:
+                self.renamed.emit(txt)
+            except Exception:
+                pass
+        self.update()
+
+    def eventFilter(self, obj, ev):
+        if obj is self._edit:
+            if ev.type() == QEvent.KeyPress and ev.key() == Qt.Key_Escape:
+                self._cancel_edit()       # Esc = 不改了
+                return True
+            if ev.type() == QEvent.FocusOut:
+                QTimer.singleShot(0, self._commit_edit)   # 点到别处 = 就按现在的字存
+        return super().eventFilter(obj, ev)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        r = QRectF(self.rect()).adjusted(3.5, 2.0, -3.5, -2.0)
+        if self.card:
+            # 跑马灯那圈光要压在卡片里，不能比卡片还大一圈
+            r = paint_menu_card(p, self.width(), self.height(), self._dark).adjusted(1.5, 1.5, -1.5, -1.5)
+        if self._hover:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 255, 255, 20) if self._dark else QColor(60, 50, 80, 26))
+            p.drawRoundedRect(r, 7, 7)
+        # 文字：跟菜单深浅走，浅色菜单上用深字
+        p.setPen(QColor(228, 232, 238) if self._dark else QColor(58, 54, 66))
+        p.setFont(self.font())
+        if self._editing:
+            tr, align = None, None       # 正在输入：字交给输入框画，别重影
+        elif self.center_text:
+            # 居中：两边留一样宽，字正好在中间；右边有点就两边一起多让一点，互不压
+            pad = 20.0 if self.dot else 6.0
+            tr = r.adjusted(pad, 0, -pad, 0)
+            align = Qt.AlignHCenter | Qt.AlignVCenter
+        else:
+            tr = r.adjusted(22, 0, -(26 if self.dot else 10), 0)
+            align = Qt.AlignLeft | Qt.AlignVCenter
+        if tr is not None:
+            if self.center_text:
+                # 以这条的正中为轴，明确按字宽画（别让 QRectF 里那点内边距把字顶偏）
+                fm = self.fontMetrics()
+                tw = fm.horizontalAdvance(self.text)
+                cx = r.center().x()
+                box = QRectF(cx - tw / 2.0 - 2, r.top(), tw + 4, r.height())
+                p.drawText(box, Qt.AlignHCenter | Qt.AlignVCenter, self.text)
+            else:
+                p.drawText(tr, align, self.text)
+        # 右边那颗点：绿 = 服务器上真有包（点得动），红 = 还没传上去（点了也不动）
+        if self.dot:
+            ok = (self.dot == "ok")
+            dx = r.right() - 13.0
+            dy = r.center().y()
+            core = QColor(78, 214, 116) if ok else QColor(232, 84, 84)
+            ring = QColor(226, 255, 232, 210) if ok else QColor(255, 226, 226, 205)
+            g = QRadialGradient(QPointF(dx, dy), 7.0)
+            g.setColorAt(0.0, QColor(core.red(), core.green(), core.blue(), 190))
+            g.setColorAt(1.0, QColor(core.red(), core.green(), core.blue(), 0))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QBrush(g))
+            p.drawEllipse(QPointF(dx, dy), 7.0, 7.0)
+            p.setBrush(core)
+            p.setPen(QPen(ring, 1.2))
+            p.drawEllipse(QPointF(dx, dy), 3.6, 3.6)
+        if not self.marquee:
+            p.end()
+            return
+        # 跑马灯：两遍，宽的一遍当柔光
+        c = r.center()
+        head = QColor(150, 200, 255, 245) if self._dark else QColor(52, 104, 214, 235)
+        mid = QColor(122, 172, 255, 170) if self._dark else QColor(66, 124, 226, 165)
+        soft = QColor(170, 215, 255, 190) if self._dark else QColor(96, 148, 236, 185)
+        g = QConicalGradient(c, -(self._phase * 360.0))
+        g.setColorAt(0.00, head)
+        g.setColorAt(0.10, mid)
+        g.setColorAt(0.22, QColor(mid.red(), mid.green(), mid.blue(), 0))
+        g.setColorAt(0.76, QColor(mid.red(), mid.green(), mid.blue(), 0))
+        g.setColorAt(0.90, soft)
+        g.setColorAt(1.00, head)
+        p.save()
+        p.setOpacity(0.32)
+        pen = QPen(QBrush(g), 5.0)
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(r, 7, 7)
+        p.restore()
+        pen = QPen(QBrush(g), 2.0)
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)      # restore() 把圆点的笔刷带回来了，不清掉整条会被填成实心
+        p.drawRoundedRect(r, 7, 7)
+        p.end()
+
+
+class MenuLangItem(QWidget):
+    """菜单里的「语言」一行：不分二级，左边 ◀ 右边 ▶，当前语言在正中间，
+    它左右各露两个语言，点箭头转一格，点两边的字直接切过去。"""
+
+    picked = Signal(str)
+
+    _H = 27
+
+    def __init__(self, langs=None, current="zh", parent=None):
+        super().__init__(parent)
+        self.langs = list(langs or [("zh", "中文")])
+        self._idx = 0
+        for i, (c, _l) in enumerate(self.langs):
+            if c == current:
+                self._idx = i
+                break
+        self._hover = 0          # -1 左箭头 / 1 右箭头 / 0 无
+        self._hits = []          # [(QRectF, code)] 两边语言文字的点击区
+        self._left = QRectF()
+        self._right = QRectF()
+        self._phase = 0.0
+        self._dark = menu_is_dark()
+        self.setFixedHeight(self._H)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        f = self.font()
+        f.setPointSizeF(8.8)
+        self.setFont(f)
+        self._tm = QTimer(self)
+        self._tm.setInterval(40)
+        self._tm.timeout.connect(self._tick)
+        self._tm.start()
+
+    # ---- 字体：中间那个大一点，两边小一点（省地方又不挤）----
+    def _f_big(self):
+        f = QFont(self.font())
+        f.setPointSizeF(9.3)
+        f.setBold(True)
+        return f
+
+    def _f_sml(self):
+        f = QFont(self.font())
+        f.setPointSizeF(7.8)
+        f.setBold(False)
+        return f
+
+    def _window(self):
+        """要显示的五格：左2 左1 现在 右1 右2（两头环绕）"""
+        n = len(self.langs)
+        out = []
+        for k in (-2, -1, 0, 1, 2):
+            out.append(self.langs[(self._idx + k) % n])
+        return out
+
+    def _measure(self):
+        """量一遍：总宽多少、每块在哪儿（画和点都用这一份）"""
+        fb, fs = self._f_big(), self._f_sml()
+        mb, ms = QFontMetricsF(fb), QFontMetricsF(fs)
+        cells = self._window()
+        widths = []
+        for i, (_c, lab) in enumerate(cells):
+            widths.append((mb if i == 2 else ms).horizontalAdvance(lab))
+        gap = 8.0
+        aw = 9.0                                     # 箭头三角的宽
+        total = aw * 2 + gap * 6 + sum(widths)
+        x = max(10.0, (self.width() - total) / 2.0)   # 左右各留一点，别贴边
+        self._left = QRectF(x - 2, 0, aw + 6, self._H)
+        x += aw + gap
+        self._hits = []
+        for i, ((code, lab), w) in enumerate(zip(cells, widths)):
+            r = QRectF(x, 0, w, self._H)
+            self._hits.append((r, code))
+            x += w + gap
+        self._right = QRectF(x - gap + 2, 0, aw + 6, self._H)
+        return total, widths
+
+    def sizeHint(self):
+        self._measure()
+        return QSize(int(self._left.width() + self._right.width() + sum(
+            r.width() for r, _c in self._hits) + 6 * 8 + 26), self._H)
+
+    def _tick(self):
+        self._phase = (self._phase + 0.02) % 1.0
+        if self._hover:
+            self.update()
+
+    def enterEvent(self, _e):
+        self.update()
+
+    def leaveEvent(self, _e):
+        self._hover = 0
+        self.update()
+
+    def mouseMoveEvent(self, e):
+        p = e.position()
+        h = -1 if self._left.contains(p) else (1 if self._right.contains(p) else 0)
+        for r, _c in self._hits:
+            if r.contains(p):
+                h = 0
+                break
+        if h != self._hover:
+            self._hover = h
+            self.update()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() != Qt.LeftButton:
+            return
+        p = e.position()
+        if self._left.contains(p):
+            self._step(-1)
+            return
+        if self._right.contains(p):
+            self._step(1)
+            return
+        for r, code in self._hits:                   # 直接点边上的字也能切
+            if r.contains(p):
+                if code != self.langs[self._idx][0]:
+                    self.picked.emit(code)
+                return
+
+    def _step(self, d):
+        n = len(self.langs)
+        self._idx = (self._idx + (1 if d > 0 else -1)) % n
+        self.update()
+        self.picked.emit(self.langs[self._idx][0])
+
+    # ---- 画 ----
+    def _tri(self, p, cx, cy, w, h, right, col):
+        path = QPainterPath()
+        if right:
+            path.moveTo(cx - w / 2, cy - h / 2)
+            path.lineTo(cx + w / 2, cy)
+            path.lineTo(cx - w / 2, cy + h / 2)
+        else:
+            path.moveTo(cx + w / 2, cy - h / 2)
+            path.lineTo(cx - w / 2, cy)
+            path.lineTo(cx + w / 2, cy + h / 2)
+        path.closeSubpath()
+        p.setPen(Qt.NoPen)
+        p.setBrush(col)
+        p.drawPath(path)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        paint_menu_card(p, self.width(), self.height(), self._dark)
+        self._measure()
+        cy = self._H / 2.0
+        acc = QColor(150, 196, 255) if self._dark else QColor(46, 96, 196)
+        dim = QColor(126, 133, 146) if self._dark else QColor(122, 126, 138)
+        # 中间那条淡淡的底，标出「现在用的是这个」
+        if len(self._hits) >= 3:
+            r0 = self._hits[2][0].adjusted(-7, 3, 7, -3)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(120, 170, 255, 30) if self._dark else QColor(80, 130, 230, 26))
+            p.drawRoundedRect(r0, 6, 6)
+        # 左右箭头
+        bright = QColor(190, 220, 255) if self._dark else QColor(30, 80, 180)
+        self._tri(p, self._left.center().x(), cy, 7.0, 9.0, False,
+                  bright if self._hover == -1 else acc)
+        self._tri(p, self._right.center().x(), cy, 7.0, 9.0, True,
+                  bright if self._hover == 1 else acc)
+        fb, fs = self._f_big(), self._f_sml()
+        for i, (r, _code) in enumerate(self._hits):
+            cur = (i == 2)
+            p.setFont(fb if cur else fs)
+            p.setPen(acc if cur else dim)
+            p.drawText(r, Qt.AlignHCenter | Qt.AlignVCenter,
+                       self._window()[i][1])
+        p.end()
+
+
+MENU_SKINS = [
+    ("system", "跟随系统"),
+    ("frost", "磨砂玻璃"),
+    ("ink", "墨夜"),
+    ("deepsea", "深海"),
+    ("aurora", "极光"),
+    ("sakura", "樱粉"),
+    ("amber", "琥珀"),
+    ("jade", "青玉"),
+    ("carbon", "碳纤维"),
+    ("dusk", "暮光"),
+    ("neon", "霓虹"),
+]
+
+
+def qcolor_from_css(txt, alpha_mul=1.0):
+    """把样式表里那串 rgba(...) / #hex 变成 QColor（QColor 自己只认 #hex）"""
+    try:
+        m = re.match(r"\s*rgba?\(([^)]+)\)", str(txt))
+        if m:
+            parts = [x.strip() for x in m.group(1).split(",")]
+            r, g, b = [int(float(x)) for x in parts[:3]]
+            al = float(parts[3]) if len(parts) > 3 else 1.0
+            return QColor(r, g, b, max(0, min(255, int(al * 255 * float(alpha_mul)))))
+        c = QColor(str(txt))
+        if c.isValid():
+            return QColor(c.red(), c.green(), c.blue(),
+                          max(0, min(255, int(c.alpha() * float(alpha_mul)))))
+    except Exception:
+        pass
+    return QColor(126, 132, 144, 180)
+
+
+_MENU_CARD = None        # 每条卡片自己的底色（面板底图撤了，卡片得自己立住）
+_MENU_CARD_BD = None     # 卡片那一圈细边
+
+
+def menu_card_qcolor(alpha_mul=1.0):
+    """当前皮肤 → 卡片底色。没设过就按深色玻璃给个默认，保证不会画成"什么都没" """
+    c = _MENU_CARD
+    if c is None:
+        c = QColor(24, 27, 34, 200)
+    else:
+        c = QColor(c)
+    if alpha_mul != 1.0:
+        c.setAlpha(max(0, min(255, int(c.alpha() * float(alpha_mul)))))
+    return c
+
+
+def paint_menu_card(p, w, h, dark, alpha=None):
+    """菜单里自绘的那几条：先铺一块圆角小卡片当底。
+
+    面板底图已经撤掉了，每条自己就是一块浮在空中的小卡片：
+    上下各让出一点（上 2 下 3），跟样式表里 QMenu::item 的 5px 空档对上。
+    """
+    r = QRectF(2.0, 2.0, max(4.0, w - 4.0), max(4.0, h - 5.0))
+    p.setPen(Qt.NoPen)
+    p.setBrush(menu_card_qcolor())
+    p.drawRoundedRect(r, 9, 9)
+    bd = _MENU_CARD_BD
+    if bd is not None:
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(bd), 1.0))
+        p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), 9, 9)
+    return r
+
+
+_MENU_DARK = None        # None=跟随系统；True/False=按当前菜单皮肤定（浅色皮肤要黑字）
+
+
+def menu_is_dark():
+    """菜单里那些自绘小控件该用浅字还是深字：按当前皮肤来，不是死跟系统"""
+    if _MENU_DARK is not None:
+        return bool(_MENU_DARK)
+    try:
+        return bool(sys_is_dark())
+    except Exception:
+        return True
+
+
+def menu_skin_palette(key, alpha):
+    """菜单皮肤 → 一套颜色（背景可能是渐变串）。
+
+    透明度只改「面和线」，字色跟着皮肤走，保证黑底白字、白底黑字，不会糊成一片。
+    """
+    a = max(0.10, min(0.90, float(alpha)))
+    al = int(a * 255)
+    k = (key or "system")
+    if k == "system":
+        try:
+            k = "ink" if sys_is_dark() else "paper"
+        except Exception:
+            k = "ink"
+
+    def rgba(r, g, b, mul=1.0):
+        return "rgba(%d,%d,%d,%d)" % (r, g, b, max(0, min(255, int(al * mul))))
+
+    if k == "frost":
+        # 磨砂玻璃：烟灰色半透玻璃，上面一道冷白高光、四边一条白细线，
+        # 底子压得够深，浅字压在玻璃上照样清楚
+        return dict(
+            bg="qlineargradient(x1:0,y1:0,x2:0.35,y2:1,stop:0 %s,stop:0.55 %s,stop:1 %s)"
+               % (rgba(96, 110, 132, 0.92), rgba(58, 68, 84, 1.0), rgba(30, 36, 46, 1.0)),
+            bd=rgba(255, 255, 255, 0.46),
+            fg="#eef4fc",
+            sel_bg=rgba(126, 180, 255, 0.60),
+            sel_fg="#061321",
+            dis=rgba(158, 168, 182, 0.95),
+            sep=rgba(150, 166, 186, 0.45),
+        )
+    if k == "dusk":
+        return dict(
+            bg="qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 %s,stop:1 %s)"
+               % (rgba(70, 52, 78), rgba(34, 30, 46)),
+            bd=rgba(146, 116, 158), fg="#f0e7f4",
+            sel_bg=rgba(196, 146, 216, 0.85), sel_fg="#1b0f21",
+            dis=rgba(154, 142, 162, 0.9), sep=rgba(108, 88, 120, 0.8))
+    if k == "neon":
+        return dict(bg=rgba(12, 14, 18), bd=rgba(0, 214, 198), fg="#d8fffb",
+                    sel_bg=rgba(0, 230, 202, 0.80), sel_fg="#00120f",
+                    dis=rgba(112, 138, 138, 0.9), sep=rgba(0, 140, 132, 0.5))
+    if k == "deepsea":
+        return dict(bg=rgba(16, 40, 62), bd=rgba(60, 118, 166), fg="#dbeaf8",
+                    sel_bg=rgba(56, 154, 222, 0.90), sel_fg="#04121d",
+                    dis=rgba(120, 140, 158, 0.9), sep=rgba(60, 100, 132, 0.8))
+    if k == "aurora":
+        return dict(
+            bg="qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 %s,stop:1 %s)"
+               % (rgba(48, 28, 78), rgba(16, 52, 60)),
+            bd=rgba(118, 88, 180), fg="#eadff9",
+            sel_bg=rgba(154, 118, 236, 0.90), sel_fg="#120a24",
+            dis=rgba(140, 128, 158, 0.9), sep=rgba(96, 78, 140, 0.8))
+    if k == "sakura":
+        return dict(bg=rgba(60, 34, 44), bd=rgba(176, 108, 142), fg="#fbe7ef",
+                    sel_bg=rgba(242, 154, 190, 0.90), sel_fg="#2b1119",
+                    dis=rgba(150, 126, 136, 0.9), sep=rgba(126, 78, 98, 0.8))
+    if k == "amber":
+        return dict(bg=rgba(52, 38, 22), bd=rgba(170, 128, 72), fg="#f8ecd8",
+                    sel_bg=rgba(234, 172, 84, 0.92), sel_fg="#241503",
+                    dis=rgba(150, 132, 108, 0.9), sep=rgba(118, 88, 48, 0.8))
+    if k == "jade":
+        return dict(bg=rgba(20, 46, 42), bd=rgba(74, 142, 130), fg="#dcf2ec",
+                    sel_bg=rgba(74, 202, 176, 0.90), sel_fg="#04201b",
+                    dis=rgba(120, 140, 134, 0.9), sep=rgba(52, 96, 88, 0.8))
+    if k == "carbon":
+        return dict(bg=rgba(32, 32, 35), bd=rgba(94, 94, 100), fg="#e6e7ea",
+                    sel_bg=rgba(206, 208, 216, 0.92), sel_fg="#141416",
+                    dis=rgba(132, 132, 138, 0.9), sep=rgba(64, 64, 70, 0.85))
+    # 墨夜 / system 深色
+    return dict(bg=rgba(18, 19, 23), bd=rgba(92, 97, 108), fg="#e9ecf4",
+                sel_bg=rgba(34, 224, 114, 0.72), sel_fg="#06130b",
+                dis=rgba(150, 156, 170, 0.85), sep=rgba(110, 116, 130, 0.8))
+
+
+def menu_skin_tint(key):
+    """菜单皮肤的主色（给菜单里那块人物图铺底，别让它是一块死黑）"""
+    k = (key or "system")
+    if k == "system":
+        try:
+            k = "ink" if sys_is_dark() else "ink"
+        except Exception:
+            k = "ink"
+    tab = {
+        "ink": (26, 28, 33), "frost": (46, 54, 68), "deepsea": (16, 34, 52),
+        "aurora": (30, 22, 48), "sakura": (42, 26, 34), "amber": (34, 28, 20),
+        "jade": (18, 34, 32), "carbon": (26, 26, 28), "dusk": (36, 30, 40),
+        "neon": (12, 13, 16),
+    }
+    r, g, b = tab.get(k, tab["ink"])
+    return QColor(r, g, b)
+
+
+class MenuWallItem(QWidget):
+    """一级菜单第二行：背景墙。
+
+    左边 ◀ 右边 ▶ 换主题（两头环绕，转到「关」就是不用背景墙），
+    中间那块按住左右拖＝墙的透明度（10%～90%，松手才存）。
+    整条钉在名字下面，不参与拖动排序，免得一拖就找不着。
+    """
+
+    theme_changed = Signal(str)          # 换到哪个主题（""＝关）
+    alpha_preview = Signal(float)        # 拖的时候：只画，不存
+    alpha_done = Signal(float)           # 松手：这次存下来
+
+    _H = 32
+    A_MIN = 0.10
+    A_MAX = 0.90
+
+    def __init__(self, themes=None, current="", alpha=0.8, parent=None,
+                 off_label="不用背景墙"):
+        super().__init__(parent)
+        # themes: [(key, label)]，off_label 给了就在末尾补一条「关」（菜单皮肤不要这一条）
+        self.themes = list(themes or [("snow", "雪花")])
+        if off_label:
+            self.themes = self.themes + [("", off_label)]
+        self._idx = 0
+        for i, (k, _l) in enumerate(self.themes):
+            if k == (current or ""):
+                self._idx = i
+                break
+        self.alpha = max(self.A_MIN, min(self.A_MAX, float(alpha or 0.8)))
+        self.fixed = True                # DragMenu 认这个标记：不许拖
+        self._hover = 0                  # -1 左箭头 / 1 右箭头 / 2 中间 / 0 无
+        self._left = QRectF()
+        self._right = QRectF()
+        self._mid = QRectF()
+        self._track = QRectF()
+        self._drag = False
+        self._dark = menu_is_dark()
+        self.setFixedHeight(self._H)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        f = self.font()
+        f.setPointSizeF(8.6)
+        self.setFont(f)
+        self._phase = 0.0
+        self._tm = QTimer(self)
+        self._tm.setInterval(60)
+        self._tm.timeout.connect(self._tick)
+        self._tm.start()
+
+    # ---- 现在的主题 ----
+    def current_key(self):
+        return self.themes[self._idx][0]
+
+    def set_current(self, key):
+        for i, (k, _l) in enumerate(self.themes):
+            if k == (key or ""):
+                self._idx = i
+                self.update()
+                return
+
+    def set_alpha(self, v, save=False):
+        v = max(self.A_MIN, min(self.A_MAX, float(v)))
+        if abs(v - self.alpha) < 0.001:
+            return
+        self.alpha = v
+        self.update()
+        self.alpha_preview.emit(v)
+        if save:
+            self.alpha_done.emit(v)
+
+    # ---- 量尺寸：箭头、中间、滑轨在哪儿（画和点都用这一份）----
+    def _measure(self):
+        w, h = self.width(), self._H
+        aw = 22.0
+        self._left = QRectF(4, 0, aw, h)
+        self._right = QRectF(w - aw - 4, 0, aw, h)
+        self._mid = QRectF(self._left.right() + 2, 0, max(10.0, self._right.left() - self._left.right() - 4), h)
+        self._track = QRectF(self._mid.left() + 8, h - 8.0, max(10.0, self._mid.width() - 16), 4.0)
+        return self._mid
+
+    def sizeHint(self):
+        return QSize(300, self._H)
+
+    def _tick(self):
+        self._phase = (self._phase + 0.02) % 1.0
+        if self._hover == 2 or self._drag:
+            self.update()
+
+    # ---- 鼠标 ----
+    def enterEvent(self, _e):
+        self.update()
+
+    def leaveEvent(self, _e):
+        self._hover = 0
+        self.update()
+
+    def mousePressEvent(self, e):
+        if e.button() != Qt.LeftButton:
+            return
+        self._measure()
+        p = e.position()
+        if self._mid.contains(p):
+            self._drag = True
+            self._set_by_x(p.x(), save=False)
+            return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        self._measure()
+        p = e.position()
+        if self._drag:
+            self._set_by_x(p.x(), save=False)
+            return
+        if self._left.contains(p):
+            hv = -1
+        elif self._right.contains(p):
+            hv = 1
+        elif self._mid.contains(p):
+            hv = 2
+        else:
+            hv = 0
+        if hv != self._hover:
+            self._hover = hv
+            self.update()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() != Qt.LeftButton:
+            return
+        self._measure()
+        p = e.position()
+        if self._drag:
+            self._drag = False
+            self.alpha_done.emit(self.alpha)
+            return
+        if self._left.contains(p):
+            self._step(-1)
+            return
+        if self._right.contains(p):
+            self._step(1)
+            return
+
+    def _set_by_x(self, x, save=False):
+        t = self._track
+        k = (x - t.left()) / max(1.0, t.width())
+        self.set_alpha(self.A_MIN + (self.A_MAX - self.A_MIN) * max(0.0, min(1.0, k)), save=save)
+
+    def _step(self, d):
+        n = len(self.themes)
+        self._idx = (self._idx + (1 if d > 0 else -1)) % n
+        self.update()
+        self.theme_changed.emit(self.themes[self._idx][0])
+
+    # ---- 画 ----
+    def _tri(self, p, cx, cy, w, h, right, col):
+        path = QPainterPath()
+        if right:
+            path.moveTo(cx - w / 2, cy - h / 2)
+            path.lineTo(cx + w / 2, cy)
+            path.lineTo(cx - w / 2, cy + h / 2)
+        else:
+            path.moveTo(cx + w / 2, cy - h / 2)
+            path.lineTo(cx - w / 2, cy)
+            path.lineTo(cx + w / 2, cy + h / 2)
+        path.closeSubpath()
+        p.setPen(Qt.NoPen)
+        p.setBrush(col)
+        p.drawPath(path)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        self._measure()
+        dark = self._dark
+        acc = QColor(150, 196, 255) if dark else QColor(46, 96, 196)
+        dim = QColor(126, 133, 146) if dark else QColor(122, 126, 138)
+        bright = QColor(196, 224, 255) if dark else QColor(30, 80, 180)
+        key, label = self.themes[self._idx]
+        on = bool(key)
+
+        # 面板底图撤掉后：这一条自己也要有一块浮动卡片，不然字和滑轨是"飘"的
+        paint_menu_card(p, self.width(), self._H, dark)
+
+        # 中间：淡淡的底 + 主题名 + 右边百分比 + 底下一条滑轨
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(120, 170, 255, 26) if dark else QColor(80, 130, 230, 22))
+        p.drawRoundedRect(self._mid.adjusted(1, 2, -1, -1), 7, 7)
+
+        f = QFont(self.font())
+        f.setPointSizeF(9.0)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(acc if on else dim)
+        p.drawText(QRectF(self._mid.left() + 8, 1, self._mid.width() - 46, 18),
+                   Qt.AlignHCenter | Qt.AlignVCenter, label)
+
+        fs = QFont(self.font())
+        fs.setPointSizeF(7.6)
+        p.setFont(fs)
+        p.setPen(dim)
+        p.drawText(QRectF(self._mid.right() - 40, 1, 34, 18),
+                   Qt.AlignHCenter | Qt.AlignVCenter, "%d%%" % int(round(self.alpha * 100)))
+
+        # 滑轨：底灰 + 已选段 + 圆钮（中间悬停时微微发亮，像跑马灯）
+        t = self._track
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(90, 98, 112) if dark else QColor(196, 200, 208))
+        p.drawRoundedRect(t, 2, 2)
+        kx = t.left() + t.width() * ((self.alpha - self.A_MIN) / (self.A_MAX - self.A_MIN))
+        if on:
+            p.setBrush(QColor(120, 178, 255, 210))
+            p.drawRoundedRect(QRectF(t.left(), t.top(), max(2.0, kx - t.left()), t.height()), 2, 2)
+        glow = 40 + int(50 * abs(math.sin(self._phase * math.pi * 2)))
+        p.setBrush(QColor(170, 210, 255, glow) if (self._hover == 2 or self._drag) else QColor(0, 0, 0, 0))
+        p.drawEllipse(QPointF(kx, t.center().y()), 6.6, 6.6)
+        p.setBrush(bright if (self._hover == 2 or self._drag) else (acc if on else dim))
+        p.drawEllipse(QPointF(kx, t.center().y()), 4.4, 4.4)
+
+        # 左右箭头
+        cy = 11.0
+        self._tri(p, self._left.center().x(), cy, 7.0, 9.0, False,
+                  bright if self._hover == -1 else acc)
+        self._tri(p, self._right.center().x(), cy, 7.0, 9.0, True,
+                  bright if self._hover == 1 else acc)
+        p.end()
+
+
+class MenuPortraitItem(QWidget):
+    """菜单里那一行「她自己的图」＝造型切换器。
+
+    中间那张最大（当前造型），左右各 60%，最外各 30%；点旁边的小图就换成它，
+    中间那张按住左右拖＝搬整张菜单，滚滚轮＝这张行放大看特写（只看头脸）。
+    """
+
+    _H = 112
+    _cache = {}          # {(路径, mtime, 宽, 高, 倍数): QPixmap}
+    _SCALES = ((-2, 0.30), (-1, 0.60), (0, 1.0), (1, 0.60), (2, 0.30))
+
+    def __init__(self, path=None, parent=None, tint=None, zoom=None, zoom_cb=None,
+                 chars=None, cur="", char_cb=None, folder_cb=None):
+        super().__init__(parent)
+        self.tint = QColor(tint) if tint is not None else None
+        self.path = str(path) if path else ""
+        try:
+            self.zoom = max(0.7, min(3.0, float(zoom if zoom is not None else 1.0)))
+        except Exception:
+            self.zoom = 1.0
+        self.zoom_cb = zoom_cb            # 滚完通知外面把倍数存进配置
+        self.chars = list(chars or [])    # 形象库里的名字：五张图围着中间转
+        self.cur = str(cur or "")
+        self.char_cb = char_cb            # 换形象：外面真去换，换完回调 set_char
+        self.folder_cb = folder_cb        # 左下角那个小文件夹：点一下开形象目录
+        self._hover_dir = False           # 鼠标压在左下角那块上
+        self._hover_off = None            # 鼠标压在哪一张上（-2..2）
+        self.fixed = True                 # 跟名字、背景墙那行一样：不许拖
+        self.setFixedHeight(self._H)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setCursor(Qt.ArrowCursor)
+        self._dark = menu_is_dark()
+        self._gp = None                   # 按下去的全局坐标（判断是点在拖还是点一下）
+        self._moved = False
+        self._refresh_tip()
+
+    def _refresh_tip(self):
+        who = self.cur or "现在的形象"
+        self.setToolTip("%s（一共 %d 个造型）\n"
+                        "点中间旁边那两张小图：换上一个／下一个造型\n"
+                        "停在图上滚滚轮：这张放大看特写（现在 %d%%）\n"
+                        "按住中间那张左右拖：整张菜单跟着手走\n"
+                        "点这张图左下角的小文件夹：直接开形象目录（%d 个造型都在这儿）"
+                        % (who, max(1, len(self.chars)), int(round(self.zoom * 100)),
+                           max(1, len(self.chars))))
+
+    # ---- 五张图各自的框：中间最大，旁边 60%，最外 30%（画和点共用这一份）----
+    def _slots(self):
+        w, h = self.width(), self._H
+        r = QRectF(2, 2, w - 4, h - 5)
+        mid_w = min(r.width() * 0.38, 122.0)
+        mid_h = r.height() - 4
+        cx, cy = r.center().x(), r.center().y()
+        dx1 = mid_w * 0.66
+        dx2 = mid_w * 1.12
+        out = []
+        for off, k in self._SCALES:
+            sw, sh = mid_w * k, mid_h * k
+            dx = 0.0 if off == 0 else (dx1 if abs(off) == 1 else dx2)
+            x = cx + (dx if off > 0 else -dx) - sw / 2
+            out.append((off, QRectF(x, cy - sh / 2, sw, sh)))
+        return r, out
+
+    def _dir_rect(self):
+        """这张图左下角那块：点一下＝打开形象目录（存放造型的地方）"""
+        w, h = self.width(), self._H
+        r = QRectF(2, 2, w - 4, h - 5)
+        bw, bh = 26.0, 20.0
+        return QRectF(r.left() + 6, r.bottom() - bh - 5, bw, bh)
+
+    def _over_dir(self, pos):
+        return bool(self.folder_cb) and self._dir_rect().contains(pos)
+
+    def _open_dir(self):
+        cb = self.folder_cb
+        if cb is None:
+            return
+        try:
+            cb()
+        except Exception:
+            pass
+
+    def _over_slot(self, pos):
+        _r, slots = self._slots()
+        for off in (0, -1, 1, -2, 2):
+            for o, rc in slots:
+                if o == off and rc.contains(pos):
+                    return off
+        return None
+
+    def _step_char(self, delta):
+        cb = self.char_cb
+        if cb is None:
+            return
+        try:
+            cb(int(delta))
+        except Exception:
+            pass
+
+    def set_char(self, path, name):
+        """换完造型：换成新图、底下的名字跟着写新名字"""
+        self.path = str(path or "")
+        self.cur = str(name or "")
+        self._refresh_tip()
+        self.update()
+
+    def _idx(self):
+        try:
+            return self.chars.index(self.cur)
+        except Exception:
+            return 0
+
+    def _name_at(self, off):
+        if not self.chars:
+            return self.cur
+        return self.chars[(self._idx() + off) % len(self.chars)]
+
+    # ---- 每张图的小封面：按需读一次，裁出头顶那一段，缓存住 ----
+    def _pix_for(self, name, w, h):
+        if w < 6 or h < 6:
+            return None
+        try:
+            path = str(CHAR_LIB / name / "character.png") if name else self.path
+        except Exception:
+            path = self.path
+        if not path or not os.path.exists(path):
+            return None
+        try:
+            key = (path, round(os.path.getmtime(path), 1), int(w), int(h), round(self.zoom, 2))
+            hit = self._cache.get(key)
+            if hit is not None:
+                return hit
+            pm = QPixmap(path)
+            if pm.isNull():
+                return None
+            # 滚轮变焦＝数字变焦：格子不变大，只看她更近一点的脸
+            k = 2.30 * (1.0 + (self.zoom - 1.0) * 0.35)
+            scaled = pm.scaledToHeight(max(8, int(h * k)), Qt.SmoothTransformation)
+            y0 = max(0, min(int(scaled.height() * 0.02), scaled.height() - int(h)))
+            ch = min(int(h), scaled.height() - y0)
+            if scaled.width() > w:
+                x0 = int((scaled.width() - w) / 2)
+                crop = scaled.copy(x0, y0, int(w), ch)
+            else:
+                x0 = int((w - scaled.width()) / 2)
+                crop = scaled.copy(0, y0, scaled.width(), ch)
+            if len(self._cache) > 60:
+                self._cache.clear()
+            self._cache[key] = crop
+            return crop
+        except Exception:
+            return None
+
+    def enterEvent(self, _e):
+        self.update()
+
+    def leaveEvent(self, _e):
+        if self._hover_off is not None or self._hover_dir:
+            self._hover_off = None
+            self._hover_dir = False
+            self.setCursor(Qt.ArrowCursor)
+            self.update()
+
+    def wheelEvent(self, e):
+        """停在这行上滚滚轮：把图放大看特写（倍数记进配置，下次右键照样）"""
+        d = int(e.angleDelta().y() or 0)
+        if not d:
+            e.ignore()
+            return
+        old = self.zoom
+        self.zoom = max(0.7, min(3.0, self.zoom * (1.12 if d > 0 else (1.0 / 1.12))))
+        if abs(self.zoom - old) > 1e-4:
+            self._refresh_tip()
+            self.update()
+            cb = self.zoom_cb
+            if cb is not None:
+                try:
+                    cb(self.zoom)
+                except Exception:
+                    pass
+        e.accept()
+
+    # ---- 这张行兼当「菜单的抓手」：按中间那张拖，整张菜单跟着鼠标走 ----
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            if self._over_dir(e.position()):      # 左下角小文件夹：开目录
+                self._open_dir()
+                e.accept()
+                return
+            off = self._over_slot(e.position())
+            if off:                        # 点旁边的小图：换造型，别当抓手
+                self._step_char(off)
+                e.accept()
+                return
+            self._gp = e.globalPosition().toPoint()
+            self._moved = False
+            self.setCursor(Qt.SizeAllCursor)
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if not e.buttons():
+            hd = self._over_dir(e.position())
+            if hd != self._hover_dir:
+                self._hover_dir = hd
+                self.update()
+            if hd:
+                self._hover_off = None
+                self.setCursor(Qt.PointingHandCursor)
+            else:
+                off = self._over_slot(e.position())
+                if off != self._hover_off:
+                    self._hover_off = off
+                    self.setCursor(Qt.PointingHandCursor if off else Qt.ArrowCursor)
+                    self.update()
+        if (e.buttons() & Qt.LeftButton) and self._gp is not None:
+            gp = e.globalPosition().toPoint()
+            m = self._owner_menu()
+            if not self._moved and (gp - self._gp).manhattanLength() > 4:
+                self._moved = True
+                if hasattr(m, "begin_move"):
+                    m.begin_move(self._gp)
+            if self._moved and hasattr(m, "drag_move_to"):
+                m.drag_move_to(gp)
+                return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        m = self._owner_menu()
+        if self._moved and hasattr(m, "end_move"):
+            m.end_move()
+        self._moved = False
+        self._gp = None
+        self.setCursor(Qt.PointingHandCursor if self._hover_off else Qt.ArrowCursor)
+        super().mouseReleaseEvent(e)
+
+    def _owner_menu(self):
+        par = self.parentWidget()
+        while par is not None and not isinstance(par, QMenu):
+            par = par.parentWidget()
+        return par if isinstance(par, QMenu) else None
+
+    def sizeHint(self):
+        return QSize(240, self._H)
+
+    def minimumSizeHint(self):
+        return QSize(120, self._H)
+
+    # ---- 画：五张一排，中间大、两边小，底下一行小字写现在是谁 ----
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        w, h = self.width(), self._H
+        r, slots = self._slots()
+        bgc = self.tint if self.tint is not None else menu_card_qcolor()
+        card = QPainterPath()
+        card.addRoundedRect(r, 9, 9)
+        p.save()
+        p.setClipPath(card)
+        p.fillRect(r, bgc)
+        # 远的先画，中间那张压在最上面
+        for off, rc in sorted(slots, key=lambda t: -abs(t[0])):
+            k = abs(off)
+            rad = 10.0 - 2.0 * k
+            clip = QPainterPath()
+            clip.addRoundedRect(rc.adjusted(0, 0, 0, 0), rad, rad)
+            p.save()
+            p.setClipPath(clip, Qt.IntersectClip)
+            p.fillRect(rc, QColor(bgc.red(), bgc.green(), bgc.blue(), 255))
+            nm = self._name_at(off)
+            pm = self._pix_for(nm, rc.width(), rc.height())
+            if pm is not None:
+                p.drawPixmap(int(rc.left() + (rc.width() - pm.width()) / 2),
+                             int(rc.top() + (rc.height() - pm.height()) / 2), pm)
+            else:
+                p.setPen(QColor(126, 133, 146, 180))
+                f = QFont(self.font())
+                f.setPointSizeF(7.0)
+                p.setFont(f)
+                p.drawText(rc, Qt.AlignCenter, "无图")
+            if k:                                   # 两侧压一层暗，让中间跳出来
+                dim = 82 if k == 1 else 112
+                p.fillRect(rc, QColor(8, 10, 16, dim))
+            hl = (self._hover_off == off)
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(150, 196, 255, 235 if hl else (70 if k else 120)),
+                          1.6 if hl else 1.0))
+            p.drawRoundedRect(rc.adjusted(0.6, 0.6, -0.6, -0.6), rad, rad)
+            p.restore()
+        # 最外两张上各挂一颗小箭头：还有更多
+        for sgn, x in ((-1, r.left() + 7.0), (1, r.right() - 7.0)):
+            cy = r.center().y()
+            pen = QPen(QColor(228, 238, 255, 225), 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawLine(QPointF(x - 2.4 * sgn, cy - 4.6), QPointF(x + 2.0 * sgn, cy))
+            p.drawLine(QPointF(x + 2.0 * sgn, cy), QPointF(x - 2.4 * sgn, cy + 4.6))
+        # 底边渐隐：图轻轻化进菜单底色
+        g = QLinearGradient(QPointF(r.left(), r.bottom() - r.height() * 0.16),
+                            QPointF(r.left(), r.bottom()))
+        g.setColorAt(0.0, QColor(bgc.red(), bgc.green(), bgc.blue(), 0))
+        g.setColorAt(1.0, QColor(bgc.red(), bgc.green(), bgc.blue(), 175))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(g))
+        p.drawRect(QRectF(r.left(), r.bottom() - r.height() * 0.16, r.width(), r.height() * 0.16))
+        # 现在是谁：第几个 / 一共几个
+        if self.cur:
+            cf = QFont(self.font())
+            cf.setPointSizeF(7.6)
+            p.setFont(cf)
+            fm = QFontMetricsF(cf)
+            txt = "%s  %d/%d" % (self.cur, self._idx() + 1, max(1, len(self.chars))) \
+                if self.chars else self.cur
+            tw = fm.horizontalAdvance(txt) + 6
+            box = QRectF(r.center().x() - tw / 2 - 9, r.bottom() - fm.height() - 8,
+                         tw + 18, fm.height() + 4)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(10, 13, 20, 175) if self._dark else QColor(255, 255, 255, 195))
+            p.drawRoundedRect(box, box.height() / 2, box.height() / 2)
+            p.setPen(QColor(226, 236, 255, 240) if self._dark else QColor(28, 42, 70, 235))
+            p.drawText(box, Qt.AlignCenter, txt)
+        # 左下角那个小文件夹：点一下＝开形象目录（造型都存那儿）
+        if self.folder_cb:
+            dr = self._dir_rect()
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(10, 13, 20, 168) if self._dark else QColor(255, 255, 255, 200))
+            p.drawRoundedRect(dr, 6, 6)
+            if self._hover_dir:
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(QColor(150, 196, 255, 230), 1.3))
+                p.drawRoundedRect(dr.adjusted(0.4, 0.4, -0.4, -0.4), 6, 6)
+            ic = (QColor(168, 208, 255, 250) if self._hover_dir else QColor(150, 196, 255, 195)) \
+                if self._dark else (QColor(52, 104, 190, 245) if self._hover_dir
+                                    else QColor(70, 120, 200, 195))
+            p.setPen(QPen(ic, 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.setBrush(Qt.NoBrush)
+            fx, fy = dr.left() + 6.0, dr.top() + 5.0
+            fw, fh = dr.width() - 12.0, dr.height() - 10.0
+            tabw = fw * 0.42
+            p.drawRoundedRect(QRectF(fx, fy + 3.4, fw, fh - 3.4), 1.8, 1.8)
+            p.drawLine(QPointF(fx + 0.8, fy + 3.4), QPointF(fx + 0.8, fy + 2.0))
+            p.drawLine(QPointF(fx + 0.8, fy + 2.0), QPointF(fx + tabw, fy + 2.0))
+            p.drawLine(QPointF(fx + tabw, fy + 2.0), QPointF(fx + tabw + 1.8, fy + 3.4))
+        p.restore()
+        # 卡片细边
+        p.setPen(QPen(QColor(120, 170, 255, 70) if self._dark else QColor(90, 130, 210, 70), 1.0))
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(r, 9, 9)
+        p.end()
+
+
+class DragMenu(QMenu):
+    """可以拖着排序的菜单：按住某一项上下拖，拖到谁身上就跟谁换位置，
+    松手就把这一层的顺序存进配置（menu_order），下次右键照新顺序排。
+
+    只在菜单自己这一层动手，子菜单各自管各自的顺序。
+    """
+
+    orderChanged = Signal(str, list)      # (菜单路径, 新顺序的 key 列表)
+    shown = Signal()                      # 弹出来了（用来放「怎么拖」的演示）
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._press_pos = None
+        self._press_gpos = None
+        self._drag_act = None
+        self._dragging = False
+        self._moving = False              # 正在搬整张菜单（不是搬某一项）
+        self._move_off = None
+        self._popup_pos = None            # 松手要弹回的那个原位
+        self._back_anim = None
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if not isinstance(self.parentWidget(), DragMenu):
+            self._popup_pos = QPoint(self.pos())
+        self._moving = False
+        self._move_off = None
+        try:
+            self.shown.emit()
+        except Exception:
+            pass
+
+    # ---- 整张菜单跟着手走（左右也能拖） ----
+    def _clamp_pos(self, p):
+        """别让菜单被拖到屏幕外面去"""
+        scr = self.screen() or QApplication.primaryScreen()
+        if scr is None:
+            return p
+        g = scr.availableGeometry()
+        x = max(g.left() - 6, min(p.x(), g.right() - self.width() + 6))
+        y = max(g.top(), min(p.y(), g.bottom() - 24))
+        return QPoint(x, y)
+
+    def begin_move(self, gp):
+        self._moving = True
+        self._move_off = gp - self.pos()
+        self.setCursor(Qt.SizeAllCursor)
+
+    def drag_move_to(self, gp):
+        if self._moving and self._move_off is not None:
+            self.move(self._clamp_pos(gp - self._move_off))
+
+    def end_move(self):
+        if not self._moving:
+            return
+        self._moving = False
+        self._move_off = None
+        self.unsetCursor()
+        self.snap_back()
+
+    def snap_back(self):
+        """松手弹回原位：拖的时候跟着手走，一放手就自己滑回原来弹出的地方。
+        拖出去太远（离原位超过半屏）就不弹了，免得看着像飞回来。"""
+        if self._popup_pos is None:
+            return
+        cur = QPoint(self.pos())
+        if cur == self._popup_pos:
+            return
+        if (cur - self._popup_pos).manhattanLength() > 900:
+            self.move(self._popup_pos)
+            return
+        try:
+            if self._back_anim is not None:
+                self._back_anim.stop()
+            self._back_anim = QPropertyAnimation(self, b"pos", self)
+            self._back_anim.setDuration(200)
+            self._back_anim.setStartValue(cur)
+            self._back_anim.setEndValue(self._popup_pos)
+            self._back_anim.setEasingCurve(QEasingCurve.OutCubic)
+            self._back_anim.start()
+        except Exception:
+            self.move(self._popup_pos)
+
+    # ---- 身份：一路往上的标题拼成路径，用来存/取顺序 ----
+    def key_path(self):
+        parts = []
+        m = self
+        guard = 0
+        while isinstance(m, DragMenu) and guard < 12:
+            guard += 1
+            k = str(m.property("mkey") or "").strip()
+            if k:
+                parts.append(k)
+            par = m.parentWidget()
+            m = par if isinstance(par, DragMenu) else None
+        return "/".join(reversed(parts))
+
+    def _movable(self):
+        return [a for a in self.actions() if not a.isSeparator()]
+
+    @staticmethod
+    def _locked(action):
+        """这条不许拖：版本那条是固定的（发现新版会变 ▲ 跑马灯，位置不能动）"""
+        if action is None:
+            return False
+        try:
+            if bool(action.property("fixed")):
+                return True
+            w = action.defaultWidget() if isinstance(action, QWidgetAction) else None
+            if w is not None and bool(getattr(w, "fixed", False)):
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _keys(self):
+        return [str(a.property("mkey") or a.text() or "") for a in self._movable()
+                if not self._locked(a)]
+
+    # ---- 拖动排序 ----
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._press_pos = e.position().toPoint()
+            self._press_gpos = e.globalPosition().toPoint()
+            act = self.actionAt(self._press_pos)
+            movable = (act is not None and not act.isSeparator() and not self._locked(act))
+            self._drag_act = act if movable else None
+            self._dragging = False
+            self._moving = False
+        super().mousePressEvent(e)
+
+    def _act_at_y(self, y):
+        """按纵坐标找这一行（横向拖出去了也还算在这一行上）"""
+        for a in self.actions():
+            r = self.actionGeometry(a)
+            if r.top() <= y <= r.bottom():
+                return a
+        return None
+
+    def mouseMoveEvent(self, e):
+        if e.buttons() & Qt.LeftButton:
+            p = e.position().toPoint()
+            gp = e.globalPosition().toPoint()
+            # 按在空白/分隔线上拖 = 搬整张菜单，鼠标往左往右它都跟
+            if self._drag_act is None and not self._dragging:
+                if not self._moving and self._press_gpos is not None \
+                        and (gp - self._press_gpos).manhattanLength() > 4:
+                    self.begin_move(self._press_gpos)
+                if self._moving:
+                    self.drag_move_to(gp)
+                    return
+            if self._drag_act is not None:
+                if not self._dragging and self._press_pos is not None \
+                        and (p - self._press_pos).manhattanLength() > 8:
+                    self._dragging = True
+                    self.setCursor(Qt.ClosedHandCursor)
+                if self._dragging:
+                    tgt = self._act_at_y(p.y())          # 只看上下，左右甩也不脱手
+                    if (tgt is not None and tgt is not self._drag_act
+                            and not tgt.isSeparator() and not self._locked(tgt)):
+                        self.removeAction(self._drag_act)
+                        self.insertAction(tgt, self._drag_act)
+                    self.update()
+                    return              # 拖的时候别让 Qt 顺手去展开子菜单
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if self._moving:
+            self.end_move()
+            self._press_pos = None
+            self._press_gpos = None
+            e.accept()
+            return                  # 搬完这一下不当成"点了这一项"
+        if self._dragging:
+            self._dragging = False
+            self.unsetCursor()
+            self._drag_act = None
+            self._press_pos = None
+            e.accept()
+            try:
+                self.orderChanged.emit(self.key_path(), self._keys())
+            except Exception:
+                pass
+            return                  # 拖完这一下不当成"点了这一项"
+        self._drag_act = None
+        self._press_pos = None
+        self._press_gpos = None
+        super().mouseReleaseEvent(e)
+
+    def apply_order(self, order):
+        """按存下来的顺序重排这一层（分隔线、锁定项原地不动）"""
+        order = [str(x) for x in (order or [])]
+        if not order:
+            return
+        acts = list(self.actions())
+        mov = [a for a in acts if not a.isSeparator() and not self._locked(a)]
+        if not mov:
+            return
+        rank = {k: i for i, k in enumerate(order)}
+        ordered = sorted(mov, key=lambda a: rank.get(str(a.property("mkey") or a.text() or ""), 9999))
+        if [id(x) for x in ordered] == [id(x) for x in mov]:
+            return                  # 已经一样，不用动
+        it = iter(ordered)
+        seq = []
+        for a in acts:
+            if a.isSeparator() or self._locked(a):
+                seq.append(a)       # 分隔线和「版本」这种固定项不参与换位
+            else:
+                seq.append(next(it))
+        for a in acts:
+            self.removeAction(a)
+        for a in seq:
+            self.addAction(a)
+
+
+class MenuSwitchItem(QWidget):
+    """菜单里的「开关」条目：开着的时候边框跑马灯 + 左边实心圆点，关着就灰掉。
+
+    点一下立刻翻转（不等外面的逻辑跑完），状态由外面回填。
+    """
+
+    toggled = Signal(bool)
+
+    _H = 27
+
+    def __init__(self, text="", on=True, parent=None):
+        super().__init__(parent)
+        self.text = text
+        self._on = bool(on)
+        self.state_text = ""      # 非空就替掉「开 / 关」两个字（切的过程中写「起…」）
+        self.center_text = False  # True = 这几个字在这条里居中（右边照样留着「开 / 关」）
+        self._hover = False
+        self._phase = 0.0
+        self._dark = menu_is_dark()
+        self._tm = QTimer(self)
+        self._tm.setInterval(40)
+        self._tm.timeout.connect(self._tick)
+        self.setFixedHeight(self._H)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        f = self.font()
+        f.setPointSizeF(8.8)
+        self.setFont(f)
+        self.setMinimumWidth(self.fontMetrics().horizontalAdvance(text) + 64)
+        self._sync_timer()
+
+    def set_on(self, on):
+        """外面把真实状态回填回来（比如开关被别处改了）"""
+        on = bool(on)
+        if on == self._on:
+            return
+        self._on = on
+        self._sync_timer()
+        self.update()
+
+    def _sync_timer(self):
+        if self._on and not self._tm.isActive():
+            self._tm.start()
+        elif not self._on and self._tm.isActive():
+            self._tm.stop()
+            self._phase = 0.0
+
+    def set_text(self, txt):
+        """改左边那几个字（比如把「本地」写成「本地（ollama）」），宽度跟着重算"""
+        txt = str(txt or "")
+        if txt == self.text:
+            return
+        self.text = txt
+        self.setMinimumWidth(self.fontMetrics().horizontalAdvance(txt) + 64)
+        self.update()
+
+    def set_state_text(self, txt, warn=False):
+        """切到一半的时候把右边的「开 / 关」换成「起…」「关…」，切完再换回来；
+        warn=True 用琥珀色（「确认？」这种要先问一句的）"""
+        txt = str(txt or "")
+        if txt == self.state_text and bool(warn) == bool(getattr(self, "_state_warn", False)):
+            return
+        self.state_text = txt
+        self._state_warn = bool(warn)
+        self.update()
+
+    def _tick(self):
+        self._phase = (self._phase + 0.018) % 1.0
+        self.update()
+
+    def sizeHint(self):
+        fm = self.fontMetrics()
+        return QSize(max(self.minimumWidth(), fm.horizontalAdvance(self.text) + 64), self._H)
+
+    def enterEvent(self, _e):
+        self._hover = True
+        self.update()
+
+    def leaveEvent(self, _e):
+        self._hover = False
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self._on = not self._on          # 立刻翻转，不等业务层
+            self._sync_timer()
+            self.update()
+            self.toggled.emit(self._on)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        r = QRectF(self.rect()).adjusted(3.5, 2.0, -3.5, -2.0)
+        r = paint_menu_card(p, self.width(), self.height(), self._dark).adjusted(1.5, 1.5, -1.5, -1.5)
+        if self._hover:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 255, 255, 20) if self._dark else QColor(60, 50, 80, 26))
+            p.drawRoundedRect(r, 7, 7)
+        # 不打勾、不画圆点：开没开一眼看边框跑马灯和右边那个「开 / 关」
+        # 文字
+        col = ((QColor(228, 232, 238) if self._on else QColor(150, 156, 168)) if self._dark
+               else (QColor(40, 44, 54) if self._on else QColor(140, 136, 150)))
+        p.setPen(col)
+        p.setFont(self.font())
+        if self.center_text:
+            p.drawText(r.adjusted(0, 0, 0, 0), Qt.AlignHCenter | Qt.AlignVCenter, self.text)
+        else:
+            p.drawText(r.adjusted(19, 0, -40, 0), Qt.AlignLeft | Qt.AlignVCenter, self.text)
+        # 右边「开 / 关」（切的过程中可以换成「起…」「关…」，防误触时是琥珀色「确认？」）
+        tag = self.state_text or ("开" if self._on else "关")
+        if self.state_text and getattr(self, "_state_warn", False):
+            p.setPen(QColor(255, 186, 96))
+        else:
+            p.setPen(QColor(122, 172, 255) if self._on else col)
+        p.drawText(r.adjusted(0, 0, -10, 0), Qt.AlignRight | Qt.AlignVCenter, tag)
+        # 开着才有跑马灯
+        if self._on:
+            c = r.center()
+            head = QColor(150, 200, 255, 245) if self._dark else QColor(52, 104, 214, 235)
+            mid = QColor(122, 172, 255, 170) if self._dark else QColor(66, 124, 226, 165)
+            soft = QColor(170, 215, 255, 190) if self._dark else QColor(96, 148, 236, 185)
+            g = QConicalGradient(c, -(self._phase * 360.0))
+            g.setColorAt(0.00, head)
+            g.setColorAt(0.10, mid)
+            g.setColorAt(0.22, QColor(mid.red(), mid.green(), mid.blue(), 0))
+            g.setColorAt(0.76, QColor(mid.red(), mid.green(), mid.blue(), 0))
+            g.setColorAt(0.90, soft)
+            g.setColorAt(1.00, head)
+            p.save()
+            p.setOpacity(0.32)
+            pen = QPen(QBrush(g), 5.0)
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(r, 7, 7)
+            p.restore()
+            pen = QPen(QBrush(g), 2.0)
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(r, 7, 7)
+        p.end()
+
+
+class MenuDualSwitchItem(QWidget):
+    """一级菜单里一条「一半一半」的双开关：左半边「本地」，右半边「OLLAMA」。
+
+    两半各点各的、各显示各的「开 / 关」（互不干扰：点本地只管本机大脑，
+    点 OLLAMA 只管 ollama），开着的那一半单独跑马灯。
+    """
+
+    toggled = Signal(str, bool)      # ("left"/"right", 新的开关状态)
+    all_off = Signal()               # 中间小方块：两边一起关
+
+    _H = 27
+
+    def __init__(self, ltext="本地", l_on=False, rtext="OLLAMA", r_on=False, parent=None):
+        super().__init__(parent)
+        self.ltext, self.rtext = ltext, rtext
+        self.l_on, self.r_on = bool(l_on), bool(r_on)
+        self.l_state = ""            # 「起…」「关…」这种临时字
+        self.r_state = ""
+        self._hover = 0              # -1 左半 / 1 右半 / 2 中间方块 / 0 无
+        self._phase = 0.0
+        self._dark = menu_is_dark()
+        self.setFixedHeight(self._H)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        f = self.font()
+        f.setPointSizeF(8.8)
+        self.setFont(f)
+        self.setMinimumWidth(210)
+        self._tm = QTimer(self)
+        self._tm.setInterval(40)
+        self._tm.timeout.connect(self._tick)
+        self._tm.start()
+
+    # ---- 状态回填 ----
+    def set_states(self, l_on=None, r_on=None, l_state=None, r_state=None):
+        if l_on is not None:
+            self.l_on = bool(l_on)
+        if r_on is not None:
+            self.r_on = bool(r_on)
+        if l_state is not None:
+            self.l_state = str(l_state or "")
+        if r_state is not None:
+            self.r_state = str(r_state or "")
+        self.update()
+
+    def _tick(self):
+        self._phase = (self._phase + 0.018) % 1.0
+        if self.l_on or self.r_on or self._hover:
+            self.update()
+
+    def _cells(self):
+        """其实分三块：左「本地」｜中间总闸｜右「OLLAMA」
+
+        上下各让一点（上 2 下 3），跟别的条目一样留出 5px 空档。
+        """
+        r = QRectF(self.rect()).adjusted(3.5, 2.0, -3.5, -3.0)
+        cw = 21.0                                   # 中间总闸那一格的宽度
+        cx = r.center().x()
+        mid = QRectF(cx - cw / 2.0, r.top(), cw, r.height())
+        left = QRectF(r.left(), r.top(), mid.left() - 1 - r.left(), r.height())
+        right = QRectF(mid.right() + 1, r.top(), r.right() - mid.right() - 1, r.height())
+        return r, left, mid, right
+
+    def _halves(self):
+        r, left, _mid, right = self._cells()
+        return r, left, right
+
+    def _mid_box(self):
+        """中间那一格里的方块：两边一起关的总闸"""
+        _r, _l, mid, _rt = self._cells()
+        s = 11.0
+        c = mid.center()
+        return QRectF(c.x() - s / 2.0, c.y() - s / 2.0, s, s)
+
+    def _mid_hit(self):
+        return self._mid_box().adjusted(-5, 0, 5, 0)
+
+    def enterEvent(self, _e):
+        self.update()
+
+    def leaveEvent(self, _e):
+        self._hover = 0
+        self.update()
+
+    def mouseMoveEvent(self, e):
+        _r, left, mid, right = self._cells()
+        p = e.position()
+        if mid.contains(p):
+            h = 2
+        elif left.contains(p):
+            h = -1
+        elif right.contains(p):
+            h = 1
+        else:
+            h = 0
+        if h != self._hover:
+            self._hover = h
+            self.update()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() != Qt.LeftButton:
+            return
+        _r, left, mid, right = self._cells()
+        p = e.position()
+        if mid.contains(p):
+            if self.l_on or self.r_on:
+                self.l_on = self.r_on = False        # 立刻归零，业务层再回填
+                self.l_state, self.r_state = "关…", "关…"
+                self.update()
+                self.all_off.emit()
+            return
+        if left.contains(p):
+            self.l_on = not self.l_on           # 立刻翻转，业务层再回填
+            self.update()
+            self.toggled.emit("left", self.l_on)
+        elif right.contains(p):
+            self.r_on = not self.r_on
+            self.update()
+            self.toggled.emit("right", self.r_on)
+
+    # ---- 画 ----
+    def _ring(self, p, r, phase_off=0.0):
+        c = r.center()
+        head = QColor(150, 200, 255, 245) if self._dark else QColor(52, 104, 214, 235)
+        mid = QColor(122, 172, 255, 170) if self._dark else QColor(66, 124, 226, 165)
+        soft = QColor(170, 215, 255, 190) if self._dark else QColor(96, 148, 236, 185)
+        g = QConicalGradient(c, -((self._phase + phase_off) * 360.0))
+        g.setColorAt(0.00, head)
+        g.setColorAt(0.10, mid)
+        g.setColorAt(0.22, QColor(mid.red(), mid.green(), mid.blue(), 0))
+        g.setColorAt(0.76, QColor(mid.red(), mid.green(), mid.blue(), 0))
+        g.setColorAt(0.90, soft)
+        g.setColorAt(1.00, head)
+        p.save()
+        p.setOpacity(0.30)
+        pen = QPen(QBrush(g), 4.6)
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(r, 6.5, 6.5)
+        p.restore()
+        pen = QPen(QBrush(g), 1.7)
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(r, 6.5, 6.5)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        r, left, mid, right = self._cells()
+        dim = QColor(150, 156, 168) if self._dark else QColor(140, 136, 150)
+        # 三块底色：左「本地」｜中间总闸｜右「OLLAMA」，格与格之间留一道缝
+        base_bg = QColor(255, 255, 255, 10) if self._dark else QColor(0, 0, 0, 9)
+        for box, hov in ((left, -1), (mid, 2), (right, 1)):
+            p.setPen(Qt.NoPen)
+            if hov == self._hover:
+                p.setBrush(QColor(255, 255, 255, 22) if self._dark else QColor(60, 50, 80, 28))
+            else:
+                p.setBrush(base_bg)
+            p.drawRoundedRect(box, 5.5, 5.5)
+        # 中间那格里的方块总闸：任一边亮着 = 亮红（点一下两边一起关）；全关 = 暗灰（点它没用）
+        mb = self._mid_box()
+        any_on = bool(self.l_on or self.r_on)
+        p.save()
+        if self._hover == 2 and any_on:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 120, 110, 46))
+            p.drawRoundedRect(mb.adjusted(-4.0, -4.0, 4.0, 4.0), 5.5, 5.5)
+        if any_on:
+            fg = QColor(255, 138, 126) if self._dark else QColor(214, 74, 66)
+            bg = QColor(255, 138, 126, 60) if self._dark else QColor(214, 74, 66, 46)
+        else:
+            fg = QColor(118, 124, 136)
+            bg = QColor(118, 124, 136, 40)
+        p.setBrush(bg)
+        p.setPen(QPen(fg, 1.2))
+        p.drawRoundedRect(mb, 2.8, 2.8)
+        # 方块里一道竖杠，读作「总闸 / 断电」
+        p.setPen(QPen(fg, 1.6))
+        p.drawLine(QPointF(mb.center().x(), mb.top() + 2.6),
+                   QPointF(mb.center().x(), mb.bottom() - 2.6))
+        p.restore()
+        for box, txt, on, state, hov, off in ((left, self.ltext, self.l_on, self.l_state, -1, 0.0),
+                                              (right, self.rtext, self.r_on, self.r_state, 1, 0.5)):
+            if on:
+                self._ring(p, box.adjusted(0.8, 1.2, -0.8, -1.2), off)
+            p.setFont(self.font())
+            p.setPen((QColor(232, 236, 244) if self._dark else QColor(38, 42, 52)) if on else dim)
+            p.drawText(box.adjusted(14, 0, -34, 0), Qt.AlignLeft | Qt.AlignVCenter, txt)
+            tag = state or ("开" if on else "关")
+            if state:
+                p.setPen(QColor(255, 186, 96))
+            else:
+                p.setPen(QColor(122, 172, 255) if on else dim)
+            p.drawText(box.adjusted(0, 0, -10, 0), Qt.AlignRight | Qt.AlignVCenter, tag)
+        p.end()
+
+
+class MenuDragHint(QWidget):
+    """第一次/第二次右键时的「怎么排序」演示：一条小菜单里，中间那项被拖着往上换位，
+    旁边有小鼠标指针跟着走，配一句话。播三轮自动淡出，点一下也能关。"""
+
+    _W, _H = 302, 132
+
+    def __init__(self):
+        super().__init__(None)
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+                            | Qt.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("菜单项按住上下拖，就能换位置")
+        self.setFixedSize(self._W, self._H)
+        self.setWindowTitle("拖动排序提示")
+        self._dark = sys_is_dark()
+        self._t = 0.0          # 累计秒
+        self._cycle = 0        # 播了几轮
+        self._fade = 1.0
+        self._tm = QTimer(self)
+        self._tm.setInterval(40)
+        self._tm.timeout.connect(self._tick)
+        self._shot = None
+        self._fade_anim = None
+
+    # ---- 动 ----
+    def start(self):
+        self._t = 0.0
+        self._cycle = 0
+        self._fade = 1.0
+        self.setWindowOpacity(1.0)
+        self._tm.start()
+        self.show()
+        self.raise_()
+
+    def _tick(self):
+        self._t += 0.033
+        # 一轮 1.5 秒：往前拖 0.9s，停 0.25s，回位 0.35s
+        cyc = self._t % 1.5
+        if cyc < 0.03:
+            self._cycle += 1
+            if self._cycle > 3:
+                self._dismiss()
+                return
+        self.update()
+
+    def _dismiss(self):
+        if self._tm.isActive():
+            self._tm.stop()
+        if self._fade_anim is not None:
+            return
+        self._fade_anim = QPropertyAnimation(self, b"windowOpacity", self)
+        self._fade_anim.setDuration(320)
+        self._fade_anim.setStartValue(max(0.05, self.windowOpacity()))
+        self._fade_anim.setEndValue(0.0)
+        self._fade_anim.finished.connect(self.close)
+        self._fade_anim.start()
+
+    def mousePressEvent(self, _e):
+        self._dismiss()
+
+    # ---- 画 ----
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        r = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
+        bg = QColor(24, 27, 34, 246) if self._dark else QColor(252, 252, 255, 248)
+        p.setPen(QPen(QColor(122, 172, 255, 200), 1.6))
+        p.setBrush(bg)
+        p.drawRoundedRect(r, 13, 13)
+        # 标题
+        f = self.font()
+        f.setPointSizeF(9.4)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QColor(226, 232, 244) if self._dark else QColor(38, 42, 52))
+        p.drawText(QRectF(16, 10, 270, 22), Qt.AlignLeft | Qt.AlignVCenter,
+                   "菜单项按住上下拖，就能换位置")
+        # 副标题
+        f2 = self.font()
+        f2.setPointSizeF(8.2)
+        f2.setBold(False)
+        p.setFont(f2)
+        p.setPen(QColor(146, 154, 170) if self._dark else QColor(120, 118, 132))
+        p.drawText(QRectF(16, 31, 270, 18), Qt.AlignLeft | Qt.AlignVCenter,
+                   "拖到哪一项上，就和它换个位置")
+        # 演示：左边一条迷你菜单（三项），中间那项上下挪
+        cyc = self._t % 1.5
+        if cyc < 0.9:
+            k = 0.5 - 0.5 * math.cos(math.pi * min(1.0, cyc / 0.9))
+        elif cyc < 1.15:
+            k = 1.0
+        else:
+            k = 1.0 - (0.5 - 0.5 * math.cos(math.pi * min(1.0, (cyc - 1.15) / 0.35)))
+        top_y, mid_y, gap = 52.0, 78.0, 26.0
+        x0, bw, bh = 20.0, 96.0, 18.0
+        move_y = mid_y - (mid_y - top_y) * k           # 被拖的那项
+        other_y = top_y + (mid_y - top_y) * k          # 让位的那项
+        p.setPen(Qt.NoPen)
+        # 让位项
+        p.setBrush(QColor(96, 102, 116, 120) if self._dark else QColor(196, 196, 206, 150))
+        p.drawRoundedRect(QRectF(x0, other_y, bw, bh), 5, 5)
+        # 第三项
+        p.drawRoundedRect(QRectF(x0, top_y + gap * 2, bw, bh), 5, 5)
+        # 被拖项：蓝 + 光（拿起来的时候往右挪一点、下面落个影子）
+        c = QColor(122, 172, 255)
+        lift = 5.0 * (k if k > 0.02 else 0.0)
+        mx = x0 + lift
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(0, 0, 0, 70) if self._dark else QColor(90, 90, 110, 60))
+        p.drawRoundedRect(QRectF(mx + 1, move_y + 4, bw, bh), 5, 5)
+        g = QRadialGradient(QPointF(mx + bw / 2, move_y + bh / 2), bw * 0.72)
+        g.setColorAt(0.0, QColor(c.red(), c.green(), c.blue(), 85))
+        g.setColorAt(1.0, QColor(c.red(), c.green(), c.blue(), 0))
+        p.setBrush(QBrush(g))
+        p.drawRoundedRect(QRectF(mx - 10, move_y - 10, bw + 20, bh + 20), 8, 8)
+        p.setBrush(QColor(70, 118, 214) if self._dark else QColor(96, 148, 236))
+        p.drawRoundedRect(QRectF(mx, move_y, bw, bh), 5, 5)
+        p.setPen(QPen(QColor(255, 255, 255, 210), 1.6))
+        p.drawLine(QPointF(mx + 8, move_y + bh / 2), QPointF(mx + bw - 8, move_y + bh / 2))
+        p.setPen(Qt.NoPen)
+        # 指针：贴在拖动项右边缘，跟着上下走
+        px, py = mx + bw - 4, move_y + bh - 2
+        p.setBrush(QColor(255, 255, 255) if self._dark else QColor(30, 32, 40))
+        p.setPen(QPen(QColor(20, 22, 28) if self._dark else QColor(255, 255, 255), 1.4))
+        ptr = QPolygonF([QPointF(px, py), QPointF(px + 11, py + 6),
+                         QPointF(px + 5, py + 8), QPointF(px + 3, py + 14)])
+        p.drawPolygon(ptr)
+        # 上升下降的两颗小箭头
+        p.setPen(QPen(QColor(122, 172, 255, 190), 1.8, Qt.SolidLine, Qt.RoundCap))
+        ar_x = x0 + bw + 16
+        for d in (-1, 1):
+            yy = move_y + bh / 2 + d * 9
+            p.drawLine(QPointF(ar_x, yy), QPointF(ar_x, yy - d * 6))
+            p.drawLine(QPointF(ar_x - 3, yy - d * 3), QPointF(ar_x, yy - d * 6))
+            p.drawLine(QPointF(ar_x + 3, yy - d * 3), QPointF(ar_x, yy - d * 6))
+        p.end()
+
+
+class WheelHint(QWidget):
+    """鼠标在她身上停半秒就冒出来的小提示：左边一只鼠标（滚轮在转），
+    右边那个「人物」跟着一胀一缩，配一句「前推变大、后滚变小」。
+    播三轮自动淡出，点一下也能关。"""
+
+    _W, _H = 300, 126
+    PERIOD = 2.2               # 一轮胀缩多长（秒）
+
+    def __init__(self):
+        super().__init__(None)
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+                            | Qt.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("鼠标停在她身上，滚轮往前推＝变大，往回滚＝变小")
+        self.setFixedSize(self._W, self._H)
+        self.setWindowTitle("缩放提示")
+        self._dark = sys_is_dark()
+        self._t = 0.0
+        self._cycle = 0
+        self._tm = QTimer(self)
+        self._tm.setInterval(40)
+        self._tm.timeout.connect(self._tick)
+        self._fade_anim = None
+        self._shown_at = 0.0
+
+    def start(self):
+        self._t = 0.0
+        self._cycle = 0
+        self._fade_anim = None
+        self.setWindowOpacity(1.0)
+        self._tm.start()
+        self.show()
+        self.raise_()
+
+    def _tick(self):
+        self._t += 0.033
+        if int(self._t / self.PERIOD) >= 3:      # 三轮够看明白了
+            self._dismiss()
+            return
+        self.update()
+
+    def _dismiss(self):
+        if self._tm.isActive():
+            self._tm.stop()
+        if self._fade_anim is not None:
+            return
+        self._fade_anim = QPropertyAnimation(self, b"windowOpacity", self)
+        self._fade_anim.setDuration(300)
+        self._fade_anim.setStartValue(max(0.05, self.windowOpacity()))
+        self._fade_anim.setEndValue(0.0)
+        self._fade_anim.finished.connect(self.close)
+        self._fade_anim.start()
+
+    def mousePressEvent(self, _e):
+        self._dismiss()
+
+    # ---- 画 ----
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        dark = self._dark
+        r = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
+        p.setPen(QPen(QColor(122, 172, 255, 200), 1.6))
+        p.setBrush(QColor(24, 27, 34, 246) if dark else QColor(252, 252, 255, 248))
+        p.drawRoundedRect(r, 13, 13)
+
+        f = self.font()
+        f.setPointSizeF(9.4)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QColor(226, 232, 244) if dark else QColor(38, 42, 52))
+        p.drawText(QRectF(16, 10, 268, 22), Qt.AlignLeft | Qt.AlignVCenter,
+                   "滚轮能把她放大 / 缩小")
+
+        f2 = self.font()
+        f2.setPointSizeF(8.2)
+        f2.setBold(False)
+        p.setFont(f2)
+        p.setPen(QColor(146, 154, 170) if dark else QColor(120, 118, 132))
+        p.drawText(QRectF(16, 31, 268, 18), Qt.AlignLeft | Qt.AlignVCenter,
+                   "鼠标停在她身上：前推变大，往回滚变小")
+
+        # 大圆胀缩：0→1→0
+        k = 0.5 - 0.5 * math.cos(math.tau * (self._t % self.PERIOD) / self.PERIOD)
+        acc = QColor(122, 172, 255)
+
+        # 左边：鼠标 + 转着的滚轮 + 上下小箭头
+        mx, my, mw, mh = 34.0, 58.0, 24.0, 40.0
+        p.setPen(QPen(QColor(196, 204, 220) if dark else QColor(120, 124, 138), 1.5))
+        p.setBrush(QColor(46, 50, 60) if dark else QColor(236, 238, 244))
+        p.drawRoundedRect(QRectF(mx, my, mw, mh), 10, 10)
+        p.drawLine(QPointF(mx + mw / 2, my + 3), QPointF(mx + mw / 2, my + 12))
+        # 滚轮：跟着胀缩上下滚
+        wy = my + 16 - 4.0 * (k - 0.5) * 2
+        p.setPen(Qt.NoPen)
+        p.setBrush(acc)
+        p.drawRoundedRect(QRectF(mx + mw / 2 - 3, wy, 6, 9), 3, 3)
+        # 上下箭头（往上亮一点＝变大）
+        p.setPen(QPen(QColor(122, 172, 255, int(120 + 120 * k)), 1.8, Qt.SolidLine, Qt.RoundCap))
+        ax = mx + mw + 8
+        up_a = int(120 + 130 * k)
+        p.setPen(QPen(QColor(122, 222, 168, up_a), 1.8, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(QPointF(ax, my + 8), QPointF(ax, my - 4))
+        p.drawLine(QPointF(ax - 3, my - 1), QPointF(ax, my - 4))
+        p.drawLine(QPointF(ax + 3, my - 1), QPointF(ax, my - 4))
+        p.setPen(QPen(QColor(150, 158, 172, int(120 + 100 * (1 - k))), 1.8, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(QPointF(ax, my + mh - 6), QPointF(ax, my + mh + 6))
+        p.drawLine(QPointF(ax - 3, my + mh + 3), QPointF(ax, my + mh + 6))
+        p.drawLine(QPointF(ax + 3, my + mh + 3), QPointF(ax, my + mh + 6))
+
+        # 右边：那个「人物」跟着胀缩
+        cx, cy = 205.0, 88.0
+        s = 0.70 + 0.58 * k
+        bw, bh = 44.0 * s, 60.0 * s
+        g = QRadialGradient(QPointF(cx, cy), max(bw, bh) * 1.1)
+        g.setColorAt(0.0, QColor(acc.red(), acc.green(), acc.blue(), 70))
+        g.setColorAt(1.0, QColor(acc.red(), acc.green(), acc.blue(), 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(g))
+        p.drawEllipse(QPointF(cx, cy), max(bw, bh) * 1.1, max(bw, bh) * 1.1)
+        p.setPen(QPen(acc, 1.6))
+        p.setBrush(QColor(58, 78, 118) if dark else QColor(219, 232, 255))
+        p.drawRoundedRect(QRectF(cx - bw / 2, cy - bh / 2, bw, bh), 7, 7)
+        # 一点点小人和帽子，看着像「她」
+        p.setPen(QPen(QColor(226, 236, 252) if dark else QColor(90, 110, 150), 1.4))
+        p.setBrush(QColor(226, 236, 252) if dark else QColor(90, 110, 150))
+        head_r = max(3.0, bw * 0.17)
+        p.drawEllipse(QPointF(cx, cy - bh * 0.24), head_r, head_r)
+        p.drawEllipse(QPointF(cx, cy + bh * 0.14), bw * 0.27, bh * 0.20)
+        p.drawRoundedRect(QRectF(cx - bw * 0.20, cy + bh * 0.30, bw * 0.40, bh * 0.16), 3, 3)
+        # 百分比：挪到右上角，不压在那个小人身上
+        f3 = self.font()
+        f3.setPointSizeF(8.0)
+        f3.setBold(True)
+        p.setFont(f3)
+        p.setPen(QColor(150, 196, 255) if dark else QColor(46, 96, 196))
+        p.drawText(QRectF(self._W - 74, 31, 56, 18), Qt.AlignRight | Qt.AlignVCenter,
+                   "%d%%" % int(round(s * 100)))
+        # 胀缩两边的双向箭头
+        p.setPen(QPen(QColor(122, 172, 255, 150), 1.5, Qt.SolidLine, Qt.RoundCap))
+        for dx in (-1, 1):
+            x0 = cx + dx * (bw / 2 + 8)
+            x1 = cx + dx * (bw / 2 + 20)
+            p.drawLine(QPointF(x0, cy), QPointF(x1, cy))
+            p.drawLine(QPointF(x0, cy), QPointF(x0 + dx * 4, cy - 3))
+            p.drawLine(QPointF(x0, cy), QPointF(x0 + dx * 4, cy + 3))
+        p.end()
+
+
+class PickBar(QWidget):
+    """一行三栏之一：◁ 标题 名字 ▷。
+    - 能切（本栏算"在用"、而且不止一个候选）时画彩色箭头和亮字
+    - 断开/用不上时整栏发灰，箭头不画（唯一一个候选也不画箭头）
+    """
+
+    changed = Signal(str)
+    body = Signal(str)          # 点中间那块（不是箭头）：拿来做"点云栏就填 Key"
+    _H = 26
+
+    def __init__(self, title="", width=160, parent=None):
+        super().__init__(parent)
+        self.title = title
+        self.items = []          # [(key, label)]
+        self.key = ""
+        self.active = True       # 彩色 = 这一栏通着（本地加载着 / 云端有 Key 有网）
+        self.answering = True    # 跑马灯 = 现在真正在答话的这一路
+        self.usable = True       # 箭头能不能点（灰色 + 没连上时不给点）
+        self.allow_body = False  # 断开时点中间能不能点（云栏用：点一下就去填 Key）
+        self.body_tip = ""       # 点中间那块的提示，跟着栏的意思变
+        self._w = int(width)
+        self._phase = 0.0        # 跑马灯转到的角度（0~1），只有 active 时才转
+        self._tm = QTimer(self)
+        self._tm.setInterval(40)
+        self._tm.timeout.connect(self._tick_marquee)
+        self.setFixedHeight(self._H)
+        self.setMinimumWidth(self._w)
+        self.setMaximumWidth(self._w)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+
+    def set_items(self, items, key="", active=True, usable=None, answering=None):
+        self.items = list(items or [])
+        self.active = bool(active)
+        self.usable = bool(active if usable is None else usable)
+        self.answering = bool(self.active if answering is None else answering)
+        keys = [k for k, _l in self.items]
+        self.key = key if key in keys else (keys[0] if keys else "")
+        self._refresh_tip()
+        self._sync_marquee()
+        self.update()
+
+    def _sync_marquee(self):
+        """只有"现在在答话"的那一路转跑马灯，其它栏不白烧 CPU"""
+        want = bool(self.answering)
+        if want and not self._tm.isActive():
+            self._phase = 0.0
+            self._tm.start()
+        elif not want and self._tm.isActive():
+            self._tm.stop()
+            self._phase = 0.0
+
+    def _tick_marquee(self):
+        self._phase = (self._phase + 0.018) % 1.0
+        self.update()
+
+    def _label(self):
+        for k, l in self.items:
+            if k == self.key:
+                return l
+        return "无" if not self.items else ""
+
+    def _text(self):
+        lab = self._label()
+        if not lab:
+            return self.title + "：无"
+        return lab if lab.startswith(self.title) else (self.title + " " + lab)
+
+    def _refresh_tip(self):
+        if len(self.items) <= 1:
+            tip = "%s：%s\n只有一个，没得选" % (self.title, self._label() or "无")
+        else:
+            tip = "%s：%s（点 ◁ ▷ 换，共 %d 个）" % (self.title, self._label(), len(self.items))
+        if not self.active:
+            tip += ("\n这一路现在没在用（点这一栏切过去）" if self.usable
+                    else "\n这一栏现在是断的（本地没加载 / 云端没网或没填 Key）")
+        elif not self.answering:
+            tip += "\n这一路没通（没加载 / 没网）"
+        if self.allow_body:
+            tip += "\n" + (self.body_tip or "点这一栏：填 / 换云端 Key")
+        self.setToolTip(tip)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        r = QRectF(self.rect()).adjusted(0.5, 1.5, -0.5, -1.5)
+        # 底：
+        p.setPen(QPen(QColor(58, 61, 66) if self.active else QColor(48, 50, 54), 1))
+        p.setBrush(QColor(42, 44, 48) if (self.active or self.usable) else QColor(34, 36, 39))
+        p.drawRoundedRect(r, 8, 8)
+        # 灰着也能点的一栏：鼠标上来给一圈淡蓝，别让人以为是一块死板子
+        if (self.allow_body or (self.usable and not self.active)) and self.underMouse():
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(110, 165, 240, 120), 1.2))
+            p.drawRoundedRect(r.adjusted(0.6, 0.6, -0.6, -0.6), 8, 8)
+
+        arrow = bool(self.items) and len(self.items) > 1 and self.usable
+        col = (QColor(122, 172, 255) if self.active
+               else (QColor(132, 138, 150) if self.usable else QColor(106, 111, 120)))
+        p.setPen(Qt.NoPen)
+        p.setBrush(col)
+        w = self.width()
+        cy = r.center().y()
+        if arrow:
+            # 左右三角
+            p.drawPolygon(QPolygonF([QPointF(9, cy - 4.5), QPointF(9, cy + 4.5), QPointF(4, cy)]))
+            p.drawPolygon(QPolygonF([QPointF(w - 9, cy - 4.5), QPointF(w - 9, cy + 4.5), QPointF(w - 4, cy)]))
+
+        f = p.font()
+        f.setPointSizeF(8.4)
+        f.setBold(self.active)
+        p.setFont(f)
+        p.setPen(QPen(col))
+        pad = 14 if arrow else 8
+        tr = QRectF(r.x() + pad, r.y(), r.width() - 2 * pad, r.height())
+        fm = p.fontMetrics()
+        txt = fm.elidedText(self._text(), Qt.ElideMiddle, int(tr.width()))
+        p.drawText(tr, Qt.AlignCenter, txt)
+
+        # 正在答话的这一路：边框跑马灯（一圈绕着的亮光）
+        if self.answering:
+            c = r.center()
+            ang = self._phase * 360.0
+            g = QConicalGradient(c, -ang)          # 亮头逆时针绕
+            g.setColorAt(0.00, QColor(150, 200, 255, 245))
+            g.setColorAt(0.10, QColor(122, 172, 255, 170))
+            g.setColorAt(0.22, QColor(122, 172, 255, 0))
+            g.setColorAt(0.76, QColor(122, 172, 255, 0))
+            g.setColorAt(0.90, QColor(170, 215, 255, 190))
+            g.setColorAt(1.00, QColor(150, 200, 255, 245))
+            # 先铺一层宽的柔光，再压一条细亮线，远看更明显
+            p.save()
+            p.setOpacity(0.34)
+            pen = QPen(QBrush(g), 5.2)
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(r.adjusted(0.6, 0.6, -0.6, -0.6), 8, 8)
+            p.restore()
+            pen = QPen(QBrush(g), 2.1)
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(r.adjusted(0.4, 0.4, -0.4, -0.4), 8, 8)
+        p.end()
+
+    def _step(self, d):
+        keys = [k for k, _l in self.items]
+        if len(keys) <= 1 or not self.usable:
+            return
+        i = keys.index(self.key) if self.key in keys else 0
+        nk = keys[(i + d) % len(keys)]
+        if nk == self.key:
+            return
+        self.key = nk
+        self._refresh_tip()
+        self.update()
+        try:
+            self.changed.emit(nk)
+        except Exception:
+            pass
+
+    def wheelEvent(self, e):
+        self._step(1 if e.angleDelta().y() < 0 else -1)
+        e.accept()
+
+    def enterEvent(self, e):
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self.update()
+        super().leaveEvent(e)
+
+    def mousePressEvent(self, e):
+        pos = e.position().toPoint()
+        if len(self.items) > 1 and self.usable:
+            if pos.x() <= 16:
+                self._step(-1)
+                return
+            if pos.x() >= self.width() - 16:
+                self._step(1)
+                return
+        if self.allow_body or self.usable:
+            try:
+                self.body.emit(self.key)
+            except Exception:
+                pass
+            return
+        return super().mousePressEvent(e)
+
+
+class NetSwitch(QWidget):
+    """底栏「云模块」旁边那颗小开关：一格小灯 + 两个字。
+
+    关着的时候点第一下只是「上膛」（灯变琥珀、字变「再点一下」），再点一次才真的开——
+    联网等于往外发东西，别一碰就开。开着的时候点一下就关（关是安全方向，不用确认）。"""
+
+    clicked = Signal()
+    _H = 26
+
+    def __init__(self, parent=None, width=92):
+        super().__init__(parent)
+        self._on = False
+        self._armed = False
+        self._phase = 0.0
+        self._w = int(width)
+        self.setFixedHeight(self._H)
+        self.setMinimumWidth(self._w)
+        self.setMaximumWidth(self._w)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        self._tm = QTimer(self)
+        self._tm.setInterval(40)
+        self._tm.timeout.connect(self._tick)
+        self._off_tm = QTimer(self)
+        self._off_tm.setSingleShot(True)
+        self._off_tm.timeout.connect(self.disarm)
+        self._refresh_tip()
+
+    # ---- 状态 ----
+    def is_on(self):
+        return bool(self._on)
+
+    def is_armed(self):
+        return bool(self._armed)
+
+    def set_on(self, on):
+        on = bool(on)
+        if on == self._on:
+            return
+        self._on = on
+        if on:
+            self.disarm()
+        self._refresh_tip()
+        self.update()
+
+    def arm(self, sec=3.0):
+        """上膛：等着点第二下。3 秒不点就自己熄掉，免得一直亮着"""
+        if self._on:
+            return
+        self._armed = True
+        self._off_tm.start(int(max(1.0, sec) * 1000))
+        if not self._tm.isActive():
+            self._tm.start()
+        self._refresh_tip()
+        self.update()
+
+    def disarm(self):
+        if not self._armed:
+            return
+        self._armed = False
+        self._off_tm.stop()
+        self._tm.stop()
+        self._refresh_tip()
+        self.update()
+
+    def _tick(self):
+        self._phase = (self._phase + 0.03) % 1.0
+        self.update()
+
+    def _refresh_tip(self):
+        if self._on:
+            tip = "现在：联网（云端、在线语音都能用）\n点一下 = 断网，全部走本地"
+        else:
+            tip = "现在：断网（一个包都不往外发）\n点一下 = 准备打开联网（还要再点一下才生效）"
+        if self._armed:
+            tip = "再点一下 = 打开联网（3 秒内不点就取消）"
+        self.setToolTip(tip)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        r = QRectF(self.rect()).adjusted(0.5, 1.5, -0.5, -1.5)
+        k = 0.5 + 0.5 * math.sin(self._phase * math.tau)
+        if self._armed:
+            bord = QColor(240, 182, 100, 235)
+            bgc = QColor(54, 47, 36)
+        elif self._on:
+            bord = QColor(96, 178, 132, 220)
+            bgc = QColor(35, 47, 42)
+        else:
+            bord = QColor(60, 63, 68)
+            bgc = QColor(34, 36, 39)
+        p.setPen(QPen(bord, 1.2))
+        p.setBrush(bgc)
+        p.drawRoundedRect(r, 8, 8)
+        if not self._on and not self._armed and self.underMouse():
+            p.setPen(QPen(QColor(110, 165, 240, 110), 1.2))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(r.adjusted(0.6, 0.6, -0.6, -0.6), 8, 8)
+
+        cy = r.center().y()
+        lx = r.left() + 13.0
+        if self._on:
+            lamp = QColor(96, 214, 148)
+        elif self._armed:
+            lamp = QColor(255, 196, 104, int(150 + 100 * k))
+        else:
+            lamp = QColor(126, 92, 92)
+        if self._on or self._armed:
+            g = QRadialGradient(QPointF(lx, cy), 13.0)
+            g.setColorAt(0.0, QColor(lamp.red(), lamp.green(), lamp.blue(), 110))
+            g.setColorAt(1.0, QColor(lamp.red(), lamp.green(), lamp.blue(), 0))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QBrush(g))
+            p.drawEllipse(QPointF(lx, cy), 13.0, 13.0)
+        p.setPen(Qt.NoPen)
+        p.setBrush(lamp)
+        p.drawEllipse(QPointF(lx, cy), 4.3, 4.3)
+
+        f = p.font()
+        f.setPointSizeF(8.4)
+        f.setBold(self._on or self._armed)
+        p.setFont(f)
+        p.setPen(QColor(214, 240, 226) if self._on else
+                 (QColor(255, 224, 176) if self._armed else QColor(196, 148, 148)))
+        tr = QRectF(lx + 9.0, r.top(), r.right() - lx - 12.0, r.height())
+        fm = p.fontMetrics()
+        txt = "再点一下" if self._armed else ("联网" if self._on else "断网")
+        p.drawText(tr, Qt.AlignLeft | Qt.AlignVCenter,
+                   fm.elidedText(txt, Qt.ElideRight, int(tr.width())))
+        if self._armed:
+            p.setPen(QPen(QColor(255, 200, 120, int(80 + 130 * k)), 1.6))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(r.adjusted(0.7, 0.7, -0.7, -0.7), 8, 8)
+        p.end()
+
+    def enterEvent(self, e):
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self.update()
+        super().leaveEvent(e)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            try:
+                self.clicked.emit()
+            except Exception:
+                pass
+            e.accept()
+            return
+        super().mousePressEvent(e)
 
 
 def dlg_flags():
@@ -4983,8 +8418,120 @@ class AskDialog(QDialog):
     """常驻聊天窗：历史一直留着，回车连发；Esc / 关闭只是收起来，内容不会丢"""
 
     submitted = Signal(str)
-    mic_clicked = Signal()
     model_pick = Signal(str)     # 聊天框里换大模型：本地/云端
+    engine_pick = Signal(str)    # 开关要切到哪边：local / ollama
+    engine_alloff = Signal()     # 开关右键：两个本地模型都关
+    cloud_key = Signal()         # 点「云端」那一栏：进填 Key 的界面
+    net_set = Signal(bool)       # 底栏那颗「联网」：再点一下才真的发出这个信号
+    model_open = Signal(str)     # 点本地 / OLLAMA 栏的模型名：直接把这个模型打开（加载进来）
+    hidden = Signal()            # 收起来了（关掉 / 隐藏），让人物右边那颗图标重新转跑马灯
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        try:
+            self.hidden.emit()
+        except Exception:
+            pass
+
+    def _abort_shrink(self):
+        """半路又要打开：把缩回动画掐掉，尺寸和透明都恢复原样"""
+        try:
+            a = self._shrink_anim
+            if a is not None and str(a.state()).endswith("Running"):
+                a.stop()
+        except Exception:
+            pass
+        if getattr(self, "_shrinking", False):
+            self._shrinking = False
+            try:
+                self.setMinimumSize(760, 560)
+                self.setMaximumSize(16777215, 16777215)
+                self.setWindowOpacity(1.0)
+            except Exception:
+                pass
+
+    def hide(self):
+        """收起来：整块一边缩一边淡，缩成人物头上那颗图标里的一个小点，然后才真收"""
+        if getattr(self, "_shrinking", False):
+            return
+        if not self.isVisible():
+            return super().hide()
+        pet = self.parent()
+        orb = None
+        try:
+            orb = pet._orb_center_global()
+        except Exception:
+            orb = None
+        if orb is None:
+            return super().hide()
+        end = QRect(self.geometry())
+        minw, minh = self.minimumWidth(), self.minimumHeight()
+        try:                                   # 先把原位记进配置：动画会把窗口缩没
+            pet._remember_chat_geom()
+        except Exception:
+            pass
+        try:                                   # 展开动画还没走完就收：停掉它
+            g = getattr(pet, "_chat_grow", None)
+            if g is not None and str(g.state()).endswith("Running"):
+                g.stop()
+        except Exception:
+            pass
+        try:
+            op0 = float(self.windowOpacity())
+        except Exception:
+            op0 = 1.0
+        start = QRect(0, 0, 150, 112)
+        start.moveCenter(QPoint(int(orb.x()), int(orb.y())))
+        self._shrinking = True
+        try:
+            self.setMinimumSize(120, 90)
+            self.setMaximumSize(16777215, 16777215)
+        except Exception:
+            pass
+        a = QVariantAnimation(self)
+        a.setDuration(210 if op0 > 0.6 else 150)
+        a.setStartValue(0.0)
+        a.setEndValue(1.0)
+        a.setEasingCurve(QEasingCurve.InCubic)
+
+        def _step(v):
+            try:
+                k = float(v)                   # 0 → 1 越缩越快，像被吸进去
+                w = int(end.width() + (start.width() - end.width()) * k)
+                h = int(end.height() + (start.height() - end.height()) * k)
+                x = int(end.x() + (start.x() - end.x()) * k)
+                y = int(end.y() + (start.y() - end.y()) * k)
+                self.setFixedSize(max(120, w), max(90, h))
+                self.move(x, y)
+                self.setWindowOpacity(max(0.0, min(1.0, op0 * (1.0 - k))))
+            except Exception:
+                pass
+
+        def _done():
+            self._shrinking = False
+            try:
+                QDialog.hide(self)
+            except Exception:
+                pass
+            try:                               # 先把尺寸限制放开，再放回原位（顺序反了会被夹住）
+                self.setMaximumSize(16777215, 16777215)
+                self.setMinimumSize(minw, minh)
+                self.setGeometry(end)          # 缩回用的坐标别留给下次
+                self.setWindowOpacity(1.0)
+            except Exception:
+                pass
+
+        try:
+            a.valueChanged.connect(_step)
+            a.finished.connect(_done)
+            self._shrink_anim = a
+            a.start()
+        except Exception:
+            self._shrinking = False
+            try:
+                super().hide()
+            except Exception:
+                pass
 
     def __init__(self, parent, name="MOCO"):
         super().__init__(parent)
@@ -4992,82 +8539,244 @@ class AskDialog(QDialog):
         self.name = name
         self.setWindowTitle(f"跟{name}聊天")
         self.setModal(False)
-        self.setMinimumSize(520, 600)
+        self._shrinking = False            # 正在往图标里缩
+        self._shrink_anim = None
+        self.setMinimumSize(760, 560)      # 紧凑尺寸：别占半个屏幕
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(8)
 
         self.view = QTextEdit()
+        try:
+            self.view.document().setMaximumBlockCount(800)   # 聊天记录别无限堆，内存不再往上长
+        except Exception:
+            pass
         self.view.setReadOnly(True)
         self.view.setStyleSheet("QTextEdit{font-size:15px;padding:8px;}")
         lay.addWidget(self.view, 1)
 
         self.ed = QPlainTextEdit()
         self.ed.setPlaceholderText("想说什么就打字…（回车发送，Shift+回车换行）")
-        self.ed.setFixedHeight(76)
+        self.ed.setFixedHeight(66)
         self.ed.setStyleSheet("QPlainTextEdit{font-size:16px;padding:6px;}")
         self.ed.setFocusPolicy(Qt.StrongFocus)
         self.ed.installEventFilter(self)     # 回车在输入框里就得拦住，不然它只会换行
         lay.addWidget(self.ed)
 
         row = QHBoxLayout()
-        tip = QLabel("回车发送 · Shift+回车换行")
-        tip.setStyleSheet("font-size:12px;color:#8a8598;")
-        row.addWidget(tip)
+        # 底栏：◁ 本地模型 ▷  三联滑块  ◁ OLLAMA模型 ▷  ◁ 云模型 ▷  发送
+        # 每条栏自己就是开关：点名字 = 开/关这一路（联网开关在右键菜单里）
+        self.b_local = PickBar("本地", width=152, parent=self)
+        self.b_ollama = PickBar("OLLAMA", width=152, parent=self)
+        self.b_cloud = PickBar("云端", width=186, parent=self)
+        self.b_net = NetSwitch(self, width=92)      # 云模块旁边：「联网」小开关（点两下才开）
+        self.slider = EngineSlider(self)
+        self.b_net.clicked.connect(self._net_click)
+
+        self.slider.engine_switch.connect(lambda s: self.engine_pick.emit(s))
+        self.slider.engine_off.connect(lambda: self.engine_alloff.emit())
+        self.b_local.changed.connect(lambda k: self.model_pick.emit(k))
+        self.b_ollama.changed.connect(lambda k: self.model_pick.emit(k))
+        self.b_cloud.changed.connect(lambda k: self.model_pick.emit(k))
+        self.b_cloud.allow_body = True                    # 云栏断开也点得进去
+        self.b_cloud.body.connect(self._cloud_body)
+        self.b_cloud.body_tip = "点这一栏：点开/点关云端（没 Key 才去填）"
+        self.b_cloud.setToolTip("点这一栏：点开/点关云端（没 Key 才去填）")
+        # 本地 / OLLAMA 栏：点模型名 = 开关这一路（开着就关掉清显存，关着就打开并加载）
+        for bar, tip in ((self.b_local, "点这一栏：关着就打开这个本地模型，开着就关掉清显存"),
+                         (self.b_ollama, "点这一栏：关着就打开这个 OLLAMA 模型，开着就关掉清显存")):
+            bar.allow_body = True
+            bar.body_tip = tip
+            bar.body.connect(lambda _k, b=bar: self.model_open.emit(b.key))
+            bar._refresh_tip()
+
+        for w in (self.b_local, self.slider, self.b_ollama, self.b_cloud, self.b_net):
+            row.addWidget(w)
+            row.addSpacing(8)
         row.addStretch(1)
-        self.b_model = QComboBox()
-        self.b_model.setToolTip("换脑子：本地小模型快，云端 glm-4-flash 更聪明")
-        self.b_model.setFixedHeight(34)
-        self.b_model.setMinimumWidth(168)
-        self.b_model.view().setMinimumWidth(272)
-        self.b_model.setStyleSheet("QComboBox{font-size:12px;padding:2px 6px;border-radius:8px;}")
-        row.addWidget(self.b_model)
-        self.lamp = LampBar(self)          # 三个通道的状态灯：绿=能用，红=不可用
-        row.addWidget(self.lamp)
-        self.b_model.currentIndexChanged.connect(
-            lambda _i: self.model_pick.emit(self.b_model.currentData() or ""))
-        self.b_mic = QPushButton("🎤")
-        self.b_mic.setToolTip("点一下开始语音，再点一下结束并发送")
-        self.b_mic.setFixedSize(46, 34)
-        self.b_mic.setStyleSheet("QPushButton{font-size:17px;border-radius:8px;}")
-        self.b_mic.clicked.connect(lambda: self.mic_clicked.emit())
-        row.addWidget(self.b_mic)
         b_send = QPushButton("发送")
-        b_send.setStyleSheet("QPushButton{padding:6px 20px;font-size:14px;}")
+        b_send.setMinimumWidth(94)
+        b_send.setStyleSheet("QPushButton{padding:6px 18px;font-size:14px;}")
         b_send.clicked.connect(self._send)
         row.addWidget(b_send)
         lay.addLayout(row)
 
+        self._all_items = []
+        self._cur_key = ""
+        self._engine = "local"
+        self._net = True
+        self._has_key = False
+
+        # 正在想事情：聊天的消息区四周绕一圈跑马灯（只在真的等回答时转）
+        self._think = False
+        self._think_phase = 0.0
+        self._think_tm = QTimer(self)
+        self._think_tm.setInterval(40)
+        self._think_tm.timeout.connect(self._tick_think)
+
         self._center()
         self.ed.setFocus()
 
-    def fill_models(self, choices, current=""):
-        """聊天框底部的大模型下拉：没下载的也列出来，灰着，点一下就下"""
-        from PySide6.QtGui import QBrush, QColor
-        self.b_model.blockSignals(True)
-        self.b_model.clear()
-        sep_done = False
-        for item in (choices or []):
-            key, label = item[0], item[1]
-            ready = item[2] if len(item) > 2 else True
-            if not ready and not sep_done:      # 没下载的统一排在一根分隔线后面
-                self.b_model.insertSeparator(self.b_model.count())
-                sep_done = True
-            self.b_model.addItem(label if ready else label + " · 未装", key)
-            i = self.b_model.count() - 1
-            if not ready:
-                self.b_model.setItemData(i, QBrush(QColor("#8b8b8b")), Qt.ForegroundRole)
-                self.b_model.setItemData(i, "还没下载：点我就下到 models 目录", Qt.ToolTipRole)
-            if key == current:
-                self.b_model.setCurrentIndex(i)
-        self.b_model.blockSignals(False)
+    # ---------- 思考中：聊天框跑马灯 ----------
+    def set_thinking(self, on=True):
+        """AI 在想 → 消息区四周转一圈流光；答完 / 出错 → 灭掉"""
+        on = bool(on)
+        if on == self._think and (not on or self._think_tm.isActive()):
+            return
+        self._think = on
+        if on:
+            if self.isVisible() and not self._think_tm.isActive():
+                self._think_phase = 0.0
+                self._think_tm.start()
+        else:
+            self._think_tm.stop()
+            self._think_phase = 0.0
+        self.update()
 
-    def set_recording(self, on):
-        """录音中：麦克风变红方块，提示再点一下就结束"""
-        self.b_mic.setText("⏹" if on else "🎤")
-        self.b_mic.setStyleSheet(
-            "QPushButton{font-size:17px;border-radius:8px;background:%s;}"
-            % ("#ffd7e4" if on else "transparent"))
+    def is_thinking(self):
+        return bool(self._think)
+
+    def _tick_think(self):
+        if not self.isVisible() or not self._think:
+            self._think_tm.stop()
+            return
+        self._think_phase = (self._think_phase + 0.016) % 1.0
+        self.update()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if self._think and not self._think_tm.isActive():
+            self._think_tm.start()
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if not self._think:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        try:
+            v = self.view.geometry()
+        except Exception:
+            p.end()
+            return
+        ring = QRectF(v).adjusted(-5.5, -5.5, 4.5, 4.5)
+        # 底子：一圈很淡的冷色，扫过之后也知道"这儿在等"
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(88, 156, 230, 58), 1.6))
+        p.drawRoundedRect(ring, 9, 9)
+        c = ring.center()
+        g = QConicalGradient(c, -(self._think_phase * 360.0))
+        g.setColorAt(0.00, QColor(206, 236, 255, 250))
+        g.setColorAt(0.10, QColor(122, 186, 255, 175))
+        g.setColorAt(0.24, QColor(110, 160, 250, 0))
+        g.setColorAt(0.76, QColor(110, 160, 250, 0))
+        g.setColorAt(0.90, QColor(150, 205, 255, 170))
+        g.setColorAt(1.00, QColor(206, 236, 255, 250))
+        p.save()
+        p.setOpacity(0.32)
+        pen = QPen(QBrush(g), 6.0)
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        p.drawRoundedRect(ring.adjusted(0.8, 0.8, -0.8, -0.8), 9, 9)
+        p.restore()
+        pen = QPen(QBrush(g), 2.2)
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        p.drawRoundedRect(ring.adjusted(0.5, 0.5, -0.5, -0.5), 9, 9)
+        p.end()
+
+    # ---------- 底栏三栏 ----------
+    def _net_click(self):
+        """底栏「联网」：关着点第一下只上膛，第二下才真的开；开着点一下就关"""
+        if self.b_net.is_on():
+            self.b_net.disarm()
+            self.net_set.emit(False)
+            return
+        if not self.b_net.is_armed():
+            self.b_net.arm(3.0)                  # 第一下：灯变琥珀、字变「再点一下」
+            return
+        self.b_net.disarm()
+        self.net_set.emit(True)                  # 第二下：真的开
+
+    def nudge_net(self, sec=6.0):
+        """没网却点了云端：不弹框，直接把「联网」开关点着等第二下"""
+        if self.b_net.is_on():
+            return False
+        self.b_net.arm(sec)
+        return True
+
+    def _cloud_body(self):
+        """点云栏名字：已经填过 Key 就直接把云端点亮（切过去用），没 Key 才弹填 Key 的窗"""
+        k = self.b_cloud.key or ""
+        model = k.split(":", 1)[1] if ":" in k else "glm-4-flash"
+        if getattr(self, "_has_key", False):
+            self.model_open.emit("cloud:" + model)
+        else:
+            self.cloud_key.emit()
+
+    def set_engines(self, engine=None, net=None, cfg=None):
+        """哪一栏算"在用"：滑块左边亮本地、右边亮 OLLAMA；云端要联网灯开着且填了 Key"""
+        if engine in ("local", "off", "ollama"):
+            self._engine = engine
+        if net is not None:
+            self._net = bool(net)
+        c = cfg if isinstance(cfg, dict) else {}
+        has_key = bool((c.get("ai_cloud_key") or "").strip())
+        self._has_key = has_key          # 点云栏时用：有 Key 直接点亮，没 Key 才去填
+        cloud_up = has_key and self._net
+        cloud_on = cloud_up and (str(c.get("ai_mode") or "local").strip().lower() == "cloud")
+        # 云端和本地能同时活着：彩色 = 这一路通着（本地加载着 / 云端有 Key 又有网）
+        # 跑马灯跟着"通着"的那几路转（本地和 OLLAMA 只会有一路，云端可以同时亮）
+        try:
+            self.b_net.set_on(self._net)
+        except Exception:
+            pass
+        self.b_local.active = self._engine == "local"
+        self.b_local.usable = self._engine == "local"
+        self.b_local.answering = self.b_local.active
+        self.b_ollama.active = self._engine == "ollama"
+        self.b_ollama.usable = self._engine == "ollama"
+        self.b_ollama.answering = self.b_ollama.active
+        # 云端栏：彩色 = 现在真在用它；只是"能用但没开"就保持灰底、点一下才切过去
+        self.b_cloud.active = cloud_on
+        self.b_cloud.usable = cloud_up
+        self.b_cloud.answering = cloud_on
+        self.b_cloud.body_tip = ("点这一栏：关掉云端，回到本地" if cloud_on
+                                 else ("点这一栏：切到云端（Key 已经填好了）" if cloud_up
+                                       else "点这一栏：填 / 换云端 Key"))
+        self.b_cloud._refresh_tip()
+        self.slider.set_engine(self._engine)
+        self._redraw_picks()
+
+    def _redraw_picks(self):
+        """按当前缓存重画三栏（彩色=在用，灰色=没在用；没装的模型不进栏，底栏不管安装）"""
+        loc, ola, cld = [], [], []
+        for key, label, ready in self._all_items:
+            if not ready:                       # 未安装的不显示：这排只挑能用的
+                continue
+            if key.startswith("ollama:"):
+                ola.append((key, label.replace("ollama ", "")))
+            elif key.startswith("cloud:"):
+                cld.append((key, label.replace("云端 ", "")))
+            elif key in ("panel:env",):
+                continue
+            else:
+                loc.append((key, label.replace("本地 ", "")))
+        cur = self._cur_key
+        self.b_local.set_items(loc, cur if not cur.startswith(("ollama:", "cloud:")) else "",
+                               self.b_local.active, self.b_local.usable, self.b_local.answering)
+        self.b_ollama.set_items(ola, cur if cur.startswith("ollama:") else "",
+                                self.b_ollama.active, self.b_ollama.usable,
+                                self.b_ollama.answering)
+        self.b_cloud.set_items(cld, cur if cur.startswith("cloud:") else "",
+                               self.b_cloud.active, self.b_cloud.usable,
+                               self.b_cloud.answering)
+
+    def fill_models(self, choices, current=""):
+        """底栏三栏的数据源：本地 / OLLAMA / 云端各取自己那撮"""
+        self._all_items = [(c[0], c[1], c[2] if len(c) > 2 else True) for c in (choices or [])]
+        self._cur_key = current or ""
+        self._redraw_picks()
 
     def append(self, who, text):
         """往历史区加一条"""
@@ -5102,7 +8811,7 @@ class AskDialog(QDialog):
         if scr is None:
             scr = QGuiApplication.primaryScreen()
         g = scr.availableGeometry()
-        self.resize(520, 600)
+        self.resize(760, 560)
         self.move(g.center().x() - self.width() // 2, g.center().y() - self.height() // 2)
 
     def _screen_rect(self):
@@ -5401,12 +9110,15 @@ class MatrixRain:
         p.restore()
 
 
-class RainWindow(QWidget):
-    """代码雨窗口：比人物大一圈，从人物背后铺开。
+class BackWallWindow(QWidget):
+    """人物身后那片「背景墙」的底座：比人物大一圈、压在人物下面、鼠标穿透。
 
-    用 Win32 的 SetWindowPos 把本窗口插到人物窗口「之后」（Z 序下方），
-    所以字一定在人物背后，不会糊在脸上；窗口鼠标穿透，也不抢焦点。
+    代码雨和雪花墙都住在这样的窗口里，位置和层级用的是同一套规矩，
+    只有里面画的东西不一样（子类改 _step / _paint 就行）。
     """
+
+    TITLE = "背景墙"
+    MS = 70                      # 刷新间隔（毫秒）
 
     def __init__(self):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
@@ -5414,19 +9126,14 @@ class RainWindow(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
-        self.setWindowTitle("代码雨")
-        self.rain = MatrixRain()
-        self._lines = []
+        self.setWindowTitle(self.TITLE)
         self._t = QTimer(self)
         self._t.timeout.connect(self._tick)
         self.hide()
 
-    def feed(self, line, prio=False):
-        self.rain.feed(line, prio)
-
     def start(self):
         if not self._t.isActive():
-            self._t.start(70)
+            self._t.start(self.MS)
         self.show()
 
     def stop(self):
@@ -5447,9 +9154,14 @@ class RainWindow(QWidget):
                 pass
 
     def _tick(self):
-        self.rain.step(self.width(), self.height())
-        self._lines = [str(x) for x in list(RUN_LOG)[-2:]]
+        self._step(self.width(), self.height())
         self.update()
+
+    def _step(self, w, h):
+        pass
+
+    def _paint(self, p, w, h):
+        pass
 
     def paintEvent(self, _e):
         w, h = self.width(), self.height()
@@ -5457,8 +9169,525 @@ class RainWindow(QWidget):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
-        self.rain.paint(p, w, h)
+        self._paint(p, w, h)
         p.end()
+
+
+class RainWindow(BackWallWindow):
+    """代码雨窗口：比人物大一圈，从人物背后铺开，字一定在人物背后。"""
+
+    TITLE = "代码雨"
+    MS = 70
+
+    def __init__(self):
+        super().__init__()
+        self.rain = MatrixRain()
+        self._lines = []
+
+    def feed(self, line, prio=False):
+        self.rain.feed(line, prio)
+
+    def _step(self, w, h):
+        self.rain.step(w, h)
+        self._lines = [str(x) for x in list(RUN_LOG)[-2:]]
+
+    def _paint(self, p, w, h):
+        self.rain.paint(p, w, h)
+
+
+class ParticleWall:
+    """人物身后那片背景墙的「粒子」底座（雪花、梅花、炉火、孔明灯、冰晶都住这套里）。
+
+    统一节奏：约 2.6 秒一拍，一拍里风大、动得快、也密，落拍后又疏又慢。
+    各主题只管三件事：怎么生（_new）、怎么动（_move，返回 False 就换一片新的）、怎么画（_draw）。
+    """
+
+    BEAT = 2.6                 # 一拍多长（秒）
+    MAXN = 130                 # 最多多少个（再多就费 CPU）
+
+    def __init__(self):
+        self.items = []
+        self.t0 = time.time()
+
+    # ---- 节奏 ----
+    def _beat(self):
+        t = time.time() - self.t0
+        beat = 0.5 - 0.5 * math.cos(t * math.tau / self.BEAT)   # 0→1→0，一拍
+        gust = 0.55 + 1.15 * beat                               # 一拍里动得快一倍
+        wind = math.sin(t * 0.7) * 5.0 + beat * 4.0             # 顺带刮点风
+        return beat, gust, wind
+
+    def _count(self, beat, w, h):
+        """一屏放多少个：跟着拍子呼吸；墙小了就少放点，别糊成一片"""
+        n = int((36 + 80 * (0.22 + 0.78 * beat))
+                * min(1.0, max(0.45, (w * h) / (360.0 * 430.0))))
+        return max(12, min(self.MAXN, n))
+
+    # ---- 子类实现 ----
+    def _new(self, w, h, spread=False):
+        raise NotImplementedError
+
+    def _move(self, it, w, h, gust, wind):
+        raise NotImplementedError
+
+    def _draw(self, p, it):
+        pass
+
+    # ---- 公共循环 ----
+    def step(self, w, h):
+        if w < 40 or h < 40:
+            return
+        beat, gust, wind = self._beat()
+        n = self._count(beat, w, h)
+        if not self.items:                        # 刚开墙：一屏先铺满，别让人以为没开
+            self.items = [self._new(w, h, spread=True) for _ in range(n)]
+        while len(self.items) < n:
+            self.items.append(self._new(w, h))
+        while len(self.items) > n + 8:
+            self.items.pop()
+        for it in self.items:
+            if not self._move(it, w, h, gust, wind):
+                it.update(self._new(w, h))
+
+    def paint(self, p, w, h):
+        if not self.items:
+            return
+        p.save()
+        for it in self.items:
+            self._draw(p, it)
+        p.restore()
+
+
+class SnowWall(ParticleWall):
+    """雪花：小片是点，大片是带小枝的六角雪，冷白偏蓝。"""
+
+    def _new(self, w, h, spread=False):
+        big = random.random() > 0.82
+        s = random.uniform(2.2, 3.4) if big else random.uniform(0.9, 2.0)
+        return {
+            "x": random.uniform(-20, w + 20),
+            "y": (random.uniform(-30, h) if spread else random.uniform(-24, -2)),
+            "s": s,
+            "v": random.uniform(0.5, 1.5) * (0.65 + 0.5 * big),
+            "ph": random.uniform(0, math.tau),
+            "rot": random.uniform(0, math.tau),
+            "rv": random.uniform(-0.03, 0.03),
+            "a": random.randint(170, 246),
+            "sw": random.uniform(4.0, 14.0),
+        }
+
+    def _move(self, it, w, h, gust, wind):
+        it["ph"] += 0.02
+        it["rot"] += it["rv"] * (0.6 + gust)
+        it["y"] += it["v"] * gust
+        it["x"] += math.sin(it["ph"]) * 0.06 * it["sw"] + wind * 0.012 * it["s"]
+        return not (it["y"] > h + 8 or it["x"] < -30 or it["x"] > w + 30)
+
+    def _draw(self, p, it):
+        x, y, s, a = it["x"], it["y"], it["s"], it["a"]
+        col = QColor(186, 214, 246, a)               # 冷白偏蓝：深色桌面发亮，浅色桌面也看得见
+        if s < 1.6:                                  # 远的小雪：一个亮点
+            p.setPen(Qt.NoPen)
+            p.setBrush(col)
+            p.drawEllipse(QPointF(x, y), 0.85, 0.85)
+            return
+        p.setPen(QPen(col, 0.9 + s * 0.22))
+        for k in range(3):                           # 六角：三根过圆心的线
+            ang = it["rot"] + k * math.pi / 3.0
+            dx, dy = math.cos(ang) * s, math.sin(ang) * s
+            p.drawLine(QPointF(x - dx, y - dy), QPointF(x + dx, y + dy))
+        if s > 2.4:                                  # 大团补小枝，才像雪花
+            p.setPen(QPen(QColor(186, 214, 246, int(a * 0.65)), 0.9))
+            for k in range(3):
+                ang = it["rot"] + k * math.pi / 3.0
+                for sg in (-1.0, 1.0):
+                    bx = x + math.cos(ang) * s * 0.6 * sg
+                    by = y + math.sin(ang) * s * 0.6 * sg
+                    for d in (-0.7, 0.7):
+                        p.drawLine(QPointF(bx, by),
+                                   QPointF(bx + math.cos(ang + d) * s * 0.42,
+                                           by + math.sin(ang + d) * s * 0.42))
+
+
+class PlumWall(ParticleWall):
+    """梅花：花瓣打着旋往下飘，粉白、胭脂红都有；一拍里飘得急，落拍就慢悠悠。"""
+
+    def _new(self, w, h, spread=False):
+        warm = random.random() > 0.60
+        return {
+            "x": random.uniform(-16, w + 16),
+            "y": (random.uniform(-30, h) if spread else random.uniform(-26, -4)),
+            "s": random.uniform(2.2, 4.4),
+            "v": random.uniform(0.35, 0.95),
+            "ph": random.uniform(0, math.tau),
+            "rot": random.uniform(0, math.tau),
+            "rv": random.uniform(-0.05, 0.05),
+            "a": random.randint(180, 242),
+            "c": (QColor(226, 106, 118) if warm else QColor(255, 202, 212)),
+            "sw": random.uniform(6.0, 18.0),
+        }
+
+    def _move(self, it, w, h, gust, wind):
+        it["ph"] += 0.024
+        it["rot"] += it["rv"] * (0.7 + gust)
+        it["y"] += it["v"] * (0.6 + gust * 0.7)
+        it["x"] += math.sin(it["ph"]) * 0.09 * it["sw"] + wind * 0.02
+        return not (it["y"] > h + 10 or it["x"] < -24 or it["x"] > w + 24)
+
+    def _draw(self, p, it):
+        x, y, s, a = it["x"], it["y"], it["s"], it["a"]
+        c = it["c"]
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(c.red(), c.green(), c.blue(), a))
+        if s < 2.8:                                  # 太小的就一颗点，省事也像瓣
+            p.drawEllipse(QPointF(x, y), s * 0.62, s * 0.50)
+            return
+        for k in range(5):                           # 五瓣围一圈
+            ang = it["rot"] + k * math.tau / 5.0
+            p.drawEllipse(QPointF(x + math.cos(ang) * s * 0.52,
+                                  y + math.sin(ang) * s * 0.52), s * 0.40, s * 0.34)
+        p.setBrush(QColor(255, 236, 240, int(a * 0.9)))
+        p.drawEllipse(QPointF(x, y), s * 0.26, s * 0.26)
+
+
+class EmberWall(ParticleWall):
+    """炉火飞星：从底边窜起来的小火星，忽明忽暗；一拍里窜得又高又急。"""
+
+    def _new(self, w, h, spread=False):
+        return {
+            "x": random.uniform(-6, w + 6),
+            "y": (random.uniform(0, h) if spread else h + random.uniform(2, 26)),
+            "s": random.uniform(0.8, 2.1),
+            "v": random.uniform(0.30, 1.15),
+            "ph": random.uniform(0, math.tau),
+            "a": random.randint(120, 235),
+            "k": random.random(),
+        }
+
+    def _count(self, beat, w, h):
+        return max(10, int(super()._count(beat, w, h) * 0.7))
+
+    def _move(self, it, w, h, gust, wind):
+        it["ph"] += 0.05
+        it["y"] -= it["v"] * (0.5 + gust)
+        it["x"] += math.sin(it["ph"]) * 0.5 + wind * 0.02
+        return it["y"] > -12 and -20 < it["x"] < w + 20
+
+    def _draw(self, p, it):
+        x, y, s, a, k = it["x"], it["y"], it["s"], it["a"], it["k"]
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 210, 140, int(a * 0.30)))
+        p.drawEllipse(QPointF(x, y), s * 2.1, s * 2.1)          # 光晕
+        p.setBrush(QColor(255, int(150 + 70 * k), int(60 + 40 * k), a))
+        p.drawEllipse(QPointF(x, y), s, s)
+
+
+class LanternWall(ParticleWall):
+    """孔明灯：只放几盏，暖黄一团一团往上升，一拍里升得快点；飘出顶就换一盏。"""
+
+    MAXN = 6
+
+    def _count(self, beat, w, h):
+        return 2 + int(round(3.2 * beat))
+
+    def _new(self, w, h, spread=False):
+        s = random.uniform(7.0, 13.0)
+        return {
+            "x": random.uniform(w * 0.12, w * 0.88),
+            "y": (random.uniform(0, h) if spread else h + random.uniform(6, 40)),
+            "s": s,
+            "v": random.uniform(0.16, 0.42),
+            "ph": random.uniform(0, math.tau),
+            "a": random.randint(170, 235),
+        }
+
+    def _move(self, it, w, h, gust, wind):
+        it["ph"] += 0.02
+        it["y"] -= it["v"] * (0.7 + 0.6 * gust)
+        it["x"] += math.sin(it["ph"]) * 0.28 + wind * 0.01
+        return it["y"] > -it["s"] * 3.2
+
+    def _draw(self, p, it):
+        x, y, s, a = it["x"], it["y"], it["s"], it["a"]
+        p.setPen(Qt.NoPen)
+        # 暖光
+        g = QRadialGradient(QPointF(x, y), s * 2.6)
+        g.setColorAt(0.0, QColor(255, 206, 128, int(a * 0.55)))
+        g.setColorAt(1.0, QColor(255, 186, 96, 0))
+        p.setBrush(QBrush(g))
+        p.drawEllipse(QPointF(x, y), s * 2.6, s * 2.6)
+        # 灯身（上窄下圆的灯笼形）
+        body = QPainterPath()
+        body.moveTo(x, y - s * 1.25)
+        body.cubicTo(x + s * 0.86, y - s * 0.75, x + s * 0.78, y + s * 0.62, x, y + s * 0.95)
+        body.cubicTo(x - s * 0.78, y + s * 0.62, x - s * 0.86, y - s * 0.75, x, y - s * 1.25)
+        p.setBrush(QColor(255, 186, 108, int(a * 0.92)))
+        p.setPen(QPen(QColor(214, 128, 52, int(a * 0.85)), 0.9))
+        p.drawPath(body)
+        # 灯口的小火
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 240, 190, a))
+        p.drawEllipse(QPointF(x, y + s * 0.72), s * 0.17, s * 0.26)
+
+
+class FrostWall(ParticleWall):
+    """雾凇冰晶：满屏很细的亮点，一闪一闪慢慢往下沉，一拍里闪得密。"""
+
+    def _new(self, w, h, spread=False):
+        return {
+            "x": random.uniform(0, w),
+            "y": (random.uniform(0, h) if spread else random.uniform(-16, -2)),
+            "s": random.uniform(0.9, 1.9),
+            "v": random.uniform(0.06, 0.30),
+            "ph": random.uniform(0, math.tau),
+            "tw": random.uniform(0.04, 0.10),
+        }
+
+    def _move(self, it, w, h, gust, wind):
+        it["ph"] += it["tw"] * (0.7 + gust * 0.5)
+        it["y"] += it["v"] * (0.4 + gust * 0.8)
+        it["x"] += math.sin(it["ph"]) * 0.14 + wind * 0.01
+        return it["y"] < h + 6
+
+    def _draw(self, p, it):
+        x, y, s = it["x"], it["y"], it["s"]
+        a = int(90 + 150 * (0.5 + 0.5 * math.sin(it["ph"])))     # 一闪一闪
+        p.setPen(QPen(QColor(206, 230, 252, a), 0.9))
+        p.drawLine(QPointF(x - s, y), QPointF(x + s, y))
+        p.drawLine(QPointF(x, y - s), QPointF(x, y + s))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(240, 250, 255, min(255, a + 30)))
+        p.drawEllipse(QPointF(x, y), 0.6, 0.6)
+
+
+class SakuraWall(ParticleWall):
+    """樱花：比梅花大一圈的粉白花瓣，翻着面往下飘，慢悠悠的。"""
+
+    def _new(self, w, h, spread=False):
+        light = random.random() > 0.42
+        return {
+            "x": random.uniform(-20, w + 20),
+            "y": (random.uniform(-30, h) if spread else random.uniform(-26, -4)),
+            "s": random.uniform(3.0, 5.6),
+            "v": random.uniform(0.28, 0.78),
+            "ph": random.uniform(0, math.tau),
+            "rot": random.uniform(0, math.tau),
+            "rv": random.uniform(-0.06, 0.06),
+            "a": random.randint(170, 236),
+            "c": (QColor(255, 224, 232) if light else QColor(255, 184, 202)),
+            "sw": random.uniform(8.0, 20.0),
+        }
+
+    def _move(self, it, w, h, gust, wind):
+        it["ph"] += 0.02
+        it["rot"] += it["rv"] * (0.6 + gust * 0.8)
+        it["y"] += it["v"] * (0.55 + gust * 0.75)
+        it["x"] += math.sin(it["ph"]) * 0.10 * it["sw"] + wind * 0.018
+        return not (it["y"] > h + 10 or it["x"] < -28 or it["x"] > w + 28)
+
+    def _draw(self, p, it):
+        c = it["c"]
+        p.save()
+        p.translate(it["x"], it["y"])
+        p.rotate(math.degrees(it["rot"]))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(c.red(), c.green(), c.blue(), it["a"]))
+        s = it["s"]
+        # 花瓣：一头圆一头收，中间压一道浅脉
+        path = QPainterPath()
+        path.moveTo(-s, 0)
+        path.cubicTo(-s * 0.5, -s * 0.72, s * 0.62, -s * 0.62, s, 0)
+        path.cubicTo(s * 0.62, s * 0.62, -s * 0.5, s * 0.72, -s, 0)
+        p.drawPath(path)
+        p.setPen(QPen(QColor(255, 255, 255, int(it["a"] * 0.40)), 0.8))
+        p.drawLine(QPointF(-s * 0.82, 0), QPointF(s * 0.55, 0))
+        p.restore()
+
+
+class GinkgoWall(ParticleWall):
+    """银杏：金黄的扇形小叶，左一下右一下打着晃落下来。"""
+
+    def _new(self, w, h, spread=False):
+        warm = random.random() > 0.5
+        return {
+            "x": random.uniform(-18, w + 18),
+            "y": (random.uniform(-30, h) if spread else random.uniform(-26, -4)),
+            "s": random.uniform(4.4, 7.4),
+            "v": random.uniform(0.32, 0.85),
+            "ph": random.uniform(0, math.tau),
+            "rot": random.uniform(0, math.tau),
+            "rv": random.uniform(-0.07, 0.07),
+            "a": random.randint(170, 235),
+            "c": (QColor(246, 196, 86) if warm else QColor(250, 222, 138)),
+            "sw": random.uniform(8.0, 18.0),
+        }
+
+    def _move(self, it, w, h, gust, wind):
+        it["ph"] += 0.022
+        it["rot"] += it["rv"] * (0.7 + gust)
+        it["y"] += it["v"] * (0.5 + gust * 0.8)
+        it["x"] += math.sin(it["ph"]) * 0.12 * it["sw"] + wind * 0.02
+        return not (it["y"] > h + 10 or it["x"] < -26 or it["x"] > w + 26)
+
+    def _draw(self, p, it):
+        c, s = it["c"], it["s"]
+        p.save()
+        p.translate(it["x"], it["y"])
+        p.rotate(math.degrees(it["rot"]))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(c.red(), c.green(), c.blue(), it["a"]))
+        p.drawPie(QRectF(-s, -s, s * 2, s * 2), 32 * 16, 116 * 16)     # 扇面（从圆心张开那片）
+        p.setPen(QPen(QColor(200, 150, 60, int(it["a"] * 0.75)), 0.9))
+        p.drawLine(QPointF(0, 0), QPointF(0, s * 0.9))                  # 叶柄
+        p.restore()
+
+
+class FireflyWall(ParticleWall):
+    """萤火：一小团一小团黄绿的光，慢慢飘、一明一暗，落到低处又缓缓升起来。"""
+
+    def _new(self, w, h, spread=False):
+        return {
+            "x": random.uniform(0, w),
+            "y": (random.uniform(0, h) if spread else h + random.uniform(4, 40)),
+            "s": random.uniform(1.4, 2.4),
+            "v": random.uniform(0.10, 0.30),
+            "ph": random.uniform(0, math.tau),
+            "tw": random.uniform(0.03, 0.08),
+        }
+
+    def _count(self, beat, w, h):
+        return max(8, int(super()._count(beat, w, h) * 0.55))
+
+    def _move(self, it, w, h, gust, wind):
+        it["ph"] += it["tw"] * (0.6 + gust * 0.6)
+        it["y"] -= it["v"] * (0.5 + gust * 0.7)
+        it["x"] += math.sin(it["ph"] * 2.3) * 0.55 + wind * 0.015
+        return it["y"] > -14 and -16 < it["x"] < w + 16
+
+    def _draw(self, p, it):
+        x, y, s = it["x"], it["y"], it["s"]
+        k = 0.30 + 0.70 * abs(math.sin(it["ph"]))          # 一明一暗
+        a = int(60 + 170 * k)
+        R = s * 5.2
+        g = QRadialGradient(QPointF(x, y), R)              # 软光晕：渐隐到透明，不是一块硬圆
+        g.setColorAt(0.0, QColor(238, 255, 176, min(255, a + 30)))
+        g.setColorAt(0.32, QColor(206, 240, 142, int(a * 0.42)))
+        g.setColorAt(1.0, QColor(180, 230, 120, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(g))
+        p.drawEllipse(QPointF(x, y), R, R)
+        p.setBrush(QColor(242, 255, 196, min(255, a + 40)))
+        p.drawEllipse(QPointF(x, y), s * 0.72, s * 0.72)
+
+
+class MeteorWall(ParticleWall):
+    """流星：只放一两三道，斜着划下来，尾巴比头亮得慢；划出去再补一道。"""
+
+    MAXN = 5
+
+    def _count(self, beat, w, h):
+        return 2 + int(round(3.0 * beat))
+
+    def _new(self, w, h, spread=False):
+        ang = math.radians(random.uniform(24, 44))
+        return {
+            "x": random.uniform(-w * 0.25, w * 0.9),
+            "y": (random.uniform(-h * 0.35, h * 0.55) if spread else random.uniform(-h * 0.3, h * 0.10)),
+            "s": random.uniform(1.0, 1.8),
+            "v": random.uniform(3.2, 6.0),
+            "dx": math.cos(ang),
+            "dy": math.sin(ang),
+            "len": random.uniform(22.0, 52.0),
+            "a": random.randint(150, 225),
+        }
+
+    def _move(self, it, w, h, gust, wind):
+        it["x"] += it["dx"] * it["v"] * (0.6 + gust * 0.7)
+        it["y"] += it["dy"] * it["v"] * (0.6 + gust * 0.7)
+        return not (it["y"] > h + 20 or it["x"] > w + 30 or it["x"] < -w * 0.4)
+
+    def _draw(self, p, it):
+        x, y, ln = it["x"], it["y"], it["len"]
+        tx, ty = x - it["dx"] * ln, y - it["dy"] * ln
+        g = QLinearGradient(QPointF(tx, ty), QPointF(x, y))
+        g.setColorAt(0.0, QColor(190, 220, 255, 0))
+        g.setColorAt(1.0, QColor(214, 236, 255, it["a"]))
+        p.setPen(QPen(QBrush(g), it["s"]))
+        p.drawLine(QPointF(tx, ty), QPointF(x, y))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(240, 250, 255, it["a"]))
+        p.drawEllipse(QPointF(x, y), it["s"] * 0.9, it["s"] * 0.9)
+
+
+class RainWall(ParticleWall):
+    """细雨：细细的雨丝斜着落，密但不吵，冷灰蓝。"""
+
+    def _new(self, w, h, spread=False):
+        return {
+            "x": random.uniform(-20, w + 20),
+            "y": (random.uniform(-20, h) if spread else random.uniform(-18, -4)),
+            "v": random.uniform(6.0, 11.0),
+            "ln": random.uniform(6.0, 14.0),
+            "a": random.randint(55, 135),
+        }
+
+    def _move(self, it, w, h, gust, wind):
+        it["y"] += it["v"] * (0.7 + gust * 0.5)
+        it["x"] += it["v"] * 0.16 + wind * 0.05
+        return it["y"] < h + 16 and it["x"] < w + 24
+
+    def _draw(self, p, it):
+        x, y, ln = it["x"], it["y"], it["ln"]
+        p.setPen(QPen(QColor(158, 196, 232, it["a"]), 1.0))
+        p.drawLine(QPointF(x, y), QPointF(x - ln * 0.16, y - ln))
+
+
+# 背景墙主题：键名写进配置（wall_theme），菜单按这个顺序列
+WALL_THEMES = {
+    "snow": (SnowWall, "雪花"),
+    "plum": (PlumWall, "梅花"),
+    "sakura": (SakuraWall, "樱花"),
+    "ginkgo": (GinkgoWall, "银杏"),
+    "ember": (EmberWall, "炉火飞星"),
+    "lantern": (LanternWall, "孔明灯"),
+    "firefly": (FireflyWall, "萤火"),
+    "meteor": (MeteorWall, "流星"),
+    "frost": (FrostWall, "雾凇冰晶"),
+    "rain": (RainWall, "细雨"),
+    "frost": (FrostWall, "雾凇冰晶"),
+}
+
+
+class WallWindow(BackWallWindow):
+    """背景墙窗口：位置、层级跟代码墙一模一样（压在人物下面、鼠标穿透），画什么由主题定。"""
+
+    TITLE = "背景墙"
+    MS = 40                    # 25 帧够顺了，CPU 比 70ms 那面代码墙还低
+
+    def __init__(self, theme="snow", alpha=0.8):
+        super().__init__()
+        self.wall = None
+        self.theme = ""
+        self.alpha = max(0.1, min(0.9, float(alpha or 0.8)))
+        self.set_theme(theme)
+
+    def set_theme(self, theme):
+        theme = theme if theme in WALL_THEMES else "snow"
+        self.theme = theme
+        self.wall = WALL_THEMES[theme][0]()
+
+    def _step(self, w, h):
+        if self.wall is not None:
+            self.wall.step(w, h)
+
+    def _paint(self, p, w, h):
+        if self.wall is None:
+            return
+        a = max(0.1, min(0.9, float(self.alpha)))
+        if a < 0.995:
+            p.setOpacity(a)                  # 透明度只在画粒子的这一下用，窗口其它地方不受影响
+        self.wall.paint(p, w, h)
+        p.setOpacity(1.0)
 
 
 class SpeechBubble(QWidget):
@@ -5868,6 +10097,8 @@ class ThermoWidget(QWidget):
     晴挂太阳、多云太阳加云、阴天挂云、下雨云下面挂雨滴、下雪挂雪、雷挂闪电"""
 
     sig_done = Signal()
+    hover_hint = Signal()        # 鼠标在温度计上停够 0.5 秒：叫引导图出来
+    hover_out = Signal()         # 鼠标走开了：引导图收走
 
     def __init__(self, cfg, owner=None):
         super().__init__()
@@ -5875,15 +10106,30 @@ class ThermoWidget(QWidget):
         self.owner = owner            # 桌宠窗口，绑角时问它坐标
         self.data = None
         self.err = "正在查…"
+        self.stale = False            # True = 现在是断网，用的是断网前缓存的数据
         self.clear_bg = bool(cfg.get("thermo_clear", False))   # 透明底：只留温度计本身
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.zoom = float(self.cfg.get("thermo_zoom", 0.4) or 0.4)
-        self.setFixedSize(max(34, int(176 * self.zoom)), max(80, int(432 * self.zoom)))
+        # 固定形态：跟 wifi / 芯片 那两个灯一样，54×54 方卡、排成一竖列，不能切形态也不能拖
+        self.square = True
+        self.setFixedSize(54, 54)
         self.setWindowTitle("温度计")
-        self.setCursor(QCursor(Qt.OpenHandCursor))
+        self.setCursor(QCursor(Qt.PointingHandCursor))   # 手型 = 能点
         self._drag = None
+        self._flash = 0.0                                 # 单点刷新时闪一下，让人知道点到了
+        self._click_timer = QTimer(self)                  # 单击/双击区分：等 220ms 没第二次单击才算刷新
+        self._click_timer.setSingleShot(True)
+        self._click_timer.setInterval(220)
+        self._click_timer.timeout.connect(self._single_click)
+        self._flash_timer = QTimer(self)
+        self._flash_timer.timeout.connect(self._flash_step)
         self.sig_done.connect(self.update)
+        # 停在温度计上 0.5 秒才把引导图叫出来（平时不打扰）
+        self._hover_timer = QTimer(self)
+        self._hover_timer.setSingleShot(True)
+        self._hover_timer.setInterval(500)
+        self._hover_timer.timeout.connect(self.hover_hint.emit)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.timer.start(10 * 60 * 1000)     # 10 分钟自己更新一次
@@ -5893,6 +10139,36 @@ class ThermoWidget(QWidget):
     def refresh(self):
         threading.Thread(target=self._fetch, daemon=True).start()
 
+    # ---------- 离线缓存（断网时读断网前的数据，超过 2 天就不要了） ----------
+    _CACHE_DAYS = 2.0
+
+    def _cache_path(self):
+        return str(BASE / "thermo_cache.json")
+
+    def _save_cache(self, d):
+        try:
+            with open(self._cache_path(), "w", encoding="utf-8") as f:
+                json.dump({"saved": time.time(), "data": d}, f, ensure_ascii=False)
+        except Exception:
+            pass
+
+    def _load_cache(self):
+        """返回缓存里的天气；超过 2 天直接当没有（顺带把过期文件删了）"""
+        try:
+            with open(self._cache_path(), "r", encoding="utf-8") as f:
+                blob = json.load(f)
+            age = time.time() - float(blob.get("saved") or 0)
+            if age > self._CACHE_DAYS * 86400:
+                try:
+                    os.remove(self._cache_path())
+                except Exception:
+                    pass
+                return None
+            d = blob.get("data")
+            return d if isinstance(d, dict) and d.get("temp") is not None else None
+        except Exception:
+            return None
+
     def _fetch(self):
         try:
             d = weather_data("", self.cfg.get("city") or "")
@@ -5901,12 +10177,119 @@ class ThermoWidget(QWidget):
         if d:
             self.data = d
             self.err = ""
-        elif not self.data:
-            self.err = "没网，查不到"
+            self.stale = False
+            self._save_cache(d)
+            try:
+                if not self.isVisible() and self.cfg.get("thermo_on", True):
+                    self.show()            # 之前因为缓存过期藏起来了，现在有网再露出来
+                    self.raise_()
+            except Exception:
+                pass
+        else:
+            self.stale = True
+            cd = self._load_cache()
+            if cd:
+                self.data = cd              # 断网：用断网前那次的数据顶着
+                self.err = ""
+            else:
+                # 没网 + 缓存超过 2 天（或压根没缓存）：干脆藏起来，别挂个假温度
+                self.data = None
+                self.err = "没网，查不到"
+                dbg("温度计：断网且缓存超过 %.0f 天，先藏起来" % self._CACHE_DAYS)
+                try:
+                    self.hide()
+                except Exception:
+                    pass
         self.sig_done.emit()
 
     # ---------- 画 ----------
+    def _paint_square(self):
+        """方形小卡 54×54：左边一支迷你温度计，右上天气图标 + 当前温度，右下地名"""
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        W = float(self.width())
+        H = float(self.height())
+        p.setPen(Qt.NoPen)
+        if not self.clear_bg:
+            p.setBrush(QColor(16, 18, 24, 236))
+            p.drawRoundedRect(QRectF(0, 0, W, H), 12, 12)
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(255, 255, 255, 26), 1))
+            p.drawRoundedRect(QRectF(0.5, 0.5, W - 1, H - 1), 12, 12)
+            p.setPen(Qt.NoPen)
+        if getattr(self, "_flash", 0) > 0:
+            # 单点刷新：边框亮一下再淡掉
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(120, 190, 255, int(215 * self._flash)), 1.8))
+            p.drawRoundedRect(QRectF(1.0, 1.0, W - 2, H - 2), 11, 11)
+            p.setPen(Qt.NoPen)
+
+        d = self.data
+        # 左上：天气图标
+        self._icon(p, (d["code"] if d else -1), 13.0, 13.0, 7.5)
+
+        # 左下：迷你温度计（管 + 球 + 水银）
+        tmin_s, tmax_s = -20.0, 45.0
+        cx = 13.0
+        top_y, bot_y = 26.0, 40.0
+        tube_w, ball_r = 6.0, 4.6
+        ball_cy = bot_y + 2.0
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 26))
+        p.drawRoundedRect(QRectF(cx - tube_w / 2, top_y, tube_w, bot_y - top_y), 3, 3)
+        p.drawEllipse(QPointF(cx, ball_cy), ball_r, ball_r)
+        t = d["temp"] if d else tmin_s
+        t = max(tmin_s, min(tmax_s, t))
+        if t < 10:
+            c1, c2 = QColor(80, 170, 255), QColor(140, 210, 255)
+        elif t < 28:
+            c1, c2 = QColor(255, 150, 60), QColor(255, 195, 110)
+        else:
+            c1, c2 = QColor(255, 80, 80), QColor(255, 140, 120)
+        grad = QLinearGradient(0, ball_cy, 0, top_y)
+        grad.setColorAt(0, c1)
+        grad.setColorAt(1, c2)
+        p.setBrush(QBrush(grad))
+        p.drawEllipse(QPointF(cx, ball_cy), max(1.6, ball_r - 1.8), max(1.6, ball_r - 1.8))
+        if d:
+            span = bot_y - top_y - 2
+            fill_y = bot_y - (t - tmin_s) / (tmax_s - tmin_s) * span
+            p.drawRoundedRect(QRectF(cx - (tube_w - 2.4) / 2, fill_y,
+                                     tube_w - 2.4, ball_cy - fill_y + 2), 1.6, 1.6)
+
+        # 右侧：温度大数字
+        if d:
+            p.setPen(QColor(255, 255, 255, 240))
+            p.setFont(QFont("Microsoft YaHei", 8, QFont.Bold))
+            p.drawText(QRectF(20, 5, W - 22, 16), Qt.AlignLeft | Qt.AlignVCenter,
+                       "%.0f°" % d["temp"])
+            p.setPen(QColor(255, 255, 255, 150))
+            p.setFont(QFont("Microsoft YaHei", 4.6))
+            city = str(d.get("city") or "")
+            fm = p.fontMetrics()
+            while city and fm.horizontalAdvance(city) > W - 24:
+                city = city[:-1]
+            p.drawText(QRectF(20, 22, W - 22, 10), Qt.AlignLeft | Qt.AlignVCenter, city)
+            if d.get("tmax") is not None and d.get("tmin") is not None:
+                p.setPen(QColor(255, 255, 255, 120))
+                p.setFont(QFont("Microsoft YaHei", 4.4))
+                p.drawText(QRectF(20, 33, W - 22, 9), Qt.AlignLeft | Qt.AlignVCenter,
+                           "%.0f~%.0f" % (d["tmin"], d["tmax"]))
+            if getattr(self, "stale", False):
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(255, 176, 90, 230))
+                p.drawEllipse(QPointF(W - 7.0, H - 7.0), 2.6, 2.6)   # 右下橙点 = 离线旧数据
+        else:
+            p.setPen(QColor(255, 255, 255, 150))
+            p.setFont(QFont("Microsoft YaHei", 5))
+            p.drawText(QRectF(20, 10, W - 22, H - 20),
+                       Qt.AlignLeft | Qt.AlignVCenter, self.err or "查…")
+        p.end()
+
     def paintEvent(self, _e):
+        if self.square:
+            self._paint_square()
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         p.scale(2.0 * self.zoom, 2.0 * self.zoom)
@@ -5978,6 +10361,10 @@ class ThermoWidget(QWidget):
                 p.drawText(QRectF(43, 42, 46, 32), Qt.AlignLeft | Qt.AlignVCenter,
                            "%.0f°" % d["temp"])
                 self._icon(p, d.get("code1", -1), 76.0, 158.0, 11.0)
+                if getattr(self, "stale", False):
+                    p.setPen(QColor(255, 196, 120, 220))
+                    p.setFont(QFont("Microsoft YaHei", 5, QFont.Bold))
+                    p.drawText(QRectF(40, 60, 46, 10), Qt.AlignLeft | Qt.AlignVCenter, "离线·旧数据")
             else:
                 p.setPen(QColor(255, 255, 255, 236))
                 p.setFont(QFont("Microsoft YaHei", 13, QFont.Bold))
@@ -6000,8 +10387,10 @@ class ThermoWidget(QWidget):
                     p.drawText(QRectF(17, 175, W - 21, 12), Qt.AlignLeft | Qt.AlignVCenter, s1)
                 p.setPen(QColor(255, 255, 255, 62))
                 p.setFont(QFont("Microsoft YaHei", 5))
-                p.drawText(QRectF(6, 197, W - 12, 12), Qt.AlignHCenter | Qt.AlignVCenter,
-                           time.strftime("%H:%M 更新", time.localtime(d["ts"])))
+                stamp = time.strftime("%H:%M 更新", time.localtime(d["ts"]))
+                if getattr(self, "stale", False):
+                    stamp += " · 离线"
+                p.drawText(QRectF(6, 197, W - 12, 12), Qt.AlignHCenter | Qt.AlignVCenter, stamp)
         else:
             p.setPen(QColor(255, 255, 255, 145))
             p.setFont(QFont("Microsoft YaHei", 6))
@@ -6103,102 +10492,71 @@ class ThermoWidget(QWidget):
         finally:
             self.clear_bg = old
 
-    ZOOMS = (("迷你", 0.22), ("超小", 0.4), ("很小", 0.5), ("小", 0.65), ("中", 0.85), ("大", 1.0))
-
-    def set_zoom(self, v):
-        """调大小；窗口一变就把位置拉回屏幕里，别跑到屏幕外看不见"""
-        self.zoom = max(0.18, min(1.6, float(v)))
-        self.setFixedSize(max(34, int(176 * self.zoom)), max(80, int(432 * self.zoom)))
-        self.cfg["thermo_zoom"] = round(self.zoom, 2)
-        scr = QApplication.primaryScreen().availableGeometry()
-        x = max(scr.left(), min(self.x(), scr.right() - self.width()))
-        y = max(scr.top(), min(self.y(), scr.bottom() - self.height()))
-        self.move(x, y)
-        self.cfg["thermo_pos"] = [x, y]
-        save_cfg(self.cfg)
+    def set_shape(self, shape=None):
+        """形态固定了：永远 54×54 方卡，跟 wifi / 芯片 排一列（老的调用留着不炸）"""
+        self.square = True
+        if self.width() != 54 or self.height() != 54:
+            self.setFixedSize(54, 54)
+            if self.owner is not None:
+                try:
+                    self.owner.thermo_follow()
+                except Exception:
+                    pass
         self.update()
-        dbg("温度计：大小 %.2f → %dx%d" % (self.zoom, self.width(), self.height()))
 
-    def wheelEvent(self, e):
-        if e.modifiers() & Qt.ControlModifier:
-            step = 0.1 if e.angleDelta().y() > 0 else -0.1
-            self.set_zoom(round(self.zoom + step, 2))
-        else:
-            super().wheelEvent(e)
-
-    def _toggle_bg(self):
-        self.clear_bg = not self.clear_bg
-        self.cfg["thermo_clear"] = self.clear_bg
-        save_cfg(self.cfg)
-        self.update()
-        dbg("温度计：透明底=%s" % self.clear_bg)
-
-    def _export(self):
-        base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "温度计.png")
-        path, _ = QFileDialog.getSaveFileName(self, "导出温度计图片", base, "PNG 图片 (*.png)")
-        if not path:
-            return
-        if not path.lower().endswith(".png"):
-            path += ".png"
-        ok = self.export_png(path, clear=self.clear_bg)
-        dbg("温度计：导出 %s → %s" % (path, ok))
+    def set_zoom(self, v=None):
+        """大小也固定了：方卡就是 54×54，不再跟着滚轮变"""
+        return
 
     def mousePressEvent(self, e):
-        if e.button() == Qt.LeftButton:
-            if self.cfg.get("thermo_locked"):
-                return
-            self._drag = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
-            self.setCursor(QCursor(Qt.ClosedHandCursor))
-        elif e.button() == Qt.RightButton:
+        # 单点一下 = 刷新天气；点两下 = 设置城市（右键还有个小菜单）
+        self._hover_timer.stop()
+        if e.button() == Qt.RightButton:
             m = QMenu(self)
-            m.addAction("刷新", self.refresh)
-            m.addAction("换个城市…", self._pick_city)
-            sub = m.addMenu("大小")
-            for label, v in self.ZOOMS:
-                act = sub.addAction(label + ("　✓" if abs(v - self.zoom) < 0.02 else ""))
-                act.triggered.connect(lambda _=False, vv=v: self.set_zoom(vv))
-            sub = m.addMenu("跟着萌宠")
-            dock_now = self.cfg.get("thermo_dock") or ""
-            for key, label in (("left_bottom", "贴左下角"), ("left_top", "贴左上角"),
-                               ("right_bottom", "贴右下角"), ("right_top", "贴右上角"),
-                               ("", "不跟，自己拖")):
-                act = sub.addAction(label + ("　✓" if dock_now == key else ""))
-                act.triggered.connect(lambda _=False, k=key: self._dock(k))
-            a_lock = m.addAction("🔒 固定位置")
-            a_lock.setCheckable(True)
-            a_lock.setChecked(bool(self.cfg.get("thermo_locked")))
-            a_lock.triggered.connect(self._toggle_lock)
-            m.addAction("透明底 / 深色底", self._toggle_bg)
-            m.addAction("导出 PNG…", self._export)
+            m.addAction("刷新天气（点一下）", self.refresh)
+            m.addAction("设置城市…（点两下）", self._pick_city)
+            m.addSeparator()
             m.addAction("隐藏温度计", self._hide_me)
             m.exec(e.globalPosition().toPoint())
-
-    def mouseMoveEvent(self, e):
-        if self._drag is not None:
-            self.move(e.globalPosition().toPoint() - self._drag)
+        else:
+            e.accept()
 
     def mouseReleaseEvent(self, e):
-        if self._drag is not None:
-            self._drag = None
-            self.setCursor(QCursor(Qt.OpenHandCursor))
-            self.cfg["thermo_pos"] = [self.x(), self.y()]
-            save_cfg(self.cfg)
+        if e.button() == Qt.LeftButton:
+            self._click_timer.start()        # 先别动，等 220ms 看有没有第二下
+        super().mouseReleaseEvent(e)
 
     def mouseDoubleClickEvent(self, e):
+        self._click_timer.stop()             # 是双击：取消刷新，改成开城市设置
+        self._pick_city()
+
+    def mouseMoveEvent(self, e):
+        super().mouseMoveEvent(e)            # 固定位置，不跟手
+
+    def enterEvent(self, e):
+        self._hover_timer.start()            # 开始计时：停够 0.5 秒才弹引导
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._hover_timer.stop()
+        try:
+            self.hover_out.emit()            # 走开就把引导收走
+        except Exception:
+            pass
+        super().leaveEvent(e)
+
+    # ---- 单击刷新 ----
+    def _single_click(self):
+        self._flash = 1.0
+        self._flash_timer.start(60)
         self.refresh()
 
-    def _toggle_lock(self, checked):
-        self.cfg["thermo_locked"] = bool(checked)
-        save_cfg(self.cfg)
-        dbg("温度计：固定位置=%s" % checked)
-
-    def _dock(self, where):
-        """绑到萌宠的某个角；传空字符串就松开，可以自己拖"""
-        self.cfg["thermo_dock"] = where or None
-        save_cfg(self.cfg)
-        if where and self.owner is not None:
-            self.owner.thermo_follow()
-        dbg("温度计：绑角=%r" % where)
+    def _flash_step(self):
+        self._flash -= 0.12
+        if self._flash <= 0:
+            self._flash = 0.0
+            self._flash_timer.stop()
+        self.update()
 
     def _hide_me(self):
         self.cfg["thermo_on"] = False
@@ -6206,19 +10564,774 @@ class ThermoWidget(QWidget):
         self.hide()
 
     def _pick_city(self):
-        name, ok = QInputDialog.getText(self, "温度计", "报哪个地方：",
+        """点温度计就进这儿：改报哪个地方。认不出来就当场告诉一声，别静默失败。"""
+        name, ok = QInputDialog.getText(self, "温度计 · 设置城市",
+                                        "报哪个地方（市 / 区 / 县都行）：",
                                         text=self.cfg.get("city") or "")
         if not ok or not (name or "").strip():
             return
         g = _geo(name.strip())
         if not g:
             dbg("温度计：地名 %r 没找到" % name)
+            QMessageBox.information(self, "温度计", "“%s”没认出来，换个写法试试（比如：贺州市）。"
+                                    % name.strip())
             return
         nm = g[0] if g[0].endswith(("市", "县", "区")) else g[0] + "市"
         self.cfg["city"] = nm
         self.cfg["city_manual"] = True
+        self.cfg["thermo_on"] = True
         save_cfg(self.cfg)
+        self.show()
         self.refresh()
+        dbg("温度计：城市改成 %s" % nm)
+
+
+class ThermoHint(QWidget):
+    """温度计的用法引导：左边一张迷你卡，一指点下去冒水波——
+    第一行“点一下 = 刷新天气”，第二行“点两下 = 设置城市”。播两轮自动淡出，点一下能关。"""
+
+    _W, _H = 306, 148
+    _CYCLE = 2.4
+
+    def __init__(self):
+        super().__init__(None)
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+                            | Qt.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedSize(self._W, self._H)
+        self.setWindowTitle("温度计用法")
+        self._dark = sys_is_dark()
+        self._t = 0.0
+        self._cycle = 0
+        self._tm = QTimer(self)
+        self._tm.setInterval(40)
+        self._tm.timeout.connect(self._tick)
+        self._fade_anim = None
+
+    def start(self):
+        self._t = 0.0
+        self._cycle = 0
+        self._fade_anim = None
+        self.setWindowOpacity(1.0)
+        self._tm.start()
+        self.show()
+        self.raise_()
+
+    def leaveEvent(self, e):
+        """鼠标从卡片上走开：过一会儿自己收，不用等它播完"""
+        def later():
+            try:
+                if not self.underMouse():
+                    self._dismiss()
+            except Exception:
+                pass
+        QTimer.singleShot(500, later)
+        super().leaveEvent(e)
+
+    def _tick(self):
+        self._t += 0.033
+        if self._t // self._CYCLE >= self._cycle:
+            self._cycle = int(self._t // self._CYCLE)
+            if self._cycle > 2:
+                self._dismiss()
+                return
+        self.update()
+
+    def _dismiss(self):
+        if self._tm.isActive():
+            self._tm.stop()
+        if self._fade_anim is not None:
+            return
+        self._fade_anim = QPropertyAnimation(self, b"windowOpacity", self)
+        self._fade_anim.setDuration(300)
+        self._fade_anim.setStartValue(max(0.05, self.windowOpacity()))
+        self._fade_anim.setEndValue(0.0)
+        self._fade_anim.finished.connect(self.close)
+        self._fade_anim.start()
+
+    def mousePressEvent(self, _e):
+        self._dismiss()
+
+    # ---- 小卡 + 水波 ----
+    def _mini_card(self, p, x, y, s, label_tone):
+        p.setPen(QPen(QColor(255, 255, 255, 40), 1))
+        p.setBrush(QColor(16, 18, 24, 236))
+        p.drawRoundedRect(QRectF(x, y, s, s), s * 0.22, s * 0.22)
+        p.setPen(Qt.NoPen)
+        # 迷你温度计（管 + 球）
+        cx = x + s * 0.26
+        top, bot = y + s * 0.46, y + s * 0.72
+        p.setBrush(QColor(255, 255, 255, 30))
+        p.drawRoundedRect(QRectF(cx - s * 0.055, top, s * 0.11, bot - top), s * 0.055, s * 0.055)
+        p.setBrush(QColor(255, 166, 80))
+        p.drawEllipse(QPointF(cx, bot + s * 0.045), s * 0.09, s * 0.09)
+        p.drawRoundedRect(QRectF(cx - s * 0.028, bot - s * 0.2, s * 0.056,
+                                 s * 0.24), s * 0.028, s * 0.028)
+        # 温度字 + 地名
+        p.setPen(QColor(255, 255, 255, 238))
+        f = QFont("Microsoft YaHei", max(5.0, s * 0.19), QFont.Bold)
+        p.setFont(f)
+        p.drawText(QRectF(x + s * 0.46, y + s * 0.14, s * 0.5, s * 0.42),
+                   Qt.AlignLeft | Qt.AlignVCenter, "16°")
+        p.setPen(QColor(255, 255, 255, 140))
+        p.setFont(QFont("Microsoft YaHei", max(4.0, s * 0.115)))
+        p.drawText(QRectF(x + s * 0.46, y + s * 0.56, s * 0.52, s * 0.3),
+                   Qt.AlignLeft | Qt.AlignVCenter, "贺州")
+
+    def _ripple(self, p, cx, cy, k, base=14.0):
+        """k: 0→1 的水波扩散；过了 1 就不画"""
+        if k <= 0 or k > 1:
+            return
+        r = base * (0.35 + 0.9 * k)
+        a = int(190 * (1.0 - k) ** 1.6)
+        if a <= 2:
+            return
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(122, 172, 255, int(a * 0.35)))
+        p.drawEllipse(QPointF(cx, cy), r, r)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(150, 195, 255, a), 1.6))
+        p.drawEllipse(QPointF(cx, cy), r, r)
+        p.setPen(Qt.NoPen)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        r = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
+        bg = QColor(24, 27, 34, 246) if self._dark else QColor(252, 252, 255, 248)
+        p.setPen(QPen(QColor(122, 172, 255, 200), 1.6))
+        p.setBrush(bg)
+        p.drawRoundedRect(r, 13, 13)
+
+        t = self._t % self._CYCLE
+        # 标题
+        f = self.font()
+        f.setPointSizeF(9.2)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QColor(226, 232, 244) if self._dark else QColor(38, 42, 52))
+        p.drawText(QRectF(16, 9, 280, 20), Qt.AlignLeft | Qt.AlignVCenter, "温度计怎么点")
+
+        # 第一行：点一下 = 刷新
+        c1y = 38.0
+        self._mini_card(p, 16.0, c1y, 46.0, True)
+        # 水波：单击一下，一次
+        self._ripple(p, 16 + 46 * 0.26, c1y + 46 * 0.76, min(1.0, max(0.0, (t - 0.15) / 0.55)), 15.0)
+        f2 = self.font()
+        f2.setPointSizeF(8.4)
+        f2.setBold(False)
+        p.setFont(f2)
+        p.setPen(QColor(210, 218, 232) if self._dark else QColor(62, 66, 78))
+        p.drawText(QRectF(76, c1y + 2, 210, 18), Qt.AlignLeft | Qt.AlignVCenter, "点一下 = 刷新天气")
+        p.setPen(QColor(146, 154, 170) if self._dark else QColor(120, 118, 132))
+        p.setFont(QFont("Microsoft YaHei", 7.4))
+        p.drawText(QRectF(76, c1y + 22, 214, 18), Qt.AlignLeft | Qt.AlignVCenter,
+                   "重新查一次天气")
+
+        # 第二行：点两下 = 设置城市
+        c2y = 94.0
+        self._mini_card(p, 16.0, c2y, 40.0, True)
+        k1 = min(1.0, max(0.0, (t - 1.25) / 0.45))
+        k2 = min(1.0, max(0.0, (t - 1.48) / 0.45))
+        self._ripple(p, 16 + 40 * 0.26, c2y + 40 * 0.76, k1, 13.0)
+        self._ripple(p, 16 + 40 * 0.26, c2y + 40 * 0.76, k2, 13.0)
+        p.setFont(f2)
+        p.setPen(QColor(210, 218, 232) if self._dark else QColor(62, 66, 78))
+        p.drawText(QRectF(76, c2y - 2, 210, 18), Qt.AlignLeft | Qt.AlignVCenter, "点两下 = 设置城市")
+        p.setPen(QColor(146, 154, 170) if self._dark else QColor(120, 118, 132))
+        p.setFont(QFont("Microsoft YaHei", 7.4))
+        p.drawText(QRectF(76, c2y + 18, 214, 16), Qt.AlignLeft | Qt.AlignVCenter,
+                   "填个地名就换过去")
+        p.end()
+
+
+class StatusBadges(QWidget):
+    """人物右边的两个小状态图标：上面 wifi（联网）、下面芯片（本地大模型）
+    - 亮起=这一路活着（联网有网 / 本地模型加载着），颜色是彩的、外面套一圈柔光
+    - 断开=灰掉 + 一道红斜杠，跟"划掉"一个意思
+    不吃鼠标（点穿过去），只是显示。"""
+
+    _W, _H = 54, 100
+    _ON_NET = QColor(58, 205, 133)      # 联网：绿
+    _ON_LOC = QColor(126, 168, 255)     # 本地：蓝
+    _OFF = QColor(112, 118, 128)        # 断开：灰
+    _CUT = QColor(226, 74, 78)          # 划掉那道杠：红
+
+    def __init__(self, owner=None):
+        super().__init__(None)
+        self.owner = owner
+        self.net = True
+        self.local = False
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+                            | Qt.WindowTransparentForInput)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setFixedSize(self._W, self._H)
+        self.setWindowTitle("联网 / 本地")
+
+    def set_states(self, net=None, local=None):
+        ch = False
+        if net is not None and bool(net) != self.net:
+            self.net = bool(net)
+            ch = True
+        if local is not None and bool(local) != self.local:
+            self.local = bool(local)
+            ch = True
+        if ch:
+            self.update()
+
+    def follow(self):
+        """贴着人物右边竖着摆，别挡脸、也别出屏幕"""
+        o = self.owner
+        if o is None:
+            return
+        try:
+            x = o.x() + o.width() - 4
+            y = o.y() + int(o.height() * 0.30)
+            scr = (o.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+            x = max(scr.left(), min(x, scr.right() - self.width()))
+            y = max(scr.top(), min(y, scr.bottom() - self.height()))
+            self.move(int(x), int(y))
+        except Exception:
+            pass
+
+    # ---------- 画 ----------
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        box = 42
+        for i, (on, col, kind) in enumerate(((self.net, self._ON_NET, "wifi"),
+                                             (self.local, self._ON_LOC, "chip"))):
+            r = QRectF((self.width() - box) / 2.0, 4 + i * 50, box, box)
+            c = col if on else self._OFF
+            if on:                       # 亮着：外面一圈柔光
+                g = QRadialGradient(r.center(), box * 0.62)
+                g.setColorAt(0.0, QColor(c.red(), c.green(), c.blue(), 70))
+                g.setColorAt(1.0, QColor(c.red(), c.green(), c.blue(), 0))
+                p.setPen(Qt.NoPen)
+                p.setBrush(QBrush(g))
+                p.drawEllipse(r.adjusted(-6, -6, 6, 6))
+            if kind == "wifi":
+                self._draw_wifi(p, r, c)
+            else:
+                self._draw_chip(p, r, c)
+            if not on:                    # 断开：一道红斜杠横过去
+                p.setPen(QPen(self._CUT, 2.6, Qt.SolidLine, Qt.RoundCap))
+                p.drawLine(QPointF(r.left() + 6, r.bottom() - 6),
+                           QPointF(r.right() - 6, r.top() + 6))
+            p.setPen(Qt.NoPen)
+
+    def _draw_wifi(self, p, r, c):
+        pen = QPen(c, 3.0, Qt.SolidLine, Qt.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        cx = r.center().x()
+        base = r.bottom() - 10.0
+        for i, rad in enumerate((6.0, 12.0, 18.0)):
+            rr = QRectF(cx - rad, base - rad, rad * 2, rad * 2)
+            p.drawArc(rr, 35 * 16, 110 * 16)      # 往上开的三道弧
+        p.setPen(Qt.NoPen)
+        p.setBrush(c)
+        p.drawEllipse(QPointF(cx, base - 3.0), 2.6, 2.6)
+        p.setBrush(Qt.NoBrush)
+
+    def _draw_chip(self, p, r, c):
+        pen = QPen(c, 2.4, Qt.SolidLine, Qt.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        sq = QRectF(r.center().x() - 10.5, r.center().y() - 10.5, 21, 21)
+        p.drawRoundedRect(sq, 4, 4)
+        p.drawRoundedRect(sq.adjusted(5, 5, -5, -5), 2, 2)   # 中间那颗"芯"
+        cy = sq.center().y()
+        for k in (-7.0, -2.5, 2.0, 6.5):                      # 左右各四条引脚
+            p.drawLine(QPointF(sq.left() - 4.0, cy + k), QPointF(sq.left(), cy + k))
+            p.drawLine(QPointF(sq.right(), cy + k), QPointF(sq.right() + 4.0, cy + k))
+
+
+def _win_cursor():
+    """Win32 的光标位置（跟窗口同一个坐标系）"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        pt = wintypes.POINT()
+        if not ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)):
+            return None
+        return (pt.x, pt.y)
+    except Exception:
+        return None
+
+
+def _win_rect(hwnd):
+    """某个窗口的屏幕矩形（左, 上, 右, 下）"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        r = wintypes.RECT()
+        if not ctypes.windll.user32.GetWindowRect(int(hwnd), ctypes.byref(r)):
+            return None
+        return (r.left, r.top, r.right, r.bottom)
+    except Exception:
+        return None
+
+
+class UsageBars(QWidget):
+    """人物右边那列图标最上面一格：GPU / 显存 / 内存 三根小竖条（2026-12-15）。
+
+    - 形状照用户给的那张「一格格叠起来的小柱」：六格，从下往上亮，暗格是同一色的 1/10
+    - 三根从左到右：G＝GPU 占用（青绿）、V＝显存占用（蓝）、M＝内存占用（琥珀）
+    - 没数据（比如没有 N 卡 / 驱动没装）就整根灰着，顶上不打点
+    - 鼠标停上去有 tooltip 报具体数字（点一下就点在那块上，别的都不挡）
+    数值每 2 秒采一次，nvidia-smi 放到后台线程里跑，绝不卡画面。
+    """
+
+    sig_data = Signal(object)
+
+    _W, _H = 54, 62
+    _SEG = 6
+    _COLS = ((96, 226, 196), (122, 176, 255), (255, 188, 104))
+    _TAGS = ("G", "V", "M")
+    _NAME = ("GPU", "显存", "内存")
+
+    def __init__(self, owner=None, cfg=None):
+        super().__init__(None)
+        self.owner = owner
+        self.cfg = cfg if isinstance(cfg, dict) else {}
+        self.vals = [None, None, None]      # 0.0~1.0；None＝没数据
+        self._detail = ["—", "—", "—"]
+        self._th = None
+        self._lock = threading.Lock()
+        # 这一块不收键盘焦点、也不抢激活；但要能吃到鼠标，鼠标停上去才有数字可看
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+                            | Qt.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setFixedSize(self._W, self._H)
+        self.setMouseTracking(True)               # 不用按下，移过去就知道停在哪根上了
+        self._hover = -1                          # 现在鼠标压在哪一根（0=G 1=V 2=M）
+        self.setWindowTitle("占用（GPU/显存/内存）")
+        self.setToolTip("GPU / 显存 / 内存 占用")
+        # 说明用自己画的小气泡，不靠系统 tooltip（她本人那张窗有时压在上面，鼠标就进不来）
+        self._tip = QLabel(None)
+        self._tip.setWindowFlags(Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+                                 | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
+        self._tip.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self._tip.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self._tip.setStyleSheet("QLabel{background:rgba(16,19,26,238);color:#dfe7ee;"
+                                "border:1px solid rgba(122,176,255,110);border-radius:8px;"
+                                "padding:5px 9px;font-size:9pt;}")
+        self._tip.hide()
+        self._poll_tm = QTimer(self)
+        self._poll_tm.setInterval(120)
+        self._poll_tm.timeout.connect(self._poll_cursor)
+        self._poll_tm.start()
+        self.sig_data.connect(self._apply)
+        self._tm = QTimer(self)
+        self._tm.setInterval(6000)
+        self._tm.timeout.connect(self._kick)
+        self._tm.start()
+        QTimer.singleShot(1500, self._kick)
+
+    # ---------- 采数 ----------
+    @staticmethod
+    def _no_win():
+        return getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+    @classmethod
+    def _gpu_pair(cls):
+        """返回 (GPU占用, 显存占用, GPU说明, 显存说明)；没有 N 卡就全 None / 空串"""
+        for exe in ("nvidia-smi", r"C:\Windows\System32\nvidia-smi.exe",
+                    r"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe"):
+            try:
+                out = subprocess.run(
+                    [exe, "--query-gpu=utilization.gpu,memory.used,memory.total",
+                     "--format=csv,noheader,nounits"],
+                    capture_output=True, text=True, timeout=4,
+                    creationflags=cls._no_win())
+                txt = (out.stdout or "").strip().splitlines()
+                if not txt:
+                    continue
+                parts = [x.strip() for x in txt[0].split(",")]
+                if len(parts) < 3:
+                    continue
+                u = float(parts[0]); used = float(parts[1]); tot = float(parts[2])
+                vram = (used / tot) if tot > 0 else None
+                return (max(0.0, min(1.0, u / 100.0)), vram,
+                        "%.0f%%" % u,
+                        "%.1f/%.0f GB" % (used / 1024.0, tot / 1024.0))
+            except Exception:
+                continue
+        return (None, None, "", "")
+
+    @staticmethod
+    def _ram():
+        """内存占用：GlobalMemoryStatusEx，纯 ctypes，不用装 psutil"""
+        try:
+            class _MS(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong),
+                            ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong),
+                            ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong),
+                            ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong),
+                            ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+            m = _MS()
+            m.dwLength = ctypes.sizeof(_MS)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)) and m.ullTotalPhys:
+                ratio = (m.ullTotalPhys - m.ullAvailPhys) / float(m.ullTotalPhys)
+                used_gb = (m.ullTotalPhys - m.ullAvailPhys) / (1024.0 ** 3)
+                tot_gb = m.ullTotalPhys / (1024.0 ** 3)
+                return (max(0.0, min(1.0, ratio)),
+                        "%.1f/%.0f GB" % (used_gb, tot_gb))
+        except Exception:
+            pass
+        return (None, "")
+
+    def _sample(self):
+        gu, gv, gutil, gmem = self._gpu_pair()
+        ru, rd = self._ram()
+        self.sig_data.emit(((gu, gv, ru), (gutil, gmem, rd)))
+
+    def _kick(self):
+        if self._th is not None and self._th.is_alive():
+            return
+        self._th = threading.Thread(target=self._sample, daemon=True)
+        self._th.start()
+
+    def _apply(self, payload):
+        try:
+            vals, detail = payload
+        except Exception:
+            return
+        ch = False
+        for i in range(3):
+            v = vals[i] if i < len(vals) else None
+            if v != self.vals[i]:
+                self.vals[i] = v
+                ch = True
+        self._detail = list(detail) if detail else self._detail
+        tips = []
+        for i, nm in enumerate(self._NAME):
+            v = self.vals[i]
+            tips.append("%s %s" % (nm, self._detail[i] if v is not None else "没数据"))
+        self.setToolTip(self._tip_for(self._hover) if self._hover >= 0 else " · ".join(tips))
+        if ch:
+            self.update()
+
+    # ---------- 摆位：贴在 wifi 上面一格（没有 wifi 就按人物算） ----------
+    def follow(self):
+        o = self.owner
+        if o is None:
+            return
+        try:
+            scr = (o.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+            b = getattr(o, "badges", None)
+            if b is not None and b.isVisible():
+                x, y = b.x(), b.y() - self.height() - 6
+            else:
+                x = o.x() + o.width() - 4
+                y = o.y() + int(o.height() * 0.30) - self.height() - 6
+            x = max(scr.left(), min(x, scr.right() - self.width()))
+            y = max(scr.top(), min(y, scr.bottom() - self.height()))
+            self.move(int(x), int(y))
+        except Exception:
+            pass
+
+    # ---------- 每根条的位置（画和“停在谁上面”共用这一份） ----------
+    def _bar_geom(self):
+        W, H = float(self.width()), float(self.height())
+        gap = 4.0
+        bw = (W - gap * 2 - 8.0) / 3.0
+        top = 4.0
+        bar_h = H - 16.0
+        out = []
+        for i in range(3):
+            out.append(QRectF(4.0 + i * (bw + gap), top, bw, bar_h))
+        return out, bar_h, gap, bw
+
+    def _bar_at(self, pos):
+        """鼠标压在哪一根上？压在哪根都不算就 -1"""
+        try:
+            rects, _bh, _gap, _bw = self._bar_geom()
+            for i, r in enumerate(rects):
+                if QRectF(r.left() - 2, 0, r.width() + 4, self.height()).contains(pos):
+                    return i
+        except Exception:
+            pass
+        return -1
+
+    def _tip_for(self, i):
+        v = self.vals[i]
+        nm = self._NAME[i]
+        d = self._detail[i] if i < len(self._detail) else ""
+        if v is None:
+            return ("%s：这台机器没读到（没有 N 卡 / 驱动没装好），这根一直灰着" % nm
+                    if i < 2 else "%s：没读到" % nm)
+        pct = int(round(v * 100))
+        if i == 0:
+            return "GPU 占用 %d%%（显卡算力这一会儿被用掉多少）" % pct
+        if i == 1:
+            return "显存占用 %d%%（%s）" % (pct, d or "—")
+        return "内存占用 %d%%（%s）" % (pct, d or "—")
+
+    def _tip_all(self):
+        return " · ".join("%s %s" % (self._NAME[i], self._detail[i] if self.vals[i] is not None else "没数据")
+                          for i in range(3))
+
+    def _pop_tip(self, i):
+        """在光标旁边把这一根的说明摆出来"""
+        if i < 0:
+            self._tip.hide()
+            return
+        self._tip.setText(self._tip_for(i))
+        self._tip.adjustSize()
+        scr = QGuiApplication.screenAt(self.frameGeometry().center()) or QGuiApplication.primaryScreen()
+        a = scr.availableGeometry()
+        x = self.x() + self.width() + 8          # 贴在这块右边，别盖住条子
+        y = self.y() + 6
+        if x + self._tip.width() > a.right():    # 右边放不下就往左摆
+            x = self.x() - self._tip.width() - 8
+        if y + self._tip.height() > a.bottom():
+            y = a.bottom() - self._tip.height() - 6
+        self._tip.move(x, y)
+        self._tip.show()
+        self._tip.raise_()
+
+    def _poll_cursor(self):
+        try:
+            if not self.isVisible():
+                if self._hover != -1:
+                    self._hover = -1
+                    self._tip.hide()
+                return
+            # 这台机器是 2 倍缩放，QCursor 跟窗口坐标差着倍率，别猜——
+            # 直接用 Win32 问「光标在哪、这块窗口在哪」，按比例折算成这块自己的坐标，几倍缩放都对
+            pt, rc = _win_cursor(), _win_rect(int(self.winId()))
+            if pt is None or rc is None:
+                return
+            w = max(1, rc[2] - rc[0]); h = max(1, rc[3] - rc[1])
+            lx = (pt[0] - rc[0]) * self.width() / float(w)
+            ly = (pt[1] - rc[1]) * self.height() / float(h)
+            i = self._bar_at(QPointF(lx, ly))
+            if i != self._hover:
+                self._hover = i
+                self.update()
+                self._pop_tip(i)
+        except Exception:
+            pass
+
+    def mouseMoveEvent(self, e):
+        i = self._bar_at(e.position())
+        self._pop_tip(i)
+        if i != self._hover:
+            self._hover = i
+            self.setToolTip(self._tip_for(i) if i >= 0 else self._tip_all())
+            self.setCursor(Qt.WhatsThisCursor if i >= 0 else Qt.ArrowCursor)
+            self.update()
+
+    def leaveEvent(self, _e):
+        if self._hover != -1:
+            self._hover = -1
+            self.setToolTip(self._tip_all())
+            try:
+                self._tip.hide()
+            except Exception:
+                pass
+            self.update()
+
+    # ---------- 画 ----------
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        W, H = float(self.width()), float(self.height())
+        gap = 4.0
+        bw = (W - gap * 2 - 8.0) / 3.0          # 三根条的宽
+        top = 4.0
+        bar_h = H - 16.0                         # 底下留 12px 写 G / V / M
+        seg_h = (bar_h - (self._SEG - 1) * 2.0) / self._SEG
+        for i in range(3):
+            col = QColor(*self._COLS[i])
+            x = 4.0 + i * (bw + gap)
+            v = self.vals[i]
+            # 亮几格：0.01 也算一格，100% 满格
+            lit = 0 if v is None else max(1, int(round(v * self._SEG)))
+            if v is not None and v <= 0.0:
+                lit = 0
+            for k in range(self._SEG):        # 从下往上数第 k 格
+                y = top + bar_h - (k + 1) * seg_h - k * 2.0
+                r = QRectF(x, y, bw, seg_h)
+                on = k < lit
+                if on:
+                    c = QColor(col)
+                    c.setAlpha(255)
+                    # 底下那几格更亮一点，像图里那样往上渐暗
+                    a = 255 if k == 0 else int(255 - 40 * (k / float(max(1, self._SEG - 1))))
+                    c.setAlpha(max(120, a))
+                    g = QRadialGradient(r.center(), bw * 1.05)
+                    g.setColorAt(0.0, QColor(c.red(), c.green(), c.blue(), 46))
+                    g.setColorAt(1.0, QColor(c.red(), c.green(), c.blue(), 0))
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(QBrush(g))
+                    p.drawEllipse(r.adjusted(-2, -1, 2, 1))
+                    p.setBrush(c)
+                    p.drawRoundedRect(r, 1.6, 1.6)
+                else:
+                    c = QColor(col)
+                    c.setAlpha(26 if v is not None else 14)
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(c)
+                    p.drawRoundedRect(r, 1.6, 1.6)
+            if self._hover == i:              # 鼠标停在这根上：外面套一圈亮边
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(QColor(col.red(), col.green(), col.blue(), 150), 1.0))
+                p.drawRoundedRect(QRectF(x - 2.0, top - 2.0, bw + 4.0, bar_h + 4.0), 4.0, 4.0)
+                p.setPen(Qt.NoPen)
+            # 底部小字：G / V / M
+            f = QFont(self.font())
+            f.setPointSizeF(6.6)
+            p.setFont(f)
+            tc = QColor(col)
+            tc.setAlpha(215 if v is not None else 90)
+            p.setPen(tc)
+            p.drawText(QRectF(x, top + bar_h + 1.0, bw, 12.0),
+                       Qt.AlignHCenter | Qt.AlignVCenter, self._TAGS[i])
+        p.end()
+
+
+class ChatOrb(QWidget):
+    """人物右边那颗「聊天」小图标：点一下，聊天窗从这个位置长出来。
+    自己画的气泡（不依赖图片），带一点呼吸光，hover 变亮。"""
+
+    clicked = Signal()
+
+    _S = 46
+
+    def __init__(self, owner=None):
+        super().__init__(None)
+        self.owner = owner
+        self._hover = False
+        self._phase = 0.0
+        self._open = False          # 聊天窗开着吗（开着就不转跑马灯）
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+                            | Qt.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setFixedSize(self._S, self._S)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("点我聊天 / 再点一下收起（小键盘 .）")
+        self.setWindowTitle("AI聊天窗")
+        self._tm = QTimer(self)
+        self._tm.setInterval(40)
+        self._tm.timeout.connect(self._tick)
+        self._tm.start()
+
+    def set_open(self, on):
+        """聊天窗开了：跑马灯停下；收起了：跑马灯转起来（提示可以点）"""
+        on = bool(on)
+        if on == self._open:
+            return
+        self._open = on
+        self.update()
+
+    def _tick(self):
+        self._phase = (self._phase + 0.02) % 1.0
+        self.update()
+
+    def follow(self):
+        """贴在人物头右上方（wifi / 芯片那两个灯在上面一点的位置）"""
+        o = self.owner
+        if o is None:
+            return
+        try:
+            x = o.x() + o.width() - 10
+            y = o.y() + max(2, int(o.height() * 0.02))
+            scr = (o.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+            x = max(scr.left(), min(x, scr.right() - self.width()))
+            y = max(scr.top(), min(y, scr.bottom() - self.height()))
+            self.move(int(x), int(y))
+        except Exception:
+            pass
+
+    def center_global(self):
+        return self.mapToGlobal(self.rect().center())
+
+    def enterEvent(self, _e):
+        self._hover = True
+        self.update()
+
+    def leaveEvent(self, _e):
+        self._hover = False
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        r = QRectF(self.rect()).adjusted(3, 3, -3, -3)
+        cx, cy = r.center().x(), r.center().y()
+        # 呼吸光
+        glow = 0.30 + 0.30 * (0.5 + 0.5 * math.sin(self._phase * math.tau))
+        base = QColor(122, 172, 255)
+        g = QRadialGradient(QPointF(cx, cy), r.width() * 0.62)
+        g.setColorAt(0.0, QColor(base.red(), base.green(), base.blue(), int(90 * glow + 40)))
+        g.setColorAt(1.0, QColor(base.red(), base.green(), base.blue(), 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(g))
+        p.drawEllipse(r.adjusted(-4, -4, 4, 4))
+        # 圆底
+        bg = QColor(28, 34, 48, 240) if sys_is_dark() else QColor(255, 255, 255, 245)
+        p.setBrush(bg)
+        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(),
+                             255 if self._hover else 190), 1.8))
+        p.drawEllipse(r)
+        # 气泡：圆角框 + 小尾巴 + 三个点
+        col = QColor(126, 178, 255) if sys_is_dark() else QColor(56, 108, 216)
+        p.setPen(QPen(col, 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setBrush(Qt.NoBrush)
+        bw, bh = 22.0, 16.0
+        box = QRectF(cx - bw / 2, cy - bh / 2 - 1.5, bw, bh)
+        p.drawRoundedRect(box, 5.0, 5.0)
+        p.drawLine(QPointF(cx - 4.0, box.bottom()),
+                   QPointF(cx - 6.5, box.bottom() + 4.0))      # 尾巴
+        p.drawLine(QPointF(cx - 6.5, box.bottom() + 4.0),
+                   QPointF(cx - 0.5, box.bottom()))
+        p.setPen(Qt.NoPen)
+        p.setBrush(col)
+        for k in (-5.0, 0.0, 5.0):
+            p.drawEllipse(QPointF(cx + k, box.center().y()), 1.5, 1.5)
+        # 聊天窗收起来的时候：外圈转跑马灯，提示「点我」
+        if not self._open:
+            ring = r.adjusted(-1.6, -1.6, 1.6, 1.6)
+            head = QColor(176, 216, 255, 250) if sys_is_dark() else QColor(52, 104, 214, 240)
+            mid = QColor(122, 172, 255, 190) if sys_is_dark() else QColor(66, 124, 226, 175)
+            gg = QConicalGradient(ring.center(), -(self._phase * 360.0))
+            gg.setColorAt(0.00, head)
+            gg.setColorAt(0.10, mid)
+            gg.setColorAt(0.24, QColor(mid.red(), mid.green(), mid.blue(), 0))
+            gg.setColorAt(0.76, QColor(mid.red(), mid.green(), mid.blue(), 0))
+            gg.setColorAt(0.90, mid)
+            gg.setColorAt(1.00, head)
+            p.save()
+            p.setOpacity(0.34)
+            pen = QPen(QBrush(gg), 5.4)
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(ring)
+            p.restore()
+            pen = QPen(QBrush(gg), 2.1)
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(ring)
+        p.end()
 
 
 class ScalePanel(QWidget):
@@ -6392,7 +11505,7 @@ class RecordDialog(QDialog):
         super().__init__(parent)
         self.on_done = on_done
         self.name = default_name
-        self._sec = 12.0
+        self._sec = 15.0
         self._timer = None
         self._t0 = 0.0
         self._busy = False
@@ -6429,7 +11542,7 @@ class RecordDialog(QDialog):
             "padding:12px;font-size:17px;line-height:150%;")
         lay.addWidget(self.txt)
 
-        self.status = QLabel("点「开始录音」，3 秒后开口，念满 12 秒")
+        self.status = QLabel("点「开始录音」，3 秒后开口，慢慢念完这段（约 15 秒）")
         self.status.setStyleSheet("color:#9aa3b8;font-size:12px;")
         lay.addWidget(self.status)
 
@@ -6493,14 +11606,18 @@ class RecordDialog(QDialog):
         if not p or not Path(p).exists():
             self.sig_finish.emit(("err", "没录上，看看麦克风有没有被别的程序占着"))
             return
+        # 先收拾录音：去静音/轰声、归音量、转 24k——F5 吃这种参考音最像
+        clean = Path(tempfile.gettempdir()) / ("clone_ref_%d.wav" % int(time.time()))
+        info = prep_ref_wav(p, clean)
+        use = str(clean) if info.get("ok") else str(p)
         got = ""
         try:
             m = whisper_model()
-            segs, _info = m.transcribe(str(p), language="zh", vad_filter=True)
+            segs, _info = m.transcribe(use, language="zh", vad_filter=True)
             got = "".join(s.text for s in segs).strip()
         except Exception:
             pass
-        self.sig_finish.emit(("ok", (self.name, str(p), got)))
+        self.sig_finish.emit(("ok", (self.name, use, got, info)))
 
     @staticmethod
     def _norm(s):
@@ -6517,17 +11634,26 @@ class RecordDialog(QDialog):
             self.b_cancel.setText("取消")
             self.status.setText(str(data))
             return
-        name, wav, got = data
+        name, wav, got, info = data
         import difflib
         ratio = difflib.SequenceMatcher(None, self._norm(got), self._norm(CLONE_SCRIPT)).ratio() if got else 0.0
         pct = int(round(ratio * 100))
-        if got and pct < 60:
-            self.status.setText("念得不太准（对上了 %d%%），建议重录一遍" % pct)
+        # 参考文本要跟音频对得上：念得准就用原稿（最干净），差一点就用听写结果（更贴音频）
+        ref_text = CLONE_SCRIPT if (not got or pct >= 88) else got
+        tips = []
+        if not info.get("ok"):
+            tips.append("这段不太适合克隆：人声 %.1f 秒、%0.fdB、信噪比 %.0fdB"
+                        % (info.get("sec") or 0, info.get("peak_db") or -99, info.get("snr_db") or 0))
+        if got and pct < 75:
+            tips.append("念得不太准（对上 %d%%）" % pct)
+        if tips:
+            self.status.setText("；".join(tips) + "，最好重录一遍（已存的也能用，但没那么像）")
         else:
-            self.status.setText("录好了%s" % ("（对上了 %d%%）" % pct if got else ""))
+            self.status.setText("录好了（人声 %.1f 秒%s）" % (
+                info.get("sec") or 0, "，对上 %d%%" % pct if got else ""))
         self.bar.setValue(100)
         try:
-            self.on_done(name, wav, CLONE_SCRIPT)
+            self.on_done(name, wav, ref_text, info)
         except Exception as e:
             dbg("录制回调失败 %r" % (e,))
         self.accept()
@@ -6537,6 +11663,158 @@ class RecordDialog(QDialog):
             self._timer.stop()
             self._timer = None
         super().reject()
+
+
+class UpdateDownloader(QDialog):
+    """在线更新：先问 GitHub 要真地址（直连/代理轮着试），再流着下到临时目录，
+    下完把文件交给主窗口去装。窗口只管进度和取消。"""
+
+    sig_prog = Signal(int, str)        # (百分比, 状态字)
+    sig_done = Signal(bool, str)       # (成没成, 文件路径 或 失败原因)
+
+    def __init__(self, parent, ver):
+        super().__init__(parent)
+        self.ver = str(ver or APP_VERSION).strip().lstrip("vV")
+        self._cancel = False
+        self._dest = ""
+        self.setWindowTitle("更新到 v%s" % self.ver)
+        self.setMinimumWidth(460)
+        self.setStyleSheet(
+            "QDialog{background:#1b1d24;} QLabel{color:#e8edf7;font-size:13px;}"
+            "QPushButton{background:#2d3140;color:#e7e9f0;border:1px solid #3b4050;"
+            "border-radius:7px;padding:6px 16px;font-size:13px;}"
+            "QPushButton:hover{background:#3a4054;}"
+            "QProgressBar{background:#22252e;border:1px solid #3b4050;border-radius:6px;"
+            "height:12px;text-align:center;color:#cfd3de;}"
+            "QProgressBar::chunk{background:#3d7bd6;border-radius:5px;}")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(10)
+        self.title = QLabel("正在找 v%s 的安装包…" % self.ver)
+        self.title.setStyleSheet("font-size:14px;font-weight:600;")
+        lay.addWidget(self.title)
+        self.sub = QLabel("安装包大约一百多兆，网慢就多等一会儿；随时可以取消。")
+        self.sub.setWordWrap(True)
+        self.sub.setStyleSheet("color:#9aa3b8;font-size:12px;")
+        lay.addWidget(self.sub)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 100)
+        self.bar.setValue(0)
+        lay.addWidget(self.bar)
+        self.status = QLabel("准备…")
+        self.status.setStyleSheet("color:#9aa3b8;font-size:12px;")
+        lay.addWidget(self.status)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.b_cancel = QPushButton("取消")
+        row.addWidget(self.b_cancel)
+        lay.addLayout(row)
+        self.b_cancel.clicked.connect(self._on_cancel)
+        self.sig_prog.connect(self._on_prog)
+        self.sig_done.connect(self._on_done)
+
+    def start(self):
+        self._cancel = False
+        threading.Thread(target=self._work, daemon=True).start()
+
+    def _on_cancel(self):
+        self._cancel = True
+        self.status.setText("正在停…")
+        self.b_cancel.setEnabled(False)
+
+    def _on_prog(self, pct, text):
+        self.bar.setValue(int(pct))
+        self.status.setText(text)
+
+    def _on_done(self, ok, info):
+        if ok:
+            self.bar.setValue(100)
+            self.status.setText("下载完了，马上装")
+            QTimer.singleShot(300, self.accept)
+        else:
+            self.status.setText(info)
+            self.b_cancel.setText("关掉")
+            self.b_cancel.setEnabled(True)
+            try:
+                self.b_cancel.clicked.disconnect()
+            except Exception:
+                pass
+            self.b_cancel.clicked.connect(self.reject)
+        self.sig_finish_note = (ok, info)
+
+    def _work(self):
+        import urllib.request
+        import hashlib
+        info = release_asset(self.ver)
+        name = info.get("name") or ("MOCOAI_v%s.exe" % self.ver)
+        dest = str(Path(tempfile.gettempdir()) / name)
+        self._dest = dest
+        size = int(info.get("size") or 0)
+        digest = str(info.get("digest") or "")
+        urls = mirror_urls(info.get("url") or update_exe_url(self.ver))
+        last = "没找到下载地址"
+        for i, url in enumerate(urls):
+            if self._cancel:
+                break
+            host = url.split("://")[-1].split("/")[0]
+            self.sig_prog.emit(0, "连 %s …（第 %d/%d 个地址）" % (host, i + 1, len(urls)))
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "MOCO/%s" % APP_VERSION})
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    total = int(r.headers.get("Content-Length") or size or 0)
+                    tmp = dest + ".part"
+                    got = 0
+                    t0 = time.time()
+                    h = hashlib.sha256()
+                    self.sig_prog.emit(0, "开始下载 %s（%.0f MB）" % (name, (total or size) / 1048576.0))
+                    with open(tmp, "wb") as f:
+                        while True:
+                            if self._cancel:
+                                raise RuntimeError("用户取消")
+                            chunk = r.read(65536)
+                            if not chunk:
+                                break
+                            f.write(chunk)
+                            h.update(chunk)
+                            got += len(chunk)
+                            el = max(0.3, time.time() - t0)
+                            spd = got / el / 1048576.0
+                            pct = int(got * 100.0 / total) if total else 0
+                            self.sig_prog.emit(
+                                pct, "%.1f / %.1f MB · %.1f MB/s · 剩约 %s"
+                                % (got / 1048576.0, (total or size) / 1048576.0, spd,
+                                   self._eta(total, got, spd)))
+                    if self._cancel:
+                        raise RuntimeError("用户取消")
+                    if total and got < total:
+                        raise IOError("只下到 %.1f/%.1f MB" % (got / 1048576.0, total / 1048576.0))
+                    if digest.startswith("sha256:"):
+                        want = digest.split(":", 1)[1].strip().lower()
+                        if want and h.hexdigest().lower() != want:
+                            raise IOError("文件校验不对（下坏了）")
+                    try:
+                        os.replace(tmp, dest)
+                    except Exception:
+                        pass
+                    self.sig_done.emit(True, dest)
+                    return
+            except Exception as e:
+                last = str(e) or e.__class__.__name__
+                try:
+                    os.remove(dest + ".part")
+                except Exception:
+                    pass
+                continue
+        self.sig_done.emit(False, "取消下载" if self._cancel else ("下载失败：%s" % last))
+
+    @staticmethod
+    def _eta(total, got, spd):
+        if not total or spd <= 0:
+            return "…"
+        left = max(0.0, (total - got) / 1048576.0 / spd)
+        if left > 90:
+            return "%d 分" % int(left / 60 + 0.5)
+        return "%d 秒" % max(1, int(left + 0.5))
 
 
 class DlgKeeper(QObject):
@@ -6559,6 +11837,8 @@ class DlgKeeper(QObject):
 
 class PetWindow(QWidget):
     sig_play = Signal(str)
+    sig_murmur = Signal(str)        # 细语合成好了：回主线程小声放
+    sig_murmur_off = Signal()       # 后台线程要正式说话：让主线程把细语掐掉
     sig_toast = Signal(str)
     sig_cloud_key = Signal(str)     # 后台线程要弹「填云端 Key」窗时，转给主线程
     sig_danmu = Signal(list)
@@ -6570,7 +11850,13 @@ class PetWindow(QWidget):
     sig_refresh_models = Signal()   # 模型下载完了：把下拉重刷一遍
     sig_ensure_wall = Signal()      # 模型要思考了：代码墙没开就先拉起来（建窗口必须在主线程）
     sig_lamps = Signal(object)      # 三个通道的体检结果：回主线程点亮那三盏灯
+    sig_engine_flip = Signal(str)   # 切引擎失败：把开关翻回另一边
+    sig_eng_done = Signal()         # 切换动作跑完了（成功或失败）：菜单那一条回填真实状态
     sig_clone_ready = Signal(str)   # 现场录完一段：回主线程切成这个克隆音色
+    sig_update = Signal(str)        # 后台问完 GitHub：拿到最新版本号（拿不到就是空串）
+    sig_open_url = Signal(str)      # 后台找到了安装包地址：回主线程交给浏览器
+    sig_asset = Signal(str, str)    # 后台嗅完：这个版本的安装包在不在（版本号, "1"/"0"）
+    sig_assets = Signal(str)        # 后台批量嗅完：一段 JSON（scanned / ok / newest）
 
     def __init__(self, cfg, preview=False):
         super().__init__()
@@ -6578,6 +11864,36 @@ class PetWindow(QWidget):
         self.preview = preview
         self.tray = None
         self.cfg = cfg
+        # 版本 / 更新：上一次问到的最新版本、有没有正在查、这次是不是用户主动查的
+        self._latest_ver = str(cfg.get("latest_ver") or "")
+        # 嗅探：一次问一串版本（默认「下一个」往后 4 个），记住哪几版真有包
+        self.ASSET_SPAN = 4              # 1.1.3 → 1.1.6 这样连看四个
+        self.ASSET_TTL = 600             # 十分钟内不重复嗅，别把 GitHub 敲烦
+        self._assets = {}                # {版本: {name,url,size}} 真有包的那些
+        self._assets_at = 0.0            # 上次嗅完的时间戳
+        self._assets_scanned = []        # 上次扫过哪几个版本
+        self._asset_checking = False
+        self._update_checking = False
+        self._update_asking = False
+        try:
+            self.sig_update.connect(self._on_update_result)
+            self.sig_open_url.connect(self._open_url)
+            self.sig_assets.connect(self._on_assets_result)
+        except Exception:
+            pass
+        # 上次是不是手动把本地模型关了？关了这轮就不再自动拉起
+        try:
+            set_local_off(cfg.get("local_off", False))
+            set_ollama_off(cfg.get("ollama_off", False))
+            set_net_on(cfg.get("net_allowed", True))
+            if LOCAL_OFF["on"]:
+                dbg("启动：本地模型处于「已关闭」状态，不会自动拉起")
+            if OLLAMA_OFF["on"]:
+                dbg("启动：ollama 处于「已关闭」状态")
+            if not net_on():
+                dbg("启动：联网灯是关的，不发任何外网请求")
+        except Exception:
+            pass
         self.base_w, self.base_h = 320, 380
         self.scale = float(cfg.get("scale") or 1.0)
         self.sensitivity = float(cfg.get("sensitivity") or 1.0)
@@ -6598,16 +11914,33 @@ class PetWindow(QWidget):
         _lip = bool(cfg.get("lip_on", False)) or not bool(cfg.get("mouth_mic", True))
         if not preview and _lip:
             self.meter.start()
-        if not preview and _lip and bool(cfg.get("mouth_mic", True)):
-            # 先把听写模型抱起来（约 2~4 秒），免得第一次按住说话还要干等
-            QTimer.singleShot(1800, lambda: threading.Thread(target=warm_whisper, daemon=True).start())
         self._meter_on = bool(not preview and _lip)
+        # 克隆声音时用来核对台词的听写模型：闲置 3 分钟就放掉，别常占显存
+        if not preview:
+            try:
+                self._whisper_timer = QTimer(self)
+                self._whisper_timer.timeout.connect(lambda: free_whisper_idle(180))
+                self._whisper_timer.start(60000)
+            except Exception:
+                pass
+        # 剪贴板翻译：出现跟界面语言不同的外语就弹小窗去翻
+        self.trans_win = None
+        self._last_clip = ""
+        self._clip_t = 0.0
+        if not preview:
+            try:
+                QApplication.clipboard().dataChanged.connect(self.on_clip_changed)
+            except Exception as e:
+                dbg("剪贴板监听没挂上：%r" % (e,))
 
         self.player = MciPlayer()
         self.click = ClickPlayer()
         self.click.piano_vol = float(cfg.get("piano_vol", PIANO_GAIN))   # 琴声只按这个比例出
         self.click.instant = bool(cfg.get("kb_instant", True))           # 立即模式：按下就响
         QTimer.singleShot(1200, self.warm_click)
+        # 上次崩掉留下的临时配音：超过 1 小时的一并扫掉，目录不留垃圾
+        if not preview:
+            threading.Thread(target=lambda: cleanup_tts_files(3600), daemon=True).start()
         self.talking = False
         self._drag_off = None
         self._tmp_files = []
@@ -6650,8 +11983,6 @@ class PetWindow(QWidget):
 
         # 本地 AI 对话状态
         self.ai_busy = False
-        self.ai_recording = False
-        self.ai_stop = None
         self.ai_hist = []
         self.danmu_hist = []
         self._chat_mode = "chat"
@@ -6678,6 +12009,8 @@ class PetWindow(QWidget):
         self.restore_pos()
 
         self.sig_play.connect(self._do_play)
+        self.sig_murmur.connect(self._mur_add)
+        self.sig_murmur_off.connect(self.stop_murmur)
         self.sig_say.connect(self.speak)      # 后台线程要说话：排队回主线程再张口气泡
         self.sig_toast.connect(lambda m: self.tray.showMessage(self.windowTitle(), m, QSystemTrayIcon.Information, 2500)
                                if self.tray else None)
@@ -6687,7 +12020,10 @@ class PetWindow(QWidget):
         self.sig_refresh_models.connect(self.refresh_model_combo)
         self.sig_ensure_wall.connect(self._ensure_wall)
         self.sig_lamps.connect(self._apply_lamps)
+        self.sig_engine_flip.connect(self._engine_flip_back)
+        self.sig_eng_done.connect(self._on_eng_done)
         self.sig_clone_ready.connect(self.set_clone_voice)
+        self.sig_clone_ready.connect(self._autocheck_later)   # 新音色先问候一句，再自检
         self.sig_cloud_key.connect(self.ask_cloud)   # 后台线程请求弹 Key 窗 → 回主线程弹
         # 所有对话框都躲开萌宠，别糊在它脸上
         self._dlg_keeper = DlgKeeper(self)
@@ -6708,13 +12044,38 @@ class PetWindow(QWidget):
         self.chat_panel = None        # 常驻聊天窗（要过一次才建）
         self.chat_log = []            # 聊天记录：关掉窗口也不丢
         self.thermo = None
+        self.badges = None            # 人物右边的「联网 / 本地」两个小图标
+        # 聊天图标直接画在人物图上（不是独立窗口），贴着头的右上方，和头像叠约 20px
+        self._orb_open = False        # 聊天窗开着吗：开着就不转跑马灯
+        self._orb_phase = 0.0
+        self._orb_press = False
+        self._orb_timer = None
+        self._orb_hover = False
+        self._orb_watch = None        # 鼠标压住图标时盯着它：聊天窗先淡、停 0.8 秒收框
+        self._orb_hover_t0 = None
+        self._orb_watch_armed = False  # 刚点开的那一下不算（手还压在图标上）
+        self._chat_fade = None
+        # 有新版本时挂在聊天图标旁边的小 ▲（不用翻菜单也看得见）
+        self._upd_timer = None
+        self._upd_phase = 0.0
+        self._upd_hover = False
+        self._upd_press = False
+        # 桌角那把锁（锁住／解开位置）：不占菜单，直接在图上点
+        self._lock_hover = False
+        self._lock_press = False
+        QTimer.singleShot(0, self._upd_sync)   # 上次记下的版本号如果比现在新，开场就把 ▲ 亮出来
         self.rain_win = None          # 人物背后那片代码雨（独立窗口，压在人物下面）
+        self.wall_win = None          # 人物背后的主题墙（雪花 / 梅花 / 炉火 / 孔明灯 / 冰晶）
+        self.snow_win = None          # 老名字，留着兼容
         self._rain_timer = None
         if not preview:
             QTimer.singleShot(2400, lambda: threading.Thread(target=self._auto_city, daemon=True).start())  # 窗口出来后再按 IP 认城市，别抢启动
             try:
                 if self.cfg.get("code_rain", True):   # 默认就开：等人物摆好位置再铺
                     QTimer.singleShot(1600, lambda: self.toggle_code_rain(True))
+                _th = self.wall_theme()
+                if _th:
+                    QTimer.singleShot(1800, lambda t=_th: self.set_wall_theme(t))
             except Exception:
                 pass
             try:
@@ -6722,6 +12083,10 @@ class PetWindow(QWidget):
                     QTimer.singleShot(1200, self.open_thermo)
             except Exception:
                 dbg("温度计建不起来：" + traceback.format_exc()[-300:])
+            try:
+                QTimer.singleShot(900, self.open_badges)     # 人物右边的联网/本地小图标
+            except Exception:
+                pass
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
@@ -6744,12 +12109,15 @@ class PetWindow(QWidget):
             self.chat_timer.start(1500)
             QTimer.singleShot(1200, self.apply_chat_box)
             QTimer.singleShot(6000, self.sync_brain_model)   # 跑着的脑子跟配置不一致就换回来
+            QTimer.singleShot(9000, self.check_update_async)  # 开机顺手问一句有没有新版
+            QTimer.singleShot(13000, lambda: self.probe_asset_async())  # 再嗅一下包传上去没，好点绿点
             if self.cfg.get("chat_watch_on"):
                 QTimer.singleShot(4000, self._prime_chat_seen)
         if not preview:
             # 每一步单独打点并兜住异常：启动慢/卡住时，看日志就知道卡在哪一步
             for _step, _fn in (("托盘", self.build_tray), ("热键", self.setup_hotkeys),
-                               ("键盘钩子", self.setup_kb), ("输入法监听", self.setup_ime_watch)):
+                               ("键盘钩子", self.setup_kb), ("划词翻译", self.setup_sel),
+                               ("输入法监听", self.setup_ime_watch)):
                 _t_step = time.time()
                 try:
                     _fn()
@@ -6915,6 +12283,10 @@ class PetWindow(QWidget):
         except Exception:
             pass
         try:
+            self._badges_sync()
+        except Exception:
+            pass
+        try:
             if getattr(self, "rain_win", None) is not None and self.rain_win.isVisible():
                 self._place_rain()
         except Exception:
@@ -6925,6 +12297,10 @@ class PetWindow(QWidget):
         try:
             if getattr(self, "thermo", None) is not None:
                 self.thermo_follow()
+        except Exception:
+            pass
+        try:
+            self._badges_sync()
         except Exception:
             pass
 
@@ -6957,7 +12333,7 @@ class PetWindow(QWidget):
         a1.setEasingCurve(QEasingCurve.OutCubic)
 
         def peek_done():
-            self.speak("你好呀，我来上班啦～")
+            # 启动不出声（用户要求取消）：只探头、滑进来，一句不说
             self.peek_t = QTimer(self)
             self.peek_t.setSingleShot(True)
             self.peek_t.timeout.connect(lambda: self._slide_in(tx, ty))
@@ -6997,8 +12373,38 @@ class PetWindow(QWidget):
                 self.kb.stop()
             self.stop_audio()
             self.unbind_all()
+            if getattr(self, "usage", None) is not None:
+                self.usage.hide()
+                self.usage.deleteLater()
+                self.usage = None
+            if getattr(self, "badges", None) is not None:
+                self.badges.hide()
+                self.badges.deleteLater()
+                self.badges = None
             if self.tray:
                 self.tray.hide()
+        except Exception:
+            pass
+        # 退出时把「本地模型 / 联网」两个开关的状态自动存下来（下次启动照这个来，关着就不许自己拉起）
+        try:
+            self.cfg["local_off"] = bool(LOCAL_OFF["on"])
+            self.cfg["ollama_off"] = bool(OLLAMA_OFF["on"])
+            self.cfg["net_allowed"] = bool(net_on())
+            save_cfg(self.cfg)
+            dbg("退出：开关已保存 local_off=%s ollama_off=%s net=%s"
+                % (self.cfg["local_off"], self.cfg["ollama_off"], self.cfg["net_allowed"]))
+        except Exception as e:
+            dbg("退出保存开关出错 %r" % (e,))
+        # 退出就把内存/显存全交回去：卸 ollama 模型、停自带大脑、关后台进程
+        dbg("退出：开始清理本地模型与显存")
+        try:
+            th = threading.Thread(target=lambda: stop_local_models(kill_all=True), daemon=True)
+            th.start()
+            th.join(8.0)                 # 最多等 8 秒，清不完也照退
+        except Exception as e:
+            dbg("退出清理出错 %r" % (e,))
+        try:
+            release_gpu()
         except Exception:
             pass
         QApplication.instance().quit()
@@ -7006,44 +12412,76 @@ class PetWindow(QWidget):
     # ---------------- 菜单外观（半透明，可调） ---------------- #
     def menu_alpha(self):
         try:
-            return max(0.25, min(1.0, float(self.cfg.get("menu_alpha", 0.5))))
+            return max(0.10, min(1.0, float(self.cfg.get("menu_alpha", 0.5))))
         except Exception:
             return 0.5
 
-    def apply_menu_alpha(self, a=None):
-        """菜单配色跟系统主题走：深色 → 黑底半透（默认 50%），浅色 → 白底
+    def menu_skin(self):
+        return str(self.cfg.get("menu_skin", "system") or "system")
 
-        滑块拖一下就实时变透/变实；边框、字色、选中色一起换，不会一半黑一半白。
+    def set_menu_skin(self, key, silent=False):
+        """换菜单皮肤（跟随系统 / 磨砂玻璃 / 墨夜 …），当场重上色"""
+        self.cfg["menu_skin"] = key or "system"
+        save_cfg(self.cfg)
+        self.apply_menu_alpha()
+        if not silent:
+            label = dict(MENU_SKINS).get(self.cfg["menu_skin"], self.cfg["menu_skin"])
+            self.toast("菜单皮肤：%s" % label)
+        try:
+            row = getattr(self, "_skin_item", None)
+            if row is not None:
+                row.set_current(self.cfg["menu_skin"])
+        except Exception:
+            pass
+
+    def apply_menu_alpha(self, a=None):
+        """菜单配色：皮肤（跟随系统/磨砂玻璃/墨夜…）＋透明度滑块，一起换成一套。
+
+        滑块拖一下就实时变透/变实；边框、字色、选中色跟着走，不会一半黑一半白。
         """
         a = self.menu_alpha() if a is None else a
-        al = int(max(0.25, min(1.0, float(a))) * 255)
         app = QApplication.instance()
         if app is None:
             return
-        if sys_is_dark():
-            bg = "rgba(18,19,23,%d)" % al
-            bd = "rgba(92,97,108,%d)" % min(255, al)
-            fg = "#e9ecf4"
-            sel_bg = "rgba(34,224,114,%d)" % int(al * 0.72)
-            sel_fg = "#06130b"
-            dis = "rgba(150,156,170,%d)" % min(255, int(al * 0.85))
-            sep = "rgba(110,116,130,%d)" % min(255, int(al * 0.8))
-        else:
-            bg = "rgba(252,250,255,%d)" % al
-            bd = "rgba(186,170,200,%d)" % min(255, al)
-            fg = "#3a3642"
-            sel_bg = "rgba(255,192,214,%d)" % min(255, al)
-            sel_fg = "#2b2733"
-            dis = "rgba(120,116,132,%d)" % min(255, al)
-            sep = "rgba(160,150,178,%d)" % min(255, int(al * 0.8))
+        c = menu_skin_palette(self.menu_skin(), a)
+        # 浅色皮肤（磨砂玻璃 / 宣纸）里，自绘那几条要换深字，不然看着像没写
+        global _MENU_DARK, _MENU_CARD, _MENU_CARD_BD
+        sk = self.menu_skin()
+        _MENU_DARK = None if sk in ("", "system") else True
+        # 面板底图不要了：每一条自己是一块飘在空中的小卡片，颜色取皮肤主色
+        tint = menu_skin_tint(sk)
+        al = int(max(0.10, min(0.90, float(a))) * 255)
+        card = "rgba(%d,%d,%d,%d)" % (tint.red(), tint.green(), tint.blue(), al)
+        card_sel = c["sel_bg"]
+        _MENU_CARD = QColor(tint.red(), tint.green(), tint.blue(), al)
+        _MENU_CARD_BD = qcolor_from_css(c["bd"], 0.55)
         app.setStyleSheet(
-            "QMenu{background-color:%s;border:1px solid %s;border-radius:10px;padding:6px;}"
-            "QMenu::item{padding:6px 26px 6px 20px;border-radius:6px;color:%s;}"
-            "QMenu::item:selected{background-color:%s;color:%s;}"
-            "QMenu::item:disabled{color:%s;}"
-            "QMenu::separator{height:1px;background:%s;margin:5px 12px;}"
+            # 菜单本体完全透明（没有底板），只在每一条上画卡片：
+            # 上 2 下 3 的间距跟自绘控件里的 paint_menu_card 对齐，整套都是 5px 空档、9px 圆角
+            "QMenu{background:transparent;border:none;padding:4px 4px 5px 4px;}"
+            "QMenu::item{margin:2px 2px 3px 2px;padding:6px 20px 6px 14px;"
+            "border-radius:9px;border:1px solid %s;background-color:%s;color:%s;}"
+            "QMenu::item:selected{background-color:%s;color:%s;border-color:%s;}"
+            "QMenu::item:disabled{color:%s;background-color:rgba(%d,%d,%d,%d);}"
+            "QMenu::separator{height:1px;background:%s;margin:7px 14px;}"
             "QMenu::indicator{width:14px;height:14px;}"
-            % (bg, bd, fg, sel_bg, sel_fg, dis, sep))
+            % (c["bd"], card, c["fg"], card_sel, c["sel_fg"], c["sel_bg"],
+               c["dis"], tint.red(), tint.green(), tint.blue(), max(0, int(al * 0.55)),
+               c["sep"]))
+        # 开着的菜单里，名字条/滑块条/开关条这些自绘控件跟着换字色
+        try:
+            dark = menu_is_dark()
+            for cls in ("MenuGlowItem", "MenuLangItem", "MenuWallItem",
+                        "MenuPortraitItem", "MenuSwitchItem", "MenuDualSwitchItem"):
+                cc = globals().get(cls)
+                if cc is None:
+                    continue
+                for wdg in app.allWidgets():
+                    if isinstance(wdg, cc):
+                        wdg._dark = dark
+                        wdg.update()
+        except Exception:
+            pass
 
     def _prepare_menu(self, m):
         """让菜单真的透出桌面：圆角 + 透明底 + 去系统投影"""
@@ -7127,9 +12565,8 @@ class PetWindow(QWidget):
         for i, (act, b) in enumerate(binds.items()):
             if act not in ANIM_NAMES:
                 continue
-            if act == "chat" and self.cfg.get("hold_to_talk", True):
-                # 按住说话走低级键盘钩子；这里再 RegisterHotKey 会把键吃掉，
-                # 长按反而没反应（原来小键盘 0 就是这样），所以跳过
+            if act == "chat":
+                # 呼出聊天窗走低级键盘钩子：这个键要整颗吞掉，不能再打进输入框
                 continue
             hid = 0xA100 + i
             if user32.RegisterHotKey(hwnd, hid, 0x4000, int(b.get("vk", 0))):  # MOD_NOREPEAT
@@ -7137,22 +12574,17 @@ class PetWindow(QWidget):
             else:
                 fails.append(b.get("label", "?"))
         if fails:
-            self.toast("这些键被别的程序占用了：" + "、".join(fails) + "，可在「改键位」里换一个")
+            self.toast("这些键被别的程序占用了：" + "、".join(fails))
         self.rebuild_tray()
 
     def on_hotkey(self, hid):
         act = self._hotkey_ids.get(int(hid))
         if not act:
             return
-        if act in ("typing", "angry"):
-            return             # 这两个动作已经下线：菜单里没了，热键也不再响应
-        if act == "read":
-            self.read_selection()
-        elif act == "chat":
-            if self.cfg.get("hold_to_talk", True):
-                # 按住说话：按下/松开由键盘钩子负责，这里不再切换
-                return
-            self.chat_toggle()
+        if act in ("typing", "angry", "read"):
+            return             # 这几个动作已经下线：菜单里没了，热键也不再响应
+        if act == "chat":
+            self.open_chat_panel()
         else:
             self.play_anim(act)
 
@@ -7284,7 +12716,7 @@ class PetWindow(QWidget):
 
     # ---------------- 真实键盘 -> 飘字 ---------------- #
     def setup_kb(self):
-        need_hook = self.cfg.get("keys_live", True) or self.cfg.get("hold_to_talk", True)
+        need_hook = bool(self.cfg.get("keys_live", True))
         if need_hook:
             if self.kb is None:
                 self.kb = _KbHook()
@@ -7292,7 +12724,7 @@ class PetWindow(QWidget):
                 self.kb.hot.connect(self.on_hot_key)
                 self.kb.ask_hit.connect(self.on_ask_hit)
                 self.kb.lip_hit.connect(self.toggle_lip)
-            self.kb.watch_vk = self.watch_vks() if self.cfg.get("hold_to_talk", True) else None
+                self.kb.watch_vk = self.watch_vks()   # 小键盘 . 只用来呼出聊天窗
             self.kb.on_char = self.click_instant      # 钩子线程直接出声，不等 Qt 队列
             if not self.kb.start():
                 self.toast("键盘监听没装上（不影响其它功能）")
@@ -7352,17 +12784,8 @@ class PetWindow(QWidget):
         cp = getattr(self, "click", None)
         if cp is None:
             return
-        # 录音中不响（别把自己的敲键声录进麦克风）。但这个标记绝不能一直挂着，
-        # 否则敲键声就"永远消失"了：录音早结束了（或那一路异常退出）就当场摘掉。
-        if getattr(self, "ai_recording", False):
-            t0 = getattr(self, "_rec_t0", 0.0)
-            if t0 and (time.time() - t0) < 120.0:
-                return
-            self.ai_recording = False
-            cp.muted = False
-            dbg("敲键声：录音标记卡住了，已经清掉")
         if getattr(cp, "muted", False):
-            cp.muted = False         # 同理：静音标记漏复位时自愈，不然整晚都没声
+            cp.muted = False         # 静音标记漏复位时自愈，不然整晚都没声
         prof = self.cfg.get("kb_sound", "clicky")
         if prof and prof != "off":
             self.click.play(prof, float(self.cfg.get("kb_vol", 0.02)), char_note(ch))
@@ -7460,8 +12883,6 @@ class PetWindow(QWidget):
     def tap_hand(self, ch, sound=True):
         """按键 -> 敲键声 + 两只手抬一下"""
         prof = self.cfg.get("kb_sound", "clicky")
-        if getattr(self, "ai_recording", False):
-            sound = False      # 正在录音：一点敲键声都不放（会被录进去，也怕播放+采集打架）
         if sound and prof and prof != "off":
             self.click.play(prof, float(self.cfg.get("kb_vol", 0.02)), char_note(ch))
         if not self.cfg.get("hands_tap", True):
@@ -7534,6 +12955,7 @@ class PetWindow(QWidget):
         self.cfg["keys_live"] = bool(checked)
         save_cfg(self.cfg)
         self.setup_kb()
+        self.setup_sel()
         self.toast("现在会跟着你敲的字飘" if checked else "已关掉键盘跟读")
 
     def toggle_keys_keyboard(self, checked):
@@ -7609,8 +13031,7 @@ class PetWindow(QWidget):
                         self._letter_accum -= 0.085
                         self.tap_hand(self._tap_flip and "a" or "l")
                         self._tap_flip = not self._tap_flip
-                        if not getattr(self, "ai_recording", False):
-                            self.spawn_letter()      # 录音时不往桌上"打"字，只留敲的手势
+                        self.spawn_letter()      # 桌上"打"出字来
                 else:
                     if pr > 0.40 and not self._slam_done[0]:
                         self._slam_done[0] = True
@@ -7657,29 +13078,590 @@ class PetWindow(QWidget):
                 pass
 
     # ---------------- 菜单 ---------------- #
-    def menu(self):
-        # 一级只留高频入口，其余按「朗读 / 声音与口型 / 形象与外观 / 动作 / AI / 助手 /
-        # 环境与模型 / 启动与系统」归类，避免一长条平铺找不到东西。
-        m = QMenu(self)
-        a_hi = m.addAction("打个招呼（试口型）")
-        a_hi.triggered.connect(self.say_hello)
+    # ---------------- 版本 / 更新 ---------------- #
+    def _target_ver(self):
+        """这一轮该看哪个版本：有新版看新版，否则看规矩里的下一个"""
+        latest = str(getattr(self, "_latest_ver", "") or "").strip().lstrip("vV")
+        if latest and ver_newer(latest, APP_VERSION):
+            return latest
+        return next_version(APP_VERSION)
 
-        # ---- 朗读 ----
-        m_rd = m.addMenu("朗读")
-        a_speak = m_rd.addAction("朗读文字…")
-        a_speak.triggered.connect(self.ask_speak)
-        a_paste = m_rd.addAction("朗读剪贴板")
-        a_paste.triggered.connect(self.speak_clipboard)
-        read_key = self.cfg.get("binds", {}).get("read", {}).get("label", "未绑定")
-        a_sel = m_rd.addAction(f"朗读选中的文字（{read_key}）")
-        a_sel.triggered.connect(self.read_selection)
-        m_rd.addSeparator()
-        a_file = m_rd.addAction("播放音频文件…")
-        a_file.triggered.connect(self.ask_audio)
+    def probe_asset_async(self, ver=None, say=False, force=False):
+        """联网时嗅一下（一次看几个版本，别太勤）：从「下一个版本」往后连看 SPAN 个。
+        哪个版本服务器上真有安装包 → 那一版点绿点；都没有 → 这次先不点，等下次发版。"""
+        if not net_on():
+            if say:
+                self.toast("联网关着，先打开联网才能看服务器上有没有这个包")
+            return
+        if self._asset_checking:
+            return
+        try:
+            if (not force) and time.time() - float(self._assets_at or 0) < self.ASSET_TTL:
+                return                      # 刚嗅过没多久，别一遍遍敲 GitHub
+        except Exception:
+            pass
+        self._asset_checking = True
+        if say:
+            self.toast("嗅一下 v%s 往后几个版本的安装包…" % str(ver or self._target_ver()), 3000)
+        base = str(ver or self._target_ver()).strip().lstrip("vV")
+
+        def work():
+            payload = ""
+            try:
+                payload = json.dumps(probe_range(base, span=self.ASSET_SPAN), ensure_ascii=False)
+            except Exception:
+                payload = ""
+            try:
+                self.sig_assets.emit(payload or "")
+            except Exception:
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_assets_result(self, payload):
+        """主线程：把这一批嗅探结果记下来，顺手算出「最高的能下版本」"""
+        self._asset_checking = False
+        try:
+            data = json.loads(payload or "")
+        except Exception:
+            return
+        if not isinstance(data, dict):
+            return
+        ok = data.get("ok") or {}
+        if isinstance(ok, dict):
+            for v, info in ok.items():
+                v = str(v or "").strip().lstrip("vV")
+                if v and isinstance(info, dict):
+                    self._assets[v] = info
+        self._assets_at = time.time()
+        self._assets_scanned = [str(v) for v in (data.get("scanned") or [])]
+        newest = str(data.get("newest") or "").strip().lstrip("vV")
+        if newest and ver_newer(newest, APP_VERSION) and ver_newer(newest, self._latest_ver or ""):
+            # GitHub 的 latest 接口偶尔抽风，这里按「真有包的最高版本」补一刀
+            self._latest_ver = newest
+            self.cfg["latest_ver"] = newest
+            try:
+                save_cfg(self.cfg)
+            except Exception:
+                pass
+        try:
+            self._upd_sync()
+        except Exception:
+            pass
+        self.update()
+
+    def _asset_ready(self, ver):
+        return bool(ver) and str(ver).strip().lstrip("vV") in self._assets
+
+    def _asset_missing(self, ver):
+        """真去嗅过、那一批也扫过它、但仍然没包 → 这才是「确实没有」"""
+        v = str(ver or "").strip().lstrip("vV")
+        if not v or v in self._assets:
+            return False
+        if not self._assets_at:
+            return False
+        return (not self._assets_scanned) or (v in self._assets_scanned)
+
+    def _asset_dot(self, ver):
+        """绿=有包能下，红=确实还没有（点不动），空=没嗅过/没联网，不算数"""
+        if self._asset_ready(ver):
+            return "ok"
+        if self._asset_missing(ver):
+            return "no"
+        return ""
+
+    def check_update_async(self, force=False, say=False):
+        """后台问一次 GitHub 的最新版本；force=用户自己点的，say=结果要用气泡回话"""
+        if self._update_checking:
+            if say:
+                self.toast("正在查更新，等我一下…")
+            return
+        if not net_on():
+            if say:
+                self.toast("联网关着，先打开联网才能查更新")
+            return
+        if not force:
+            try:
+                last = float(self.cfg.get("update_checked_at", 0) or 0)
+            except Exception:
+                last = 0.0
+            if time.time() - last < 6 * 3600:      # 六小时内查过就信上次的结果
+                return
+        self._update_checking = True
+        self._update_asking = bool(say)
+        if say:
+            self.toast("查一下有没有新版…")
+
+        def work():
+            v = ""
+            try:
+                v = check_update()
+            except Exception:
+                v = ""
+            try:
+                self.sig_update.emit(v or "")
+            except Exception:
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_update_result(self, ver):
+        """主线程：拿到版本号了，记下来 + 决定要不要提醒"""
+        self._update_checking = False
+        asking = self._update_asking
+        self._update_asking = False
+        ver = str(ver or "").strip().lstrip("vV")
+        if not ver:
+            if asking:
+                self.toast("没问到最新版本（GitHub 没连上），过会儿再点一次")
+            return
+        self._latest_ver = ver
+        self.cfg["latest_ver"] = ver
+        self.cfg["update_checked_at"] = int(time.time())
+        new = ver_newer(ver, APP_VERSION)
+        if new and str(self.cfg.get("update_seen") or "") != ver:
+            self.cfg["update_seen"] = ver      # 同一个版本只念一次
+        try:
+            save_cfg(self.cfg)
+        except Exception:
+            pass
+        try:
+            self._upd_sync()                   # 人物身上那颗 ▲ 该亮就亮，该灭就灭
+        except Exception:
+            pass
+        if new:
+            self.toast("有新版本 v%s 了：点我头上那颗 ▲ 就能更新" % ver, 7000)
+        elif asking:
+            self.toast("已经是最新版 v%s 啦" % APP_VERSION)
+        self.probe_asset_async(ver if new else next_version(APP_VERSION))   # 顺手嗅一下包在不在，好在菜单上点绿点
+
+    def update_download(self, ver=None):
+        """点版本这一条：直接开浏览器，跳到这个版本的安装包"""
+        ver = str(ver or getattr(self, "_latest_ver", "") or next_version(APP_VERSION)).strip().lstrip("vV")
+        if not net_on() and not self._ask_turn_net_on():
+            self.toast("联网关着，先打开联网再下安装包")
+            return
+        self.toast("打开浏览器，去下 v%s 的安装包…" % ver, 3600)
+        self._update_url_ver = ver            # 万一浏览器打不开，退回来用程序自己下
+
+        def work():
+            url = ""
+            try:
+                url = pick_download_url(ver)
+            except Exception:
+                url = update_exe_url(ver)
+            try:
+                self.sig_open_url.emit(url or update_exe_url(ver))
+            except Exception:
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def update_copy_url(self, ver=None):
+        ver = str(ver or getattr(self, "_latest_ver", "") or APP_VERSION).strip().lstrip("vV")
+        url = update_exe_url(ver)
+        try:
+            QApplication.clipboard().setText(url)
+            self.toast("安装包地址已复制：v%s" % ver, 3600)
+        except Exception:
+            self.toast("复制失败，地址是 " + url, 5000)
+
+    def _name_menu(self, m):
+        """一级菜单最上面那一条就是它的名字（默认 MOCO）：点一下就地改，
+        不弹对话框（菜单这一条自己变成输入框，回车存、Esc 不改、点到别处也存）。
+        名字条钉在最上面，不参与拖动排序，免得手一滑把名字拖到菜单底下找不着。"""
+        gi = MenuGlowItem(self.pet_name(), m)
+        gi.fixed = True
+        gi.editable = True               # 原地输入，不弹框
+        gi.marquee = True                # 最顶上那一条，给它一圈慢慢转的光，一眼能看见
+        gi.center_text = True            # 名字当标题用：居中
+        gi.card = False                  # 名字条自己有一圈蓝框，不再铺卡片（免得套两层）
+        gi.setCursor(Qt.ArrowCursor)     # 不给抓手光标：这条拖不动，只认「点」
+        gi.setToolTip("它现在叫「%s」——点一下这里直接打字改名，回车就存（Esc 不改）"
+                      % self.pet_name())
+        wa = QWidgetAction(m)
+        wa.setDefaultWidget(gi)
+        wa.setProperty("fixed", True)
+        wa.setProperty("mkey", "名字")
+        m.addAction(wa)
+        self._name_item = gi             # 改名后回来刷新文字用
+        self._name_act = wa              # 排完顺序时把它按回最上面
+        gi.renamed.connect(self.set_pet_name)
+        return m
+
+    def _wall_menu(self, m):
+        """名字下面那一条：背景墙。◀ ▶ 换主题，中间按住左右拖＝透明度（10%~90%）。
+        跟名字一样钉死：不参与拖动排序，菜单排过序也不会把它挤走。"""
+        wi = MenuWallItem([(k, v[1]) for k, v in WALL_THEMES.items()],
+                          self.wall_theme(), self.wall_alpha(), m)
+        wi.setToolTip("点两边箭头换背景主题（转到「不用背景墙」就是关掉）\n"
+                      "中间那条按住左右拖 = 背景透明度（10%~90%），松手就记住")
+        wa = QWidgetAction(m)
+        wa.setDefaultWidget(wi)
+        wa.setProperty("fixed", True)
+        wa.setProperty("mkey", "背景墙")
+        m.addAction(wa)
+        wi.theme_changed.connect(lambda k: self.set_wall_theme(k, silent=True))
+        wi.alpha_preview.connect(lambda v: self.apply_wall_alpha(v, False))
+        wi.alpha_done.connect(lambda v: self.apply_wall_alpha(v, True))
+        self._wall_item = wi
+        self._wall_act = wa
+        return wi
+
+    def _skin_menu(self, m):
+        """背景墙下面那一条：菜单自己长什么样。
+        ◀ ▶ 换皮肤（跟随系统 / 磨砂玻璃 / 墨夜 …），中间那条拖＝菜单透明度（10%~90%）。
+        同一个滑块只管菜单本身的不透明，跟背景墙那条各管各的；钉死，不许拖。"""
+        wi = MenuWallItem(list(MENU_SKINS), self.menu_skin(),
+                          max(0.10, min(0.90, self.menu_alpha())), m, off_label=None)
+        wi.setToolTip("点两边箭头换菜单皮肤（第一个是跟随系统）\n"
+                      "中间那条按住左右拖 = 菜单透明度（10%~90%），松手就记住")
+        wa = QWidgetAction(m)
+        wa.setDefaultWidget(wi)
+        wa.setProperty("fixed", True)
+        wa.setProperty("mkey", "菜单皮肤")
+        m.addAction(wa)
+        wi.theme_changed.connect(lambda k: self.set_menu_skin(k, silent=True))
+        wi.alpha_preview.connect(lambda v: self.apply_menu_alpha(v))
+        wi.alpha_done.connect(lambda v: self.set_menu_alpha(v))
+        self._skin_item = wi
+        self._skin_act = wa
+        return wi
+
+    def set_menu_alpha(self, v):
+        """菜单透明度：拖完松手才存（拖动过程只画不存）"""
+        a = max(0.10, min(0.90, float(v)))
+        self.cfg["menu_alpha"] = a
+        save_cfg(self.cfg)
+        self.apply_menu_alpha(a)
+
+    def _portrait_menu(self, m):
+        """名字下面那张「她自己的图」：拿当前立绘的上半身当封面，钉死不拖。
+        关掉了就不加这一条（cfg 里的 menu_portrait）。"""
+        # 这条永远是菜单的骨头，不许关（2026-12-15）：菜单里已经没有关它的入口了，
+        # 老配置里若留着 menu_portrait=False 也照旧显示，别把她的图弄丢
+        try:
+            pic = ASSETS / "character.png"
+        except Exception:
+            pic = None
+        wi = MenuPortraitItem(str(pic) if pic else "", m, None,     # 底色用当前皮肤的半透卡片色
+                              zoom=self.cfg.get("menu_portrait_zoom", 1.0),
+                              zoom_cb=self._set_portrait_zoom,
+                              chars=self.character_dirs(),
+                              cur=self.current_character(),
+                              char_cb=self._switch_char_from_menu,
+                              folder_cb=self.open_char_lib)
+        wa = QWidgetAction(m)
+        wa.setDefaultWidget(wi)
+        wa.setProperty("fixed", True)
+        wa.setProperty("mkey", "她的图")
+        m.addAction(wa)
+        self._portrait_item = wi
+        self._portrait_act = wa
+        return wi
+
+    def _switch_char_from_menu(self, step):
+        """菜单里这张图的左／右箭头：在形象库里绕着换造型，换完就地刷新这张图"""
+        try:
+            names = self.character_dirs()
+        except Exception:
+            return
+        if not names:
+            self.toast("形象库里还没有别的造型：拖张图进来就自动存")
+            return
+        cur = self.current_character()
+        i = names.index(cur) if cur in names else 0
+        nm = names[(i + int(step)) % len(names)]
+        self.use_character(nm)
+        it = getattr(self, "_portrait_item", None)
+        if it is not None:
+            try:
+                it.set_char(str(CHAR_LIB / nm / "character.png"), nm)
+            except Exception:
+                pass
+
+    def _set_portrait_zoom(self, z):
+        """菜单里那张图的放大倍数：先记内存，停手 0.6 秒再写盘（滚的时候别每个刻度都存）"""
+        try:
+            self.cfg["menu_portrait_zoom"] = round(max(0.7, min(3.0, float(z))), 3)
+        except Exception:
+            return
+        t = getattr(self, "_pz_timer", None)
+        if t is None:
+            t = QTimer(self)
+            t.setSingleShot(True)
+            t.setInterval(600)
+            t.timeout.connect(lambda: save_cfg(self.cfg))
+            self._pz_timer = t
+        t.start()
+
+    def toggle_menu_portrait(self, checked):
+        """菜单里那张她的图：开/关（关了就省一截高度）"""
+        self.cfg["menu_portrait"] = bool(checked)
+        save_cfg(self.cfg)
+        self.toast("菜单里放她的图" if checked else "菜单里不图了")
+
+    def set_pet_name(self, name):
+        """名字改到哪，哪儿跟着换：菜单这一条、聊天窗标题、说话的自称、署名"""
+        name = str(name or "").strip()
+        if not name:
+            return
+        old = self.pet_name()
+        self.cfg["ai_name"] = name
+        save_cfg(self.cfg)
+        self._refresh_name_item()
+        try:
+            cp = getattr(self, "chat_panel", None)
+            if cp is not None:
+                cp.setWindowTitle(f"跟{self.pet_name()}聊天")
+        except Exception:
+            pass
+        if name != old:
+            self.toast("记住了，它现在叫 %s" % name, 3000)
+
+    def _refresh_name_item(self):
+        """名字改完，菜单里的那条文字跟着换（还开着的菜单不用重开）"""
+        try:
+            gi = getattr(self, "_name_item", None)
+            if gi is not None:
+                gi.text = self.pet_name()
+                gi.setMinimumWidth(gi.fontMetrics().horizontalAdvance(gi.text) + 30)
+                gi.setToolTip("它现在叫「%s」——点一下就能改名" % self.pet_name())
+                gi.update()
+        except Exception:
+            pass
+
+    def _ver_menu(self, m):
+        """语言下面的「版本」：一条，点一下就开浏览器。
+        下哪个版本由版本号自己定 —— 已最新就照规矩下一个（1.1.1 → 1.1.2），
+        查到有新版就下那个。"""
+        latest = str(getattr(self, "_latest_ver", "") or "")
+        new = bool(latest) and ver_newer(latest, APP_VERSION)
+        target = latest if new else next_version(APP_VERSION)
+        text = ("▲ 版本 v%s" % latest) if new else ("版本 v%s" % APP_VERSION)
+        if new:
+            dot = self._asset_dot(target)   # "ok"=绿（点得动） / "no"=红（点了不动） / ""=还没嗅到
+        else:
+            dot = "no"                      # 没新版：红灯直接亮着，就是「无更新」
+        gi = MenuGlowItem(text, m)
+        gi.fixed = True
+        gi.center_text = True            # 版本这一条居中对齐（点还在右边，不挤字）
+        gi.marquee = bool(new)           # 只有「有新版」才跑马灯，平时是安静的一条
+        gi.dot = dot
+        tip = "无更新：现在就是最新 v%s（服务器上也没有更高的版本）" % APP_VERSION
+        if new and dot == "ok":
+            tip = "有新版本 v%s（绿点）：点一下就用浏览器去下" % target
+        elif new:
+            tip = "查到新版本 v%s，但它的安装包还没传上去（红点）：现在点没反应" % target
+        gi.setToolTip(tip)
+        wa = QWidgetAction(m)
+        wa.setDefaultWidget(gi)
+        wa.setProperty("fixed", True)
+        wa.setProperty("mkey", "版本")
+        m.addAction(wa)
+        if dot == "no":
+            gi.clicked.connect(lambda: None)   # 红点：点它不干任何事（无更新 / 包还没传）
+        else:
+            gi.clicked.connect(lambda: self.update_download(target))
+        if net_on() and not self._asset_checking:
+            # 菜单一打开顺手嗅一次（内部十分钟才真发请求）：一直挂着的人也能等到新版
+            QTimer.singleShot(400, lambda v=target: self.probe_asset_async(v))
+        return m
+
+    def start_online_update(self, ver=None):
+        """一键更新：程序里下安装包（带进度），下完退出并起安装包"""
+        ver = str(ver or getattr(self, "_latest_ver", "") or APP_VERSION).strip().lstrip("vV")
+        if not net_on() and not self._ask_turn_net_on():
+            self.toast("联网关着，先打开联网才能更新", 3600)
+            return
+        old = getattr(self, "update_dlg", None)
+        if old is not None and old.isVisible():
+            old.raise_()
+            old.activateWindow()
+            return
+        d = UpdateDownloader(self, ver)
+        self.update_dlg = d
+        d.sig_done.connect(lambda ok, info, v=ver: self._update_downloaded(ok, info, v))
+        self.place_dialog(d)
+        d.show()
+        d.start()
+        self.toast("开始下 v%s（约一百多兆，可取消）" % ver, 3200)
+
+    def _update_downloaded(self, ok, info, ver):
+        """下完了：问一句怎么装；没成就给两条退路（浏览器 / 复制地址）"""
+        from PySide6.QtWidgets import QMessageBox
+        if not ok:
+            box = QMessageBox(self)
+            box.setWindowTitle("更新")
+            box.setIcon(QMessageBox.Warning)
+            box.setText("自己下没成功：%s" % str(info)[:120])
+            box.setInformativeText("要改用浏览器下吗？")
+            b_web = box.addButton("用浏览器下载", QMessageBox.AcceptRole)
+            b_copy = box.addButton("复制地址", QMessageBox.ActionRole)
+            b_no = box.addButton("算了", QMessageBox.RejectRole)
+            box.setDefaultButton(b_web)
+            box.setEscapeButton(b_no)
+            self.place_dialog(box)
+            box.exec()
+            who = box.clickedButton()
+            if who is b_web:
+                self.update_download(ver)
+            elif who is b_copy:
+                self.update_copy_url(ver)
+            return
+        path = str(info)
+        box = QMessageBox(self)
+        box.setWindowTitle("装 v%s" % ver)
+        box.setIcon(QMessageBox.Question)
+        box.setText("v%s 的安装包下好了。" % ver)
+        box.setInformativeText("点「立即安装」我就先退出，安装包约 10 秒后自己起来，一路默认值装完就完事；"
+                               "选「普通安装」你自己点下一步。")
+        b_auto = box.addButton("立即安装（不用点下一步）", QMessageBox.AcceptRole)
+        b_man = box.addButton("普通安装（我自己点）", QMessageBox.ActionRole)
+        b_later = box.addButton("先不装", QMessageBox.RejectRole)
+        box.setDefaultButton(b_auto)
+        box.setEscapeButton(b_later)
+        self.place_dialog(box)
+        box.exec()
+        who = box.clickedButton()
+        if who is b_auto:
+            self._run_installer(path, silent=True)
+        elif who is b_man:
+            self._run_installer(path, silent=False)
+        else:
+            try:
+                subprocess.Popen(["explorer", "/select,", path])
+            except Exception:
+                pass
+            self.toast("安装包先放着：%s" % Path(path).name, 4200)
+
+    def _run_installer(self, path, silent=False):
+        """先把自己退干净，再用一个小 bat 延时拉起安装包（不然 exe 被占用，装不上）"""
+        path = str(path)
+        if not os.path.exists(path):
+            self.toast("安装包不见了：%s" % path, 5000)
+            return
+        bat = Path(tempfile.gettempdir()) / ("moco_update_%d.bat" % int(time.time()))
+        lines = ["@echo off",
+                 "ping -n 11 127.0.0.1 >nul",            # 等我这边道别 + 放掉文件锁
+                 'start "" "%s"%s' % (path, " /S" if silent else ""),
+                 'del "%~f0"']
+        body = "\r\n".join(lines)
+        try:
+            bat.write_text(body, encoding="mbcs")
+        except Exception:
+            bat.write_text(body, encoding="utf-8")
+        try:
+            subprocess.Popen(["cmd", "/c", str(bat)], creationflags=0x08000000, close_fds=True)
+        except Exception as e:
+            self.toast("起安装包失败：%r" % (e,), 5000)
+            return
+        self.toast("萌宠先退一下，安装包约 10 秒后自己起来", 4200)
+        QTimer.singleShot(700, self.quit_app)
+
+    def _open_url(self, url):
+        """主线程：交给浏览器打开；打不开的安装包就退回程序自己下"""
+        url = str(url or "").strip()
+        if not url:
+            return
+        ok = False
+        try:
+            import webbrowser
+            ok = bool(webbrowser.open(url))
+        except Exception:
+            ok = False
+        if ok:
+            if url.lower().endswith(".exe"):
+                self.toast("浏览器已经在下了，装完覆盖一下就好（配置和形象都留着）", 5200)
+            return
+        ver = str(getattr(self, "_update_url_ver", "") or "")
+        if url.lower().endswith(".exe") and ver:
+            self.toast("浏览器没反应，改由我自己下 v%s…" % ver, 3200)
+            self.start_online_update(ver)
+            return
+        try:
+            QApplication.clipboard().setText(url)
+        except Exception:
+            pass
+        self.toast("浏览器没打开，地址已复制，粘到浏览器就能下", 5000)
+
+    def _sub_menu(self, parent, title):
+        """建一个能拖着排序的子菜单（每层各自记自己的顺序）"""
+        sm = DragMenu(title, parent)
+        sm.setProperty("mkey", title)
+        try:
+            sm.orderChanged.connect(self._on_menu_order)
+        except Exception:
+            pass
+        if isinstance(parent, QMenu):
+            parent.addAction(sm.menuAction())
+        return sm
+
+    def _menu_prepare(self, root):
+        """给每一项打上"不随语言变"的标记，再按存下来的顺序排一遍"""
+        order = self.cfg.get("menu_order") or {}
+
+        def walk(menu):
+            for a in menu.actions():
+                if a.isSeparator():
+                    continue
+                if not str(a.property("mkey") or ""):
+                    w = a.defaultWidget() if isinstance(a, QWidgetAction) else None
+                    key = getattr(w, "text", "") or a.text()
+                    a.setProperty("mkey", str(key or ""))
+                sub = a.menu()
+                if isinstance(sub, DragMenu):
+                    sub.apply_order(order.get(sub.key_path()) or [])
+                    walk(sub)
+
+        if isinstance(root, DragMenu):
+            for a in root.actions():
+                if a.isSeparator():
+                    continue
+                if not str(a.property("mkey") or ""):
+                    w = a.defaultWidget() if isinstance(a, QWidgetAction) else None
+                    a.setProperty("mkey", str(getattr(w, "text", "") or a.text() or ""))
+                sub = a.menu()
+                if isinstance(sub, DragMenu):
+                    sub.apply_order(order.get(sub.key_path()) or [])
+                    walk(sub)
+
+    def _on_menu_order(self, path, keys):
+        """松手：把这一层的新顺序存进配置（key 用固定标记，切语言也不会丢）"""
+        try:
+            d = dict(self.cfg.get("menu_order") or {})
+            if keys:
+                d[path] = list(keys)
+            else:
+                d.pop(path, None)
+            self.cfg["menu_order"] = d
+            save_cfg(self.cfg)
+            dbg("菜单顺序已保存：%s -> %s" % (path, "|".join(keys)))
+        except Exception:
+            dbg("菜单顺序保存失败：" + traceback.format_exc()[-160:])
+
+    def reset_menu_order(self):
+        """一键还原：把存下来的顺序全清掉，下次右键就是原样"""
+        self.cfg["menu_order"] = {}
+        save_cfg(self.cfg)
+        self.toast("菜单顺序已还原", 3500)
+
+    def menu(self):
+        # 一级只留高频入口，其余按「声音与口型 / 形象与外观 / 动作 / AI / 助手 /
+        # 环境 / 启动与系统」归类，避免一长条平铺找不到东西。
+        m = DragMenu(self)
+        self._name_item = None
+        self._name_menu(m)              # 最上面：它叫什么（点一下就改）
+        self._portrait_menu(m)          # 名字正下方：她自己的图（当前立绘上半身）
+        self._wall_menu(m)              # 再下面：背景墙（◀ 主题 ▶ ＋ 透明度滑块）
+        self._skin_menu(m)              # 再下面：菜单皮肤（◀ 皮肤 ▶ ＋ 菜单透明度）
+        m.addSeparator()
 
         # ---- 声音与口型 ----
-        m_sv = m.addMenu("声音与口型")
-        m_v = m_sv.addMenu("声音（在用：%s）" % self._voice_label())
+        m_sv = self._sub_menu(m, "声音与口型")
+        # 「打个招呼（试口型）」这条按用户要求撤掉（2026-12-15）：试口型没必要占一条，
+        # say_hello() 还留着（开机/解锁时的招呼还用它），只是菜单里不再入口
+        m_v = self._sub_menu(m_sv, "声音（在用：%s）" % self._voice_label())
         self._build_voice_menu(m_v)
         m_v.addSeparator()
         a_rate = m_v.addAction("语速（现在 %s，拖滑块调）…"
@@ -7687,7 +13669,7 @@ class PetWindow(QWidget):
         a_rate.triggered.connect(self.open_rate_panel)
         a_rate.setToolTip("拖动滑块调说话快慢，双击滑块面板关掉；下一句生效")
 
-        m_click = m_sv.addMenu("敲键声")
+        m_click = self._sub_menu(m_sv, "敲键声")
         cur = self.cfg.get("kb_sound", "clicky")
         for key in ["off"] + CLICK_PROFILES:
             act = m_click.addAction(CLICK_NAMES.get(key, key))
@@ -7706,42 +13688,20 @@ class PetWindow(QWidget):
         a_ins.triggered.connect(lambda c=False: self.set_kb_instant(bool(c)))
         a_ins.setToolTip("开：每一下都当场发声，不合并、不排队；关：连击做 60ms 平滑")
 
-        m_sp = m_sv.addMenu("口型灵敏度")
-        a_mic = m_sp.addAction("嘴跟着我说话（听麦克风）")
-        a_mic.setCheckable(True)
-        a_mic.setChecked(bool(self.cfg.get("mouth_mic", True)))
-        a_mic.triggered.connect(self.toggle_mouth_mic)
-        a_lip = m_sp.addAction("对口型（小键盘0，默认关）")
-        a_lip.setCheckable(True)
-        a_lip.setChecked(bool(self.cfg.get("lip_on", False)))
-        a_lip.triggered.connect(lambda c=False: self.toggle_lip(bool(c)))
-        a_lip.setToolTip("默认不采集麦克风；按小键盘 0 才开，开了只听声音抬嘴，不录音、不存文件")
-        a_qt = m_sp.addAction("打字时不录麦克风")
-        a_qt.setCheckable(True)
-        a_qt.setChecked(bool(self.cfg.get("mic_quiet_typing", True)))
-        a_qt.triggered.connect(self.toggle_mic_quiet_typing)
-        a_qt.setToolTip("敲键那一刻起 1 秒内的麦克风采样直接丢弃：敲键声一个字都录不进去，嘴也不跟着动")
-        m_sp.addSeparator()
-        for label, s in (("低（斯文）", 0.7), ("中", 1.0), ("高（夸张）", 1.5)):
-            act = m_sp.addAction(label)
-            act.setCheckable(True)
-            act.setChecked(abs(self.sensitivity - s) < 0.01)
-            act.triggered.connect(lambda _=False, ss=s: self.set_sens(ss))
-        m_sp.addSeparator()
-        a_mouth = m_sp.addAction("框一下嘴（换图后对不准用这个）…")
-        a_mouth.triggered.connect(self.pick_mouth_box)
-        a_mouth2 = m_sp.addAction("点一下嘴（大致对位）…")
-        a_mouth2.triggered.connect(self.pick_mouth)
-
+        # 「口型灵敏度」这个三级目录整块撤掉了（2026-12-15）：嘴跟不跟着说话、要不要对口型、
+        # 框嘴/点嘴这些函数都还在（小键盘 0 照样能开对口型），只是菜单里不再挂这一层，
+        # 菜单从「声音与口型」直接到「双手跟着敲键盘」，少点一层
         m_sv.addSeparator()
+        # 「修口型」从原来的「形象与外观」搬进来（2026-12-15）：跟口型相关的都在这儿
+        a_fix = m_sv.addAction("修口型：让嘴部对齐")
+        a_fix.triggered.connect(self.ask_mouth_calib)
+        a_fix.setToolTip("换形象后嘴型对不上，就用这个把嘴框住重新对一次（最准的那个）")
         a_hands = m_sv.addAction("双手跟着敲键盘")
         a_hands.setCheckable(True)
         a_hands.setChecked(bool(self.cfg.get("hands_tap", True)))
         a_hands.triggered.connect(self.toggle_hands_tap)
         a_amp = m_sv.addAction("抬手幅度…")
         a_amp.triggered.connect(self.ask_hands_amp)
-        a_try = m_sv.addAction("敲一下试试（自检）")
-        a_try.triggered.connect(self.self_test_tap)
         a_live = m_sv.addAction("飘字跟随真实键盘")
         a_live.setCheckable(True)
         a_live.setChecked(bool(self.cfg.get("keys_live", True)))
@@ -7756,160 +13716,80 @@ class PetWindow(QWidget):
         a_note.setToolTip("打出来的字不再飘字母，而是按这个键的音高飘音符；配「琴声」最像弹琴")
         a_note.triggered.connect(self.toggle_keys_notes)
 
-        # ---- 形象与外观（我的立绘固定在最上面，换图/校准都收进来）----
-        m_lk = m.addMenu("形象与外观")
-        cur_ch = self.current_character()
-        a_now = m_lk.addAction(f"● 我的立绘（{cur_ch}）" if cur_ch else "● 我的立绘（正在用）")
-        a_now.setEnabled(False)
-        a_use = m_lk.addAction("用回立绘形象")
-        a_use.triggered.connect(self.use_image_again)
-        a_fix = m_lk.addAction("修口型：让嘴部对齐")
-        a_fix.triggered.connect(self.ask_mouth_calib)
-        m_lk.addSeparator()
+        # ---- 「形象与外观」这层撤了（2026-12-15）：下面这些都升到一级，功能一个不少 ----
+        # 升上来就不用勾了：一律做成「单键开关」，右边写「开 / 关」，开着边框跑马灯
+        def _sw(title, on, cb, tip=""):
+            it = MenuSwitchItem(title, bool(on), m)
+            if tip:
+                it.setToolTip(tip)
+            wa = QWidgetAction(m)
+            wa.setDefaultWidget(it)
+            m.addAction(wa)
+            it.toggled.connect(cb)
+            return it
 
-        names = self.character_dirs()
-        m_ch = m_lk.addMenu("换一个形象（%d 个，拖图进来就自动存）" % len(names))
-        if names:
-            for nm in names:
-                act = m_ch.addAction(("● " + nm) if nm == cur else ("　" + nm))
-                act.triggered.connect(lambda _c=False, n=nm: self.use_character(n))
-        else:
-            a0 = m_ch.addAction("（还没有：把图片拖到萌宠身上）")
-            a0.setEnabled(False)
-        m_ch.addSeparator()
-        m_ch.addAction("打开形象文件夹…", self.open_char_lib)
-        m_lk.addSeparator()
-
-        a_sz = m_lk.addAction("大小（现在 %d%%，拖滑块调）…" % int(round(self.scale * 100)))
-        a_sz.triggered.connect(self.open_scale_panel)
-        a_al = m_lk.addAction("菜单透明度（现在 %d%%，拖滑块调）…" % int(round(self.menu_alpha() * 100)))
-        a_al.triggered.connect(self.open_alpha_panel)
-        m_lk.addSeparator()
-        a_top = m_lk.addAction("保持在最上层")
-        a_top.setCheckable(True)
-        a_top.setChecked(bool(self.windowFlags() & Qt.WindowStaysOnTopHint))
-        a_top.triggered.connect(self.toggle_top)
-        a_lock = m_lk.addAction("🔒 固定位置（萌宠和温度计都不许拖）")
-        a_lock.setCheckable(True)
-        a_lock.setChecked(bool(self.cfg.get("pet_locked")))
-        a_lock.triggered.connect(self.toggle_lock)
-        a_ther = m_lk.addAction("温度计（挂在萌宠角上）")
-        a_ther.setCheckable(True)
-        a_ther.setChecked(bool(self.cfg.get("thermo_on", True)))
-        a_ther.triggered.connect(self.toggle_thermo)
-        a_rain = m_lk.addAction("绿色代码墙（人物身后，不占地方）")
-        a_rain.setCheckable(True)
-        a_rain.setChecked(bool(self.cfg.get("code_rain")))
-        a_rain.triggered.connect(self.toggle_code_rain)
-        a_wt = m_lk.addAction("　└ 模型思考时把想法滚到墙上")
-        a_wt.setCheckable(True)
-        a_wt.setChecked(bool(self.cfg.get("wall_think", True)))
-        a_wt.triggered.connect(self.toggle_wall_think)
-
-        # ---- 动作与快捷键 ----
-        m_anim = m.addMenu("动作与快捷键")
-        binds = self.cfg.get("binds", {})
-        for act_name, title in ANIM_NAMES.items():
-            if act_name in ("typing", "angry"):
-                continue      # 敲键盘是内部装样子用的，发怒纯装饰，这两个不进菜单
-            key = binds.get(act_name, {}).get("label", "未绑定")
-            a = m_anim.addAction(f"{title}（{key}）")
-            if act_name == "read":
-                a.triggered.connect(self.read_selection)
-            else:
-                a.triggered.connect(lambda _=False, n=act_name: self.play_anim(n))
-        m_anim.addSeparator()
-        a_bind = m_anim.addAction("改键位…")
-        a_bind.triggered.connect(self.ask_bind)
-        a_unbind = m_anim.addAction("停掉当前动作")
-        a_unbind.triggered.connect(self.stop_anim)
+        m.addSeparator()
+        # 「用回立绘形象」「打开形象文件夹…」都删了（2026-12-15）：立绘就是那排图里的一张，
+        # 点回去就行；形象目录改成点那排图**左下角的小文件夹**（就在图卡上，更顺手）。
+        # 「换一个形象」也已删：那排五张图就是切换器，点旁边的小图就地换
+        # 「大小」那条已删：直接在她身上滚滚轮就缩放，停 0.5 秒还有小动画教
+        # 「菜单里放她的图」那条已删（2026-12-15）：名字下面那排图现在是造型切换器，
+        # 是菜单的骨头，不该给关掉；cfg 里的 menu_portrait 与 toggle_menu_portrait() 留着不动。
+        # 「保持在最上层」「固定位置」两条已删（2026-12-15）：她本来就钉在最上层；
+        # 锁不锁直接点桌面右前角那颗锁图标，不用再占一行。
+        _sw("温度计（固定方形小卡）", self.cfg.get("thermo_on", True),
+            self.toggle_thermo, "开：她身边挂一块温度小卡")
+        m.addSeparator()
+        # 绿色代码墙也升到一级（原来埋在「形象与外观」最底下，找不到）
+        # 「└ 模型思考时把想法滚到墙上」那条已删（2026-12-15）：墙开着就照配置里的
+        # wall_think 走，不再占一行；toggle_wall_think() 还留着，改配置或脚本都能用
+        _sw("绿色代码墙（人物身后，不占地方）", self.cfg.get("code_rain"),
+            self.toggle_code_rain, "开：她身后滚一片绿字；AI 思考时想法也滚到墙上")
+        m.addSeparator()
 
         # ---- AI 对话 ----
-        m_ai = m.addMenu("AI 对话")
+        m_ai = self._sub_menu(m, "AI 对话")
         chat_key = self.cfg.get("binds", {}).get("chat", {}).get("label", "未绑定")
-        a_chat = m_ai.addAction(f"跟它说话（{chat_key}）")
-        a_chat.triggered.connect(self.chat_toggle)
-        a_ait = m_ai.addAction("聊天窗（打字聊，开着不关）…")
-        a_ait.triggered.connect(self.ask_chat_text)
-        a_ait.setToolTip("聊天窗开着不关，历史一直留着")
+        a_chat = m_ai.addAction(f"呼出聊天窗（{chat_key}）")
+        a_chat.triggered.connect(self.open_chat_panel)
+        # 「聊天窗」已提到一级（带跑马灯那条），这里不再重复放
         a_ais = m_ai.addAction("回答念出来")
         a_ais.setCheckable(True)
         a_ais.setChecked(bool(self.cfg.get("ai_speak", True)))
         a_ais.triggered.connect(self.toggle_ai_speak)
         m_ai.addSeparator()
-
-        m_mode = m_ai.addMenu("大脑选哪个")
-        a_loc = m_mode.addAction("本机模型（不联网、不花钱）")
-        a_loc.setCheckable(True)
-        a_loc.setChecked(self.cfg.get("ai_mode", "local") != "cloud")
-        a_loc.triggered.connect(self.toggle_ai_local)
-        a_cld = m_mode.addAction("云端大模型…（填 Key / 里面有点去官网注册的链接）")
-        a_cld.triggered.connect(lambda: self.ask_cloud())
-        cur_c = self.cfg.get("ai_cloud_model") or ""
-        lab = m_mode.addAction(f"现在：{cur_c or '未选云端'}")
-        lab.setEnabled(False)
+        a_tr = m_ai.addAction("剪贴板外语自动翻译")
+        a_tr.setCheckable(True)
+        a_tr.setChecked(bool(self.cfg.get("clip_trans", True)))
+        a_tr.triggered.connect(self.toggle_clip_trans)
+        a_tr.setToolTip("复制到剪贴板的文字如果不是界面语言，自动弹窗翻成界面语言")
+        a_trn = m_ai.addAction("翻译剪贴板（现在就翻）")
+        a_trn.triggered.connect(lambda: self.translate_clip())
+        a_trn.setToolTip("不用等它自动判断，直接把剪贴板里的内容翻成界面语言")
+        a_sel = m_ai.addAction("划词翻译（选中停1秒自动翻）")
+        a_sel.setCheckable(True)
+        a_sel.setChecked(bool(self.cfg.get("select_trans", True)))
+        a_sel.triggered.connect(self.toggle_sel_trans)
+        a_sel.setToolTip("在任何软件里拖选一段外文，停 1 秒不动，自动复制并翻成界面语言")
+        a_ts = m_ai.addAction("翻译结果直接念出来（不弹窗）")
+        a_ts.setCheckable(True)
+        a_ts.setChecked(bool(self.cfg.get("trans_speak_only", True)))
+        a_ts.triggered.connect(self.toggle_trans_speak)
+        a_ts.setToolTip("勾上：翻完直接读出来，不弹小窗；取消：弹翻译小窗看文字")
+        a_cs = m_ai.addAction("剪贴板同语种：念出来就发给 AI")
+        a_cs.setCheckable(True)
+        a_cs.setChecked(bool(self.cfg.get("clip_same_ask", True)))
+        a_cs.triggered.connect(self.toggle_clip_same_ask)
+        a_cs.setToolTip("复制的是跟界面同一个语言时：先念一遍内容，再原样发给我，让我接着答")
         m_ai.addSeparator()
 
-        m_hear = m_ai.addMenu("听我说话")
-        a_hold = m_hear.addAction("按住说话、松手就结束")
-        a_hold.setCheckable(True)
-        a_hold.setChecked(bool(self.cfg.get("hold_to_talk", True)))
-        a_hold.triggered.connect(self.toggle_hold_talk)
-        a_msr = m_hear.addAction("录音时静音整个系统（BGM/视频别录进去）")
-        a_msr.setCheckable(True)
-        a_msr.setChecked(bool(self.cfg.get("mute_sys_rec", True)))
-        a_msr.triggered.connect(self.toggle_mute_sys_rec)
-        m_sec = m_hear.addMenu(f"一次录多久（现在 {float(self.cfg.get('ai_mic_seconds', 5) or 5):.0f} 秒）")
-        for _s in (3, 5, 8, 10, 15):
-            _a = m_sec.addAction(f"{_s} 秒")
-            _a.triggered.connect(lambda _=False, v=_s: self.set_mic_seconds(v))
-        a_slash = m_hear.addAction("打字问：句尾 \\ 或 、 或 | 就语音回答")
-        a_slash.setCheckable(True)
-        a_slash.setChecked(bool(self.cfg.get("slash_ask", True)))
-        a_slash.triggered.connect(self.toggle_slash_ask)
-        a_ime = m_hear.addAction("飘我真正打出来的字（读输入框，不用拼音）")
-        a_ime.setCheckable(True)
-        a_ime.setChecked(bool(self.cfg.get("ime_letters", False)))
-        a_ime.triggered.connect(self.toggle_ime_letters)
-        a_grab = m_hear.addAction("读到拼音时自动全选复制输入框（抓到我打的原文）")
-        a_grab.setCheckable(True)
-        a_grab.setChecked(bool(self.cfg.get("ask_copy_grab", True)))
-        a_grab.triggered.connect(self.toggle_copy_grab)
-        m_hear.addSeparator()
-        a_atr = m_hear.addAction("听到外语自动翻译成中文")
-        a_atr.setCheckable(True)
-        a_atr.setChecked(bool(self.cfg.get("ai_auto_translate", True)))
-        a_atr.triggered.connect(lambda c: (self.cfg.__setitem__("ai_auto_translate", bool(c)), save_cfg(self.cfg)))
-        a_ato = m_hear.addAction("外语：只念译文、不再回答")
-        a_ato.setCheckable(True)
-        a_ato.setChecked(bool(self.cfg.get("ai_translate_only", False)))
-        a_ato.triggered.connect(lambda c: (self.cfg.__setitem__("ai_translate_only", bool(c)), save_cfg(self.cfg)))
+        a_key = m_ai.addAction("云端 KEY…（填 / 换智谱的 Key）")
+        a_key.triggered.connect(lambda: self.ask_cloud())
+        a_key.setToolTip("填了它，底栏「云端」那几档才用得上；没填就一律用本机模型。"
+                         "窗里有去官网注册拿 Key 的链接")
+        m_ai.addSeparator()
 
-        m_lm = m_ai.addMenu("本地大脑用哪个模型")
-        for key, label in (("qwen", "Qwen2.5-1.5B-Instruct（默认，听话、没思考）"),
-                           ("ds", "DeepSeek-R1 蒸馏 1.5B（会先想、答得更绕）")):
-            act = m_lm.addAction(label)
-            act.setCheckable(True)
-            act.setChecked((self.cfg.get("local_model") or "qwen") == key)
-            act.triggered.connect(lambda _c=False, k=key: self.set_local_model(k))
-        m_lm.addSeparator()
-        m_big = m_lm.addMenu("大模型（ollama 里的 14B / 32B）")
-        _names = ollama_list()
-        _cur = (self.cfg.get("ollama_model") or "").strip()
-        if _names:
-            for _nm in _names:
-                _a = m_big.addAction(("● " + _nm) if _nm == _cur else ("　" + _nm))
-                _a.triggered.connect(lambda _c=False, n=_nm: self.use_ollama_model(n))
-        else:
-            _a0 = m_big.addAction("（还没有：安装依赖 → 模型里勾 14B/32B 去下）")
-            _a0.setEnabled(False)
-        m_big.addSeparator()
-        m_big.addAction("不用 ollama（用桌宠自带大脑）", lambda: self.use_ollama_model(""))
-        m_lm.addSeparator()
-        a_lm_now = m_lm.addAction("现在是什么状态")
-        a_lm_now.triggered.connect(self.check_local_model)
-
-        m_srv = m_ai.addMenu("连接与设置")
+        m_srv = self._sub_menu(m_ai, "连接与设置")
         a_aio = m_srv.addAction("服务地址…")
         a_aio.triggered.connect(self.ask_ai_url)
         a_aip = m_srv.addAction("给它起个名字…")
@@ -7922,7 +13802,7 @@ class PetWindow(QWidget):
         a_aist = m_srv.addAction("第一步：双击 启动AI大脑.bat（要手动开）")
         a_aist.setEnabled(False)
 
-        m_chat = m.addMenu("聊天助手（微信/QQ）")
+        m_chat = self._sub_menu(m, "聊天助手（微信/QQ）")
         a_chon = m_chat.addAction("盯着聊天窗口，来消息就回")
         a_chon.setCheckable(True)
         a_chon.setChecked(bool(self.cfg.get("chat_watch_on")))
@@ -7933,7 +13813,7 @@ class PetWindow(QWidget):
         a_boxv.triggered.connect(self.toggle_chat_box_show)
         m_chat.addAction("手动框选识别区域（不放心就拖一个）…").triggered.connect(self.pick_chat_box)
         m_chat.addAction("取消手框（改回自动看截图找）").triggered.connect(self.clear_chat_box)
-        m_app = m_chat.addMenu("盯哪个软件")
+        m_app = self._sub_menu(m_chat, "盯哪个软件")
         a_auto = m_app.addAction("自动识别（推荐：前台哪个就盯哪个）")
         a_auto.setCheckable(True)
         a_auto.setChecked(self.cfg.get("chat_app", "auto") in ("auto", "", None))
@@ -7968,7 +13848,7 @@ class PetWindow(QWidget):
         a_chst.setEnabled(False)
         m_chat.addSeparator()
         # ---- 弹幕助手（收在聊天助手里，先灰着）----
-        m_dm = m_chat.addMenu("弹幕助手（还没测通，先关着）")
+        m_dm = self._sub_menu(m_chat, "弹幕助手（还没测通，先关着）")
         m_dm.setEnabled(False)      # 用户还没测试，入口先灰掉，别误点
         a_dm = m_dm.addAction("开着：认出新弹幕就回答")
         a_dm.setCheckable(True)
@@ -8002,52 +13882,191 @@ class PetWindow(QWidget):
         a_bub.triggered.connect(self.toggle_bubble)
 
         # ---- 启动与系统 ----
-        m_sys = m.addMenu("启动与系统")
-        a_auto = m_sys.addAction("开机自动出现")
-        a_auto.setCheckable(True)
-        a_auto.setChecked(bool(self.cfg.get("autostart")))
-        a_auto.triggered.connect(self.toggle_autostart)
-        a_intro = m_sys.addAction("启动时从右边探头打招呼")
-        a_intro.setCheckable(True)
-        a_intro.setChecked(bool(self.cfg.get("intro", True)))
-        a_intro.triggered.connect(self.toggle_intro)
-        a_demo = m_sys.addAction("重播入场动画")
-        a_demo.triggered.connect(self.play_intro)
-        _m = getattr(self, "meter", None)
-        a_state = m_sys.addAction(f"状态：{'声音采集中' if (_m and _m.ready) else '采集未就绪'}"
-                                  f"（音量 {(_m.rms if _m else 0.0):.3f}）")
-        a_state.setEnabled(False)
+        # ---- 开机启动（一级，单键开关；原来「启动与系统」整层已撤）----
+        gi_boot = MenuSwitchItem("开机启动", self.autostart_on(), m)
+        gi_boot.setToolTip("开 = 开机自动出现；关 = 手动打开（只挂在当前用户的启动项，不写系统目录）")
+        wa_boot = QWidgetAction(m)
+        wa_boot.setDefaultWidget(gi_boot)
+        m.addAction(wa_boot)
 
-        # ---- 环境与模型 ----
-        m_env = m.addMenu("环境与模型")
-        a_deps = m_env.addAction("环境与模型检测（装模型 / 查缺什么，联网下）")
-        a_deps.triggered.connect(self.open_env_check)
-        a_pre = m_env.addAction("启动时预热本地模型（占显存约 1~2GB，默认关）")
-        a_pre.setCheckable(True)
-        a_pre.setChecked(bool(self.cfg.get("preload_local", False)))
-        a_pre.triggered.connect(self.toggle_preload_local)
-        m_env.addSeparator()
-        a_lm_on = m_env.addAction("打开本地模型（先起 ollama，再加载模型）")
-        a_lm_on.triggered.connect(lambda _=False: self.local_model_do("on"))
-        a_lm_rs = m_env.addAction("重启本地模型（先关干净，再重新开）")
-        a_lm_rs.triggered.connect(lambda _=False: self.local_model_do("restart"))
-        a_lm_off = m_env.addAction("关闭本地模型（释放内存，连 ollama 一起关）")
-        a_lm_off.triggered.connect(lambda _=False: self.local_model_do("off"))
+        def _flip_boot(on):
+            self.toggle_autostart(on)
+            gi_boot.set_on(self.autostart_on())      # 以注册表为准回填：写失败就自动退回关
 
-        # ---- 语言（一级入口，默认中文；切完下次右键即生效）----
-        m_lg = m.addMenu("语言 Language")
-        for _code, _label in (("zh", "中文"), ("hant", "繁體中文"), ("en", "English"),
-                              ("ja", "日本語"), ("ko", "한국어")):
-            _a = m_lg.addAction(_label)
-            _a.setCheckable(True)
-            _a.setChecked(lang_get() == _code)
-            _a.triggered.connect(lambda _=False, c=_code: self.set_lang(c))
+        gi_boot.toggled.connect(_flip_boot)
+
+        # ---- 聊天窗（一级入口，带跑马灯：一眼能看见它该点）----
+        wa_chat = QWidgetAction(m)
+        gi_chat = MenuGlowItem("AI聊天窗（小键盘.）", m)
+        gi_chat.clicked.connect(self._menu_open_chat)
+        wa_chat.setDefaultWidget(gi_chat)
+        m.addAction(wa_chat)
+
+        # ---- 环境（一级入口：点一下直接开检测窗，没有二级菜单）----
+        a_env = m.addAction("环境（检测 / 装模型，联网下）")
+        a_env.triggered.connect(self.open_env_check)
+
+        # ---- 两个一级开关：本地（左半＝自带大脑，右半＝OLLAMA，各管各的）、联网 ----
+        _lo, _ol = (not LOCAL_OFF["on"]), (not OLLAMA_OFF["on"])
+        gd = MenuDualSwitchItem("本地", _lo, "OLLAMA", _ol, m)
+        gd.setToolTip("左半「本地」只管本机大脑 Qwen，右半「OLLAMA」只管 ollama；"
+                      "两边各点各的，互不干扰。中间那个小红方块 = 两边一起关")
+        wa_local = QWidgetAction(m)
+        wa_local.setDefaultWidget(gd)
+        m.addAction(wa_local)
+        self._sw_local = gd
+
+        def _flip_dual(which, on):
+            if which == "left":
+                self.toggle_local_only(bool(on))
+            else:
+                self.toggle_ollama_only(bool(on))
+            self._sync_menu_switches()
+            self._badges_sync()
+
+        gd.toggled.connect(_flip_dual)
+
+        def _dual_all_off():
+            """中间小方块：两边一起关（先亮「关…」，等后台真的卸完再落成关）"""
+            if LOCAL_OFF["on"] and OLLAMA_OFF["on"]:
+                return                            # 本来就都关着，什么都不用做
+            gd.set_states(False, False, "关…", "关…")
+            self.on_engine_alloff()               # 卸模型 + 停 11434 + 放显存
+
+        gd.all_off.connect(_dual_all_off)
+
+        gi_net = MenuSwitchItem("联网", bool(net_on()), m)
+        gi_net.center_text = True                     # 就两个字，居中显示；右边照样留「开 / 关」
+        gi_net.setToolTip("联网：开 = 云端、在线语音、天气、更新都能用；关 = 一律不出网。"
+                          "开和关都要点两下（防误触）")
+        wa_net = QWidgetAction(m)
+        wa_net.setDefaultWidget(gi_net)
+        m.addAction(wa_net)
+
+        def _flip_net(on):
+            """防误触：开、关两个方向都要点两下。
+            第一下只亮琥珀色「确认？」，2.5 秒内再点同一个方向才真执行；
+            这期间不点就自动收回，原来的状态一点没动。"""
+            on = bool(on)
+            real = bool(net_on())
+            armed = bool(getattr(self, "_net_armed", False))
+            pend = getattr(self, "_net_pending", None)
+            if not armed or (pend is not None and bool(pend) != on):
+                # 第一次点（或者中途换了方向）：只挂个待确认，不动真状态
+                self._net_armed = True
+                self._net_pending = on
+                gi_net.set_on(real)                     # 先别让它跳
+                gi_net.set_state_text("确认？", warn=True)
+                gi_net.setToolTip(
+                    ("再点一下才真的打开联网" if on else
+                     "再点一下才真的断网（网一断云端、在线语音、天气、更新都停）"))
+                self._net_arm_t.start(2500)             # 2.5 秒没点第二下就自动收回
+                self.toast("要%s联网得再点一下这一条（2 秒多内有效）" % ("打开" if on else "关掉"), 2600)
+                return
+            # 第二下、方向一致：真执行
+            self._net_armed = False
+            self._net_pending = None
+            self._net_arm_t.stop()
+            gi_net.set_state_text("")
+            self.toggle_net_switch(on)
+            gi_net.set_on(bool(net_on()))
+            self._sync_menu_switches()
+            self._badges_sync()
+
+        gi_net.toggled.connect(_flip_net)
+        self._net_armed = False
+        self._net_pending = None
+        if not hasattr(self, "_net_arm_t") or self._net_arm_t is None:
+            self._net_arm_t = QTimer(self)
+            self._net_arm_t.setSingleShot(True)
+            self._net_arm_t.timeout.connect(self._disarm_net)
+
+        # 菜单开着的时候，本地 / OLLAMA / 联网 这几条每 0.4 秒跟真实状态对一次：
+        # 后台切换、失败翻回、别处改过，都会当场显示出来，不会一直挂个旧字。
+        self._sw_local, self._sw_net = gd, gi_net
+        if not hasattr(self, "_menu_sw_t") or self._menu_sw_t is None:
+            self._menu_sw_t = QTimer(self)
+            self._menu_sw_t.setInterval(400)
+            self._menu_sw_t.timeout.connect(self._sync_menu_switches)
+        m.shown.connect(self._menu_sw_t.start)
+        m.aboutToHide.connect(self._menu_sw_t.stop)
+
+        # ---- 语言（一级一行：◀ 左两个 现在 右两个 ▶，没有二级菜单）----
+        gl = MenuLangItem([("zh", "中文"), ("hant", "繁體中文"), ("en", "English"),
+                           ("ja", "日本語"), ("ko", "한국어")], lang_get(), m)
+        gl.setToolTip("点两边的箭头换语言；直接点旁边的字也行")
+        wa_lg = QWidgetAction(m)
+        wa_lg.setDefaultWidget(gl)
+        wa_lg.setProperty("mkey", "语言 Language")
+        m.addAction(wa_lg)
+
+        def _lang_pick(code):
+            self.set_lang(code)
+            QTimer.singleShot(120, m.close)   # 切完收起菜单，下次右键整份菜单就是新语言
+
+        gl.picked.connect(_lang_pick)
+
+        # ---- 版本（语言下面）：当前版本、有没有新版、一键下安装包 ----
+        self._ver_menu(m)
+
+        # ---- 菜单自己也能改：排过顺序的话，给一条一键还原 ----
+        if (self.cfg.get("menu_order") or {}):
+            a_rst = m.addAction("还原菜单顺序（拖动排过的话）")
+            a_rst.triggered.connect(self.reset_menu_order)
 
         m.addSeparator()
         a_quit = m.addAction("退出")
         a_quit.triggered.connect(self.quit_app)
+        self._menu_prepare(m)       # 打标记 + 套用存下来的顺序
+        # 名字条永远钉在最上面：就算存下来的顺序把它挤开了，也按回去
+        try:
+            na = getattr(self, "_name_act", None)
+            if na is not None and m.actions() and m.actions()[0] is not na:
+                m.removeAction(na)
+                m.insertAction(m.actions()[0], na)
+        except Exception:
+            pass
         self._localize_menu(m)      # 非中文时把上面的字全换成译文
+        m.shown.connect(lambda: self._maybe_menu_hint(m))
+
+        def _hide_hint():
+            h = getattr(self, "_menu_hint", None)
+            if h is not None and h.isVisible():
+                h._dismiss()
+
+        m.aboutToHide.connect(_hide_hint)
         return self._prepare_menu(m)
+
+    def _maybe_menu_hint(self, m):
+        """头两回右键：在菜单边上放一段「按住上下拖就能换位置」的小动画"""
+        try:
+            n = int(self.cfg.get("menu_drag_hint", 0) or 0)
+        except Exception:
+            n = 0
+        if n >= 2:
+            return
+        self.cfg["menu_drag_hint"] = n + 1
+        try:
+            save_cfg(self.cfg)
+        except Exception:
+            pass
+        try:
+            h = getattr(self, "_menu_hint", None)
+            if h is None:
+                h = MenuDragHint()
+                self._menu_hint = h
+            scr = (m.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+            g = m.geometry()
+            x = g.right() + 10
+            if x + h.width() > scr.right():        # 右边放不下就翻到左边
+                x = g.left() - h.width() - 10
+            if x < scr.left():                     # 两边都放不下就压在菜单下方
+                x = max(scr.left(), g.left())
+            y = max(scr.top() + 4, min(g.top(), scr.bottom() - h.height() - 4))
+            h.move(int(x), int(y))
+            h.start()
+        except Exception:
+            dbg("排序提示出不来：" + traceback.format_exc()[-200:])
 
     def _localize_menu(self, menu):
         """按当前语言把菜单里显示的中文换成译文。只动文字，不动逻辑。"""
@@ -8066,6 +14085,20 @@ class PetWindow(QWidget):
                     tip = act.toolTip()
                     if tip:
                         act.setToolTip(TR(tip))
+                    # 自带小部件的条目（聊天窗 / 两个开关）文字在控件里，单独换
+                    try:
+                        if isinstance(act, QWidgetAction):
+                            w = act.defaultWidget()
+                            if isinstance(w, MenuGlowItem) and w.text:
+                                w.text = TR(w.text)
+                                w.setMinimumWidth(w.fontMetrics().horizontalAdvance(w.text) + 30)
+                                w.update()
+                            elif isinstance(w, MenuSwitchItem) and w.text:
+                                w.text = TR(w.text)
+                                w.setMinimumWidth(w.fontMetrics().horizontalAdvance(w.text) + 64)
+                                w.update()
+                    except Exception:
+                        pass
         except Exception:
             dbg("菜单翻译出错：" + traceback.format_exc()[-200:])
         return menu
@@ -8091,20 +14124,117 @@ class PetWindow(QWidget):
             pass
         dbg("设置：语言 → %s" % code)
 
-    def toggle_preload_local(self, on):
-        """右键菜单：「启动时预热本地模型」——默认关，开了才在启动时把模型挂进显存"""
-        self.cfg["preload_local"] = bool(on)
-        try:
+    def toggle_local_only(self, on):
+        """一级菜单左半「本地」：只管自带大脑 Qwen，不动 ollama 那一半的开关"""
+        on = bool(on)
+        if on == (not LOCAL_OFF["on"]):
+            self._sync_menu_switches()
+            return
+        if on:
+            if not OLLAMA_OFF["on"]:
+                self.toast("11434 只有一个口：起本机大脑会先把 ollama 停掉（右半会自动变关）", 4000)
+            self._eng_busy = "local"
+            self.on_engine_pick("local")
+        else:
+            if not OLLAMA_OFF["on"]:            # ollama 还活着：只关自己这一半
+                set_local_off(True)
+                self.cfg["local_off"] = True
+                save_cfg(self.cfg)
+                self._eng_busy = ""
+                self._paint_lamps_now()
+                self._sync_menu_switches()
+                self.toast("本机大脑已关（ollama 还在跑）", 2800)
+            else:
+                self._eng_busy = "left_off"
+                self.on_engine_alloff()
+
+    def toggle_ollama_only(self, on):
+        """一级菜单右半「OLLAMA」：只管 ollama，不动 Qwen 那一半的开关"""
+        on = bool(on)
+        if on == (not OLLAMA_OFF["on"]):
+            self._sync_menu_switches()
+            return
+        if on:
+            if not LOCAL_OFF["on"]:
+                self.toast("11434 只有一个口：起 ollama 会先把 Qwen 停掉（左半会自动变关）", 4000)
+            self._eng_busy = "ollama"
+            self.on_engine_pick("ollama")
+        else:
+            self._eng_busy = "right_off"
+            set_ollama_off(True)
+            self.cfg["ollama_off"] = True
             save_cfg(self.cfg)
+            self._paint_lamps_now()
+            self._sync_menu_switches()
+
+            def work():
+                try:
+                    self._shut_ollama()
+                except Exception:
+                    pass
+                finally:
+                    self.sig_eng_done.emit()
+
+            threading.Thread(target=work, daemon=True).start()
+
+    def toggle_local_switch(self, on):
+        """右键菜单「本地模型」开关：勾上=加载，去掉=全关并放掉内存显存（不强行再拉起）"""
+        on = bool(on)
+        if on == (not LOCAL_OFF["on"]):
+            return
+        if on:
+            self.on_engine_pick("local")
+        else:
+            self.on_engine_alloff()
+
+    def _ask_turn_net_on(self):
+        """点了云端却没联网：问一句要不要现在把联网打开（开了才用得上云）"""
+        from PySide6.QtWidgets import QMessageBox
+        try:
+            box = QMessageBox(self)
+            box.setWindowTitle("云端要联网")
+            box.setIcon(QMessageBox.Question)
+            box.setText("现在「联网」是关着的，云端用不上。")
+            box.setInformativeText("要现在打开联网、切到云端吗？不想联网就继续用本地的。")
+            b_yes = box.addButton("打开联网", QMessageBox.AcceptRole)
+            b_no = box.addButton("先用本地", QMessageBox.RejectRole)
+            box.setDefaultButton(b_yes)
+            box.setEscapeButton(b_no)
+            self.place_dialog(box)
+            box.exec()
+            if box.clickedButton() is b_yes:
+                self.toggle_net_switch(True)
+                return True
         except Exception:
             pass
-        if not on:
-            self.toast("关了：启动时不再预热本地模型，也不会去拉起 ollama")
-            dbg("设置：预热开关 → 关")
+        return False
+
+    def toggle_net_switch(self, on):
+        """右键菜单「联网」开关：去掉=一律不出去（云端、在线语音全停），本地照常用"""
+        on = bool(on)
+        if on == net_on():
             return
-        self.toast("开了：下次启动会先把本地模型挂进显存（多等十几秒、占约 1~2GB 显存）")
-        dbg("设置：预热开关 → 开")
-        threading.Thread(target=self._ensure_local_hot, kwargs={"force": True}, daemon=True).start()
+        set_net_on(on)
+        self.cfg["net_allowed"] = on
+        save_cfg(self.cfg)
+        self._paint_lamps_now()
+        self.toast("联网：开（云端可用）" if on else "联网：关（全本地，一个包都不往外发）", 4200)
+        self.refresh_lamps()
+        if on:
+            QTimer.singleShot(900, self.check_update_async)          # 一开网就查有没有新版
+            QTimer.singleShot(2600, lambda: self.probe_asset_async())  # 顺手嗅一下包在不在，好点绿点
+        else:
+            self._assets = {}          # 断网了就别再显示「有包」，那点绿点已经没有意义
+            self._assets_at = 0.0
+            self._assets_scanned = []
+
+    def on_panel_net(self, on):
+        """聊天窗底栏那颗「联网」点实了：真的开关一次，再把面板上的灯同步过去"""
+        self.toggle_net_switch(bool(on))
+        try:
+            self.chat_panel.set_engines(engine=self._engine_now(), net=net_on(), cfg=self.cfg)
+        except Exception:
+            pass
 
     def place_dialog(self, dlg):
         """把对话框挪到萌宠旁边的空位：先右边、再左边、再上下，实在不行丢屏幕另一侧"""
@@ -8194,6 +14324,12 @@ class PetWindow(QWidget):
         save_cfg(self.cfg)
         dbg("固定位置：%s" % checked)
         self.toast("位置固定了，鼠标拖不动" if checked else "位置解开了，可以拖")
+        if not checked:
+            self._arm_wheel_hint()      # 刚解开：顺手告诉一声滚轮能缩放
+        try:
+            self.update(self._lock_rect().toRect().adjusted(-10, -10, 10, 10))
+        except Exception:
+            self.update()
 
     def toggle_thermo(self, checked):
         self.cfg["thermo_on"] = bool(checked)
@@ -8247,15 +14383,21 @@ class PetWindow(QWidget):
             self.toast("代码墙：关")
 
     def _place_rain(self):
-        """以人物为中心铺开一片：左右各多出 100px，头上升高 120px，底边跟人物齐。"""
-        cv = getattr(self, "rain_win", None)
+        """以人物为中心铺开一片：左右各多出 100px，头上升高 120px，底边跟人物齐。
+        代码墙和主题墙共用这块地方（同一套规矩），谁开着就摆谁。"""
+        self._place_back(getattr(self, "rain_win", None))
+        self._place_back(getattr(self, "wall_win", None))
+
+    def _place_back(self, cv):
+        """背景墙铺在人物身后：以人物为中心，左右各多一圈、头顶多一截，底边跟人物齐。
+        整片按 WALL_K 缩一档（现在 60%），小一点不糊到头脸，也更省显卡。"""
         if cv is None or not cv.isVisible():
             return
         try:
             g = self.frameGeometry()
             scr = QGuiApplication.primaryScreen().availableGeometry()
-            w = max(300, int(g.width()) + 150)
-            h = int(g.height()) + 110
+            w = max(180, int((g.width() + 150) * WALL_K))
+            h = max(180, int((g.height() + 110) * WALL_K))
             x = g.center().x() - w // 2
             y = g.bottom() - h + 8
             x = max(scr.left() + 2, min(x, scr.right() - w - 2))
@@ -8264,6 +14406,78 @@ class PetWindow(QWidget):
             cv.lower_under(self)                  # 永远压在人物后面
         except Exception:
             pass
+
+    # ---- 背景墙（主题墙；位置规矩跟代码墙一样，透明度走菜单第二行那个滑块） ----
+    def wall_theme(self):
+        """现在用的是哪个主题（空串＝没开）"""
+        t = self.cfg.get("wall_theme")
+        if t is None:                       # 老配置：以前只有一个 snow_wall 开关
+            t = "snow" if self.cfg.get("snow_wall") else ""
+        return t if t in WALL_THEMES else ""
+
+    def wall_alpha(self):
+        """墙的透明度：0.10 ~ 0.90"""
+        try:
+            v = float(self.cfg.get("wall_alpha", 0.80))
+        except Exception:
+            v = 0.80
+        return max(0.10, min(0.90, v))
+
+    def apply_wall_alpha(self, v, save=False):
+        """拖滑块时实时改：只动画面，松手才写配置（别每挪一像素就写盘）"""
+        v = max(0.10, min(0.90, float(v)))
+        self.cfg["wall_alpha"] = v
+        cv = getattr(self, "wall_win", None)
+        if cv is not None:
+            cv.alpha = v
+            cv.update()
+        if save:
+            save_cfg(self.cfg)
+
+    def set_wall_theme(self, theme, silent=False):
+        """换主题：同一个窗口换个画法，不用关开关；空串＝关掉"""
+        theme = theme if theme in WALL_THEMES else ""
+        self.cfg["wall_theme"] = theme
+        self.cfg["snow_wall"] = (theme == "snow")      # 老字段跟着走，旧版读得懂
+        save_cfg(self.cfg)
+        cv = getattr(self, "wall_win", None)
+        if not theme:
+            if cv is not None:
+                cv.stop()
+                try:
+                    cv.close()
+                except Exception:
+                    pass
+                self.wall_win = None
+            if getattr(self, "rain_win", None) is None:   # 代码墙也关着就没人需要跟着挪了
+                t = getattr(self, "_rain_timer", None)
+                if t is not None:
+                    t.stop()
+            if not silent:
+                self.toast("背景墙：关")
+            return
+        if cv is None:
+            self.wall_win = WallWindow(theme, self.wall_alpha())
+            cv = self.wall_win
+        elif getattr(cv, "theme", "") != theme:
+            cv.set_theme(theme)                # 就地换主题，窗口不动
+            cv.stop()
+        cv.alpha = self.wall_alpha()
+        cv.start()                             # 先显出来，_place_back 才肯给坐标
+        self._place_rain()                     # 顺手把两面墙都摆到人物身后
+        cv.lower_under(self)
+        t = getattr(self, "_rain_timer", None)
+        if t is None:
+            t = QTimer(self)
+            t.timeout.connect(self._place_rain)
+            self._rain_timer = t
+        t.start(600)                           # 人物拖动时墙跟着挪
+        if not silent:
+            self.toast("背景墙：%s" % WALL_THEMES[theme][1])
+
+    def toggle_snow_wall(self, checked=False):
+        """老接口：开＝雪花，关＝收（菜单里已经换成主题列表了）"""
+        self.set_wall_theme("snow" if checked else "")
 
     def _rain_feed(self, line, prio=False):
         """程序真在跑（有日志）才给代码雨喂字；闲着不吐字。"""
@@ -8284,6 +14498,22 @@ class PetWindow(QWidget):
     def toggle_intro(self, checked):
         self.cfg["intro"] = bool(checked)
         save_cfg(self.cfg)
+
+    def autostart_on(self):
+        """开机启动到底开没开：以注册表里的真实存在为准（配置只是备份）"""
+        key = r"Software\Microsoft\Windows\CurrentVersion\Run"
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key, 0, winreg.KEY_QUERY_VALUE) as k:
+                v, _t = winreg.QueryValueEx(k, "DesktopPet")
+                on = bool(str(v or "").strip())
+                self.cfg["autostart"] = on
+                return on
+        except FileNotFoundError:
+            self.cfg["autostart"] = False
+            return False
+        except Exception:
+            return bool(self.cfg.get("autostart"))
 
     def toggle_autostart(self, checked):
         self.cfg["autostart"] = bool(checked)
@@ -8317,55 +14547,10 @@ class PetWindow(QWidget):
         if getattr(self, "tray", None):
             self.tray.showMessage(self.windowTitle(), msg, QSystemTrayIcon.Information, ms)
 
-    def ask_speak(self):
-        text, ok = QInputDialog.getMultiLineText(self, "让它说话", "输入要朗读的文字：", "")
-        if ok and text.strip():
-            self.speak(text.strip())
-
     def say_hello(self):
         self.speak("你好呀，我是住在你桌面上的小家伙。主人一说话，我的嘴就跟着动。")
 
-    def speak_clipboard(self):
-        text = QGuiApplication.clipboard().text().strip()
-        if text:
-            self.speak(text)
-        else:
-            self.toast("剪贴板里没有文字")
-
-    # ---------------- 朗读「选中的文字」 ---------------- #
-    def read_selection(self, _depth=0):
-        """把当前程序里选中的文字复制过来再朗读。
-        做法：先留存剪贴板 -> 给前台窗口发 Ctrl+C -> 等剪贴板变了 -> 朗读。
-        """
-        self._cb_before = QGuiApplication.clipboard().text()
-        try:
-            user32 = ctypes.windll.user32
-            VK_CTRL, VK_C = 0x11, 0x43
-            user32.keybd_event(VK_CTRL, 0, 0, 0)
-            user32.keybd_event(VK_C, 0, 0, 0)
-            user32.keybd_event(VK_C, 0, 2, 0)
-            user32.keybd_event(VK_CTRL, 0, 2, 0)
-        except Exception as e:
-            self.toast(f"复制失败：{e}")
-            return
-        QTimer.singleShot(160, lambda: self._poll_selection(0))
-
-    def _poll_selection(self, i):
-        cb = QGuiApplication.clipboard()
-        text = (cb.text() or "").strip()
-        if text and text != (self._cb_before or "").strip():
-            self.speak(text)
-            return
-        if i < 8:
-            QTimer.singleShot(110, lambda: self._poll_selection(i + 1))
-        else:
-            if text:
-                # 剪贴板没变化，但里面有字：直接读现有内容
-                self.speak(text)
-            else:
-                self.toast("没读到选中的文字：先框选文字，再按一次朗读键")
-
-    # ---------------- 本地 AI 语音对话 ---------------- #
+    # ---------------- 本地 AI 对话 ---------------- #
     def pet_name(self):
         n = (self.cfg.get("ai_name") or "").strip()
         if n:
@@ -8374,16 +14559,6 @@ class PetWindow(QWidget):
 
     def persona_text(self):
         return AI_PERSONA.format(name=self.pet_name())
-
-    def chat_toggle(self):
-        """按一次开始听，说完了再按一次（或录满自动结束）"""
-        if self.ai_recording:
-            if self.ai_stop is not None:
-                self.ai_stop.set()
-            self.ai_recording = False
-            self.toast("好，我听听～")
-            return
-        self.start_listen()
 
     def chat_vk(self):
         b = (self.cfg.get("binds") or {}).get("chat") or {}
@@ -8396,7 +14571,7 @@ class PetWindow(QWidget):
     NUMPAD_TWIN = {96: 45, 97: 35, 98: 40, 99: 34, 100: 37, 101: 12,
                    102: 39, 103: 36, 104: 38, 105: 33, 110: 46}
     def watch_vks(self):
-        """要听的那个键：主键 + NumLock 关闭时的孪生键，都算"""
+        """呼出聊天窗那个键：主键 + NumLock 关闭时的孪生键，都算"""
         vk = self.chat_vk()
         s = {vk}
         if vk in self.NUMPAD_TWIN:
@@ -8408,271 +14583,25 @@ class PetWindow(QWidget):
         return s
 
     def on_hot_key(self, vk, down):
-        """键盘钩子来的按下/松开：按住说、松手就结束"""
-        if not self.cfg.get("hold_to_talk", True):
+        """键盘钩子来的按下：小键盘 . 是个开关——按一下开聊天窗，再按一下关掉。"""
+        if not down or int(vk) not in self.watch_vks():
             return
-        if int(vk) not in self.watch_vks():
-            return
-        # 按住不放系统会连发 down：只在"状态真的变了"时写日志，别在钩子线程里反复开文件
-        st = (int(vk), bool(down))
-        if getattr(self, "_hot_dbg_st", None) != st:
-            self._hot_dbg_st = st
-            dbg("hot_key vk=%s down=%s busy=%s rec=%s" % (vk, down, self.ai_busy, self.ai_recording))
-        if down:
-            if self.ai_recording and self.ai_stop is not None:
-                self._end_listen()      # 录音中再按一下 = 说完了，立刻发，不等那 2 秒
-                return
-            self._hot_down = True
-            self._hot_down_t = time.time()
-            if self.ai_busy:
-                now = time.time()
-                if now - getattr(self, "_hot_busy_t", 0.0) > 2.5:   # 别一直念
-                    self._hot_busy_t = now
-                    self.toast("我还忙着上一句，等我说完再按～", 1600)
-                return
-            self.open_chat_panel()      # 按一下小键盘 .：聊天框弹出来
-            # 不在钩子回调里直接开麦（上一版那样试过会在你机器上直接崩），
-            # 交给主线程稍后一丁点再录，手感一样是"按了就录"
-            QTimer.singleShot(120, self._hot_start_rec)
-        else:
-            self._hot_down = False
-            # 松手不结束：说完停 2 秒自动发，或者再按一下 . 立刻发
-            if not self.ai_recording and not self.ai_busy:
-                pass
-
-    def _hot_start_rec(self):
-        """按下 0.12 秒后才真正开麦（防误触，也避开在钩子回调里直接开录音）"""
-        if not getattr(self, "_hot_down", False) and \
-           (time.time() - getattr(self, "_hot_down_t", 0.0)) > 0.6:
-            return                      # 早就松手了，当作误碰
-        if self.ai_recording or self.ai_busy:
-            return
-        self.start_listen(hold=True)
-
-    def _end_listen(self):
-        try:
-            if self.ai_recording and self.ai_stop is not None:
-                self.ai_stop.set()
-                self.toast("好，我听听～", 1200)
-                self._panel_mic_state()
-        except Exception:
-            pass
-
-    def start_listen(self, hold=False, manual=False):
-        if self.ai_recording or self.ai_busy:
-            return
-        self.ai_busy = True
-        self.ai_recording = True
-        self.ai_stop = threading.Event()
-        self._abort_rec = False
-        self._heard_voice = False
-        sec = float(self.cfg.get("ai_mic_seconds", 5) or 5)
-        if manual:
-            sec = max(sec, 60.0)      # 点麦克风：一直录，再点一下才结束
-            self.toast("我在听，说完停 2 秒我就答（也可以点 ⏹ 立刻结束）", 2600)
-        elif hold:
-            sec = max(sec, 30.0)      # 小键盘 . 开的：30 秒上限，按第二下立刻发
-            self.toast("我在听，说完停 2 秒就发（再按一下 . 立刻发）", 2400)
-        else:
-            self.toast(f"我在听，最多 {sec:.0f} 秒（说完停 2 秒我就答）", 2500)
-        self._mic_hold = bool(hold)
-        self._mic_manual = bool(manual)
-        self._sil_t0 = time.time()
-        self._last_voice = 0.0        # 最后一次听到人声的时刻（说完停 2 秒就自动收工）
-        # 注意：这里不再 _pause_mic_meter(True)。录音改成复用口型那条常开流，
-        # 另开一条 soundcard 采集流会在 release 时崩（access violation）。
-        self._set_audio_muted(True)   # 录音期间一点声音都不放：敲键声、朗读全停
-        self._rec_t0 = time.time()    # 记下开始时间：万一这轮没收尾，敲键声到点自己恢复
-        self._sys_mute(True)          # 连系统里的 BGM/视频一起掐掉，录进去只有人声
-        self.play_anim("typing")     # 装个样子：它低头敲字
-        self.anim_dur = 12.0         # 想的时候一直敲，别敲两下就发呆
-        self._panel_mic_state()
-        if not hasattr(self, "_sil_timer"):
-            self._sil_timer = QTimer(self)
-            self._sil_timer.timeout.connect(self._silence_tick)
-        self._sil_timer.start(200)    # 3 秒还没人说话就自己停
-        threading.Thread(target=self._chat_worker, args=(self.ai_stop, sec), daemon=True).start()
-
-    def _silence_tick(self):
-        """录音中盯电平：
-        - 开口说过话以后，连续 2 秒没声音 → 自动收工，把前面录到的直接发给 AI
-        - 一句都没说 → 3 秒就闪几下图标取消（原来的行为）"""
-        if not self.ai_recording:
-            self._sil_timer.stop()
-            return
-        now = time.time()
-        lv, ts = _REC_LV[0], _REC_LV[1]
-        spoken = lv > 0.02 and (now - ts) < 1.0
-        if spoken:
-            self._heard_voice = True
-            self._last_voice = now
-            return                      # 还在说，接着录
-        if self._heard_voice:
-            gap = now - (self._last_voice or now)
-            if gap >= 2.0:              # 说完了，停了 2 秒：收工送去识别 + 回答
-                self._sil_timer.stop()
-                self.toast("说完啦，我这就答～", 1500)
-                try:
-                    self.ai_stop.set()  # 让录音线程收尾，已录的都保留
-                except Exception:
-                    pass
-            return
-        if now - getattr(self, "_sil_t0", 0.0) >= 3.0:
-            self._sil_timer.stop()
-            self._abort_rec = True
-            self.toast("三秒没听到你说话，我先停啦～", 2200)
-            self._flash_mic(6)
-            self._end_listen()
-
-    def _flash_mic(self, n=6):
-        """把聊天窗那个麦克风图标闪几下，让人看见它确实在响应"""
         p = getattr(self, "chat_panel", None)
-        if p is None:
-            return
-
-        def step(k):
-            try:
-                on = (k % 2 == 0)
-                p.b_mic.setText("⏹" if on else "🎤")
-                p.b_mic.setStyleSheet(
-                    "QPushButton{font-size:17px;border-radius:8px;background:%s;}"
-                    % ("#ffd7e4" if on else "transparent"))
-            except Exception:
+        if p is not None and p.isVisible():
+            if p.isMinimized():
+                p.showNormal()               # 最小化了就先还原，再按一下才收
+                p.raise_()
+                p.activateWindow()
                 return
-            if k > 0:
-                QTimer.singleShot(130, lambda: step(k - 1))
-            else:
-                self._panel_mic_state()
-
-        step(n)
-
-    def _set_audio_muted(self, on):
-        """录音期间把所有发声口全关掉：敲键声、朗读、播放器一律静默。
-        一边采集一边放音是这台机器上最容易崩的组合。"""
-        on = bool(on)
-        self._audio_muted = on
-        for obj in (getattr(self, "click", None), getattr(self, "player", None)):
+            p.hide()                          # 第二下：关
             try:
-                if obj is not None:
-                    obj.muted = on
+                self._sync_chat_orb()
             except Exception:
                 pass
-        if on:
-            try:
-                self.player.stop()      # 正在念的那句直接掐掉
-                self.talking = False
-            except Exception:
-                pass
-
-    def _sys_mute(self, on):
-        """录音前把整个系统的声音掐掉（BGM、视频、提示音都别钻进麦里），录完还原"""
-        if not self.cfg.get("mute_sys_rec", True):
+            self._orb_set_open(False)
             return
-        try:
-            import aud_mute
-        except Exception:
-            return
-        try:
-            if on:
-                sm = getattr(self, "_smuter", None)
-                if sm is None:
-                    sm = self._smuter = aud_mute.SysMuter()
-                if sm.mute():
-                    dbg("录音：系统声音已静音")
-            else:
-                sm = getattr(self, "_smuter", None)
-                self._smuter = None
-                if sm is not None and sm.restore():
-                    dbg("录音结束：系统声音已还原")
-        except Exception as e:
-            dbg("系统静音失败（不影响录音）：%r" % (e,))
+        self.open_chat_panel()                # 第一下：开
 
-    def _pause_mic_meter(self, on):
-        """录音时要让出麦克风：必须把这条流彻底停掉再重新起，光"暂停"两个客户轮流抢设备会直接崩"""
-        if on:
-            m = getattr(self, "meter", None)
-            if not isinstance(m, MicMeter):
-                return
-            try:
-                self.meter = None      # 先摘掉引用：paintEvent 判空就不会碰到
-                m.running = False
-                m.join(1.5)
-            except Exception:
-                pass
-        elif getattr(self, "meter", None) is None and self.cfg.get("lip_on", False):
-            self.restart_meter()       # 录完再起一条干净的流（口型开着才需要）
-
-    def _chat_worker(self, stop_event, sec=None):
-        handed = False        # 是否已把"忙"这个旗子交给 chat_send
-        try:
-            if sec is None:
-                sec = float(self.cfg.get("ai_mic_seconds", 5) or 5)
-            wav = None
-            try:
-                _REC_LV[0] = 0.0
-                m = getattr(self, "meter", None)
-                if isinstance(m, MicMeter):
-                    for _ in range(15):          # 最多等 1.5 秒让口型流就绪
-                        if getattr(m, "ready", False):
-                            break
-                        time.sleep(0.1)
-                if isinstance(m, MicMeter) and getattr(m, "ready", False):
-                    # 走常开流，不新开采集流（那条路会崩）
-                    wav = record_wav_from_meter(m, sec, stop_event=stop_event)
-                else:
-                    time.sleep(0.25)          # 口型那条流刚松手，设备要喘口气再开录音
-                    wav = record_wav(sec, stop_event=stop_event)
-            except Exception as e:
-                dbg("录音失败: %r" % (e,))
-                self.sig_toast.emit(f"麦克风用不了：{e}")
-                return
-            finally:
-                time.sleep(0.15)
-                self.ai_recording = False      # 先复位：后面任何 return 都不会把状态留成"还在录"
-                self._rec_t0 = 0.0
-                self._set_audio_muted(False)    # 录完了，声音可以出来了
-                self._sys_mute(False)           # 系统声音还原
-                self._pause_mic_meter(False)   # 录音一收，嘴型信号马上接回来
-            self.ai_recording = False
-            self._panel_mic_state()
-            if getattr(self, "_abort_rec", False):
-                self.sig_toast.emit("没听到你说话，这次先不发～")
-                return
-            if not wav:
-                self.sig_toast.emit("没听到声音，凑近点再说一次吧")
-                return
-            sec = wav_seconds(wav)
-            self.sig_toast.emit("在听清你说什么…")
-            text = speech_to_text(wav, self.cfg.get("ai_lang", "zh-CN"), keep=True)
-            foreign = looks_foreign(text) and self.cfg.get("ai_auto_translate", True)
-            if not text or foreign:
-                # 中文识别器听不懂外语：换英文识别器再试一次
-                alt = speech_to_text(wav, "en-US", keep=True)
-                if alt and (not text or len(alt) >= len(text)):
-                    text, foreign = alt, looks_foreign(alt) or not any("\u4e00" <= c <= "\u9fff" for c in alt)
-            self.keep_master_sample(wav, text, sec)
-            if not text:
-                self.sig_toast.emit("没听清…再说一次，或者右键用「打字问它」")
-                return
-            if foreign:
-                # 外语：先翻成中文、把译文念出来，再接着回答
-                self.sig_toast.emit(f"听到外语：{text}")
-                ok, cn = self.ai_ask([{"role": "system", "content": TRANSLATE_PROMPT},
-                                      {"role": "user", "content": text}], 200, 0.2, 90)
-                if ok and cn:
-                    self.sig_toast.emit(f"翻译：{cn}")
-                    if self.cfg.get("ai_speak", True):
-                        self.speak(cn)
-                    if self.cfg.get("ai_translate_only", False):
-                        return
-                    text = cn
-            self.ai_busy = False          # 先让位：不然 chat_send 会以为"上一句还在想"直接丢掉
-            handed = self.chat_send(text, heard=True)
-        finally:
-            self.ai_recording = False
-            self._panel_mic_state()
-            if not handed:
-                self.ai_busy = False
 
     def _try_set_city(self, text):
         """"我在广州""城市改成深圳" → 记下新城市，以后天气按它报"""
@@ -8715,11 +14644,13 @@ class PetWindow(QWidget):
         if self.ai_busy:                 # 上一句还在想，别堆请求
             if time.time() - getattr(self, "_ai_busy_at", 0) > 75:
                 self.ai_busy = False     # 上一句的线程崩了，别让这句永远排不上
+                self._chat_thinking(False)
             else:
                 self.sig_toast.emit("我还在想上一句，等我一下～")
                 return False
         self.ai_busy = True
         self._ai_busy_at = time.time()
+        self._chat_thinking(True)        # 开始想：聊天框转跑马灯
         if mode != "danmu":
             self._chat_log_append("我", text)
         if heard:
@@ -8789,9 +14720,12 @@ class PetWindow(QWidget):
             self.sig_toast.emit(reply)
         finally:
             self.ai_busy = False
+            self._chat_thinking(False)    # 想完了（答上/答不上/报错）：灭掉跑马灯
 
     def _net_quick(self, host, timeout=1.6, hard=2.2):
         """花两秒看外网通不通（DNS 卡住也不会把整句话拖到十秒）"""
+        if not net_on():
+            return False                 # 联网灯关着：当作没网，别出去探
         res = {"ok": False}
 
         def probe():
@@ -8813,6 +14747,9 @@ class PetWindow(QWidget):
         if tf is None:
             tf = self._think_tf = ThinkFeed()
         tf.feed(kind, text)
+        # 还没成形的那部分（想的过程）只用细语念：不抢正式回答的音量，也不掐正式回答
+        if kind == "think":
+            self.say_murmur(text)
 
     def _think_close(self):
         tf = getattr(self, "_think_tf", None)
@@ -8868,12 +14805,23 @@ class PetWindow(QWidget):
         m = (m or "").strip()
         if not m or getattr(self, "_warming", "") == m:
             return
+        if OLLAMA_OFF["on"]:
+            dbg("不预热 %s：开关停在本地，ollama 是关的" % m)
+            return
         self._warming = m
         self.sig_toast.emit("正在把 %s 装进显卡（%s）…" % (m, why))
 
         def job():
             t0 = time.time()
             try:
+                # 11434 上如果蹲着的是自带大脑，先请它让位：本地只准跑一个模型
+                if port_alive(11434):
+                    _ok, _info = brain_health(1.0)
+                    if _ok and _info.get("backend") != "ollama":
+                        dbg("warm_ollama_async: 自带大脑占着 11434，先停掉再起 ollama")
+                        kill_port(11434)
+                        kill_brain_leftovers()
+                        time.sleep(1.5)
                 if not port_alive(11434):
                     start_ollama()
                     for _ in range(40):
@@ -8914,12 +14862,20 @@ class PetWindow(QWidget):
         """
         if not force and not self.cfg.get("preload_local", False):
             return
-        # 11434 上没有服务就到此为止：不主动拉起 ollama（启动阶段拉它最伤体验）
+        if LOCAL_OFF["on"]:
+            dbg("本地模型跳过预热：用户已关闭本地模型")
+            return
+        # 11434 上没有服务：开关停在"本地"才后台起自带大脑；
+        # 停在 OLLAMA 那边时由开关自己负责拉 serve，这里别偷偷起（也就不会两套抢显存）
         alive, _info = brain_health(timeout=1.2)
         if not alive:
-            dbg("本地模型跳过预热：11434 上没有服务，不主动拉起 ollama")
+            if not OLLAMA_OFF["on"]:
+                self.boot_local_async()
+                dbg("本地模型预热：11434 没人，已让自带大脑后台启动")
+            else:
+                dbg("本地模型跳过预热：开关停在 OLLAMA，等它自己拉 serve")
             return
-        m = (self.cfg.get("ollama_model") or "").strip()
+        m = (self.cfg.get("ollama_model") or "").strip() if not LOCAL_OFF["on"] else ""
         if not m:
             m = self._ollama_standin()          # 自带大脑其实走 ollama 时，挂那个
         if not m or getattr(self, "_warming", ""):
@@ -8930,10 +14886,19 @@ class PetWindow(QWidget):
 
     def local_model_hot(self):
         """本地模型这会儿是不是已经在显存里（热的，问就答）"""
-        m = (self.cfg.get("ollama_model") or "").strip() or (self._standin_ollama or "")
-        if not m:
+        if not OLLAMA_OFF["on"]:                 # 开关停在 OLLAMA：只有它装进显存才算热
+            return bool(ollama_ps())
+        m = (self.cfg.get("ollama_model") or "").strip() if not LOCAL_OFF["on"] else ""
+        if m:
+            return any((x.get("name") or x.get("model")) == m for x in ollama_ps())
+        # 自带大脑自己就把模型抱在显存里，没有 /api/ps：11434 上答的是它就当热的
+        alive, info = brain_health(0.8)
+        if not alive:
             return False
-        return any((x.get("name") or x.get("model")) == m for x in ollama_ps())
+        if (info or {}).get("backend") == "ollama":
+            # 11434 蹲的是 ollama：看它显存里到底有没有模型
+            return bool(ollama_ps())
+        return True
 
     def _ask_any(self, base, messages, max_tokens, temperature, t, api_key=None, model=None):
         """先走流式（思考能一句一句上墙），流式不通再退回一次性拿整段"""
@@ -8979,7 +14944,11 @@ class PetWindow(QWidget):
         has_key = bool((self.cfg.get("ai_cloud_key") or "").strip())
 
         def local(t):
-            m = (self.cfg.get("ollama_model") or "").strip()
+            if LOCAL_OFF["on"] and OLLAMA_OFF["on"]:
+                return False, "本地模型全关着（滑块在中间）：拖到左边「本地」或右边「OLLAMA」才会回答"
+            # 开关停在"本地"时不带 model，让自带大脑用它自己的模型；
+            # 停在 OLLAMA 那边才把 ollama_model 报过去（否则大脑会收到它不认识的模型名）
+            m = (self.cfg.get("ollama_model") or "").strip() if LOCAL_OFF["on"] else ""
             if not m:
                 # 选了「桌宠自带大脑」，但 11434 上蹲着的常常是 ollama（自带大脑起不来），
                 # 这时直接用 ollama 里已有的模型顶上，别让聊天报 model not found
@@ -8989,18 +14958,25 @@ class PetWindow(QWidget):
             return self._ask_any(url, messages, max_tokens, temperature, t, model=m or None)
 
         def cloud(t):
+            if not net_on():
+                return False, "联网灯关着（聊天窗第三个灯），不发云端请求"
             m = self.cfg.get("ai_cloud_model", "")
             ok, r = self._ask_any(
                 self.cfg.get("ai_cloud_url", ""), messages, max_tokens, temperature, t,
                 api_key=self.cfg.get("ai_cloud_key", ""), model=m)
-            if not ok and str(m).startswith(("glm-4.7", "glm-5")):
-                # 新一代免费档经常被限流（429），自动退回稳定的那一档，别让聊天卡住
-                ok2, r2 = self._ask_any(
-                    self.cfg.get("ai_cloud_url", ""), messages, max_tokens, temperature, t,
-                    api_key=self.cfg.get("ai_cloud_key", ""), model="glm-4-flash")
-                if ok2:
-                    dbg("ai_ask: %s 限流，改用 glm-4-flash" % m)
-                    return ok2, r2
+            if not ok:
+                # 免费档经常被限流（429 "该模型当前访问量过大"）或改名下线：
+                # 依次退到还在线的档位，别让聊天直接哑掉
+                for alt in ("glm-4-flash", "glm-4-air", "glm-4.5-flash"):
+                    if alt == m:
+                        continue
+                    ok2, r2 = self._ask_any(
+                        self.cfg.get("ai_cloud_url", ""), messages, max_tokens, temperature, t,
+                        api_key=self.cfg.get("ai_cloud_key", ""), model=alt)
+                    if ok2:
+                        dbg("ai_ask: %s 不通（%s），改用 %s" % (m, str(r)[:30], alt))
+                        self.sig_toast.emit("云端 %s 忙，换了 %s 答的" % (m, alt))
+                        return ok2, r2
             return ok, r
 
         if self.cfg.get("ai_mode", "local") == "cloud":
@@ -9009,7 +14985,7 @@ class PetWindow(QWidget):
                 # 这里只是提示一次，然后顺着往下走本地分支。
                 if not getattr(self, "_nokey_told", False):
                     self._nokey_told = True
-                    self.sig_toast.emit("还没填云端 Key，先用本地模型（右键 → AI 对话 → 大脑选哪个 → 云端可填）")
+                    self.sig_toast.emit("还没填云端 Key，先用本地模型（右键 → AI 对话 → 云端 KEY…）")
                 dbg("ai_ask: 选了云端但没 Key，改用本地")
             else:
                 ok, reply = False, "（云端用不了，本地也没起来）"
@@ -9040,9 +15016,15 @@ class PetWindow(QWidget):
                     return ok2, reply2
                 return ok, reply
         # 本地这条：先确认 11434 真有人，没有就自己拉起来（不用再去双击 BAT）
+        # 选了本地却一个人都没有：后台先把大脑点着，别每句都偷偷借云端
+        if not port_alive(11434):
+            self.boot_local_async()
         # 本地模型还在往显存里装（冷）时，别让这句干等：先用云端答，
-        # 后台装完立刻回本地——下一句就是本地模型自己答的
-        if (not self.local_model_hot()) and has_key and self.cfg.get("cloud_first_cold", True):
+        # 后台装完立刻回本地——下一句就是本地模型自己答的。
+        # 但"明确选了本地"时不许偷换：等它装好（最多 45 秒）就用本地答。
+        if ((self.cfg.get("ai_mode") or "local") != "local"
+                and (not self.local_model_hot()) and has_key
+                and self.cfg.get("cloud_first_cold", True)):
             okc, rc = cloud(min(timeout, 40))
             if okc:
                 self._last_ai_src = "cloud"
@@ -9053,7 +15035,9 @@ class PetWindow(QWidget):
         try:
             if not brain_health(0.8)[0]:
                 m = (self.cfg.get("ollama_model") or "").strip()
-                if m and not port_alive(11434):
+                if LOCAL_OFF["on"]:
+                    self.sig_toast.emit("本地模型已关闭（滑块拨到左边「本地」就能再打开）")
+                elif m and not port_alive(11434):
                     self.sig_toast.emit("把 ollama 服务叫起来…")
                     start_ollama()
                 else:
@@ -9088,34 +15072,77 @@ class PetWindow(QWidget):
             self.cfg[k] = v
         self.cfg["ai_mode"] = "cloud"
         save_cfg(self.cfg)
-        self.toast("已接上云端：%s（不想用就右键 → AI 对话 → 大脑选哪个 → 本机模型）"
+        self.toast("已接上云端：%s（不想用就点底栏「云端」那一栏，或直接点本地栏）"
                    % (d.get("ai_cloud_model") or "云端"))
         self.refresh_model_combo()          # 设置里填的模型，立刻出现在聊天框那个下拉里
 
-    def toggle_ai_local(self, checked):
-        self.cfg["ai_mode"] = "local" if checked else "cloud"
-        save_cfg(self.cfg)
-        self.toast("用本机模型" if checked else "用云端模型")
-        self.refresh_model_combo()
-
-    def ask_chat_text(self):
-        """打开常驻聊天窗（菜单入口）：不阻塞、不关、记录都留着，回车就发"""
+    def _menu_open_chat(self):
+        """菜单里那条跑马灯：先关菜单，再把聊天窗叫到最前（不阻塞、历史都留着）"""
+        try:
+            w = QApplication.activePopupWidget()
+            while w is not None:
+                w.close()
+                w = QApplication.activePopupWidget()
+        except Exception:
+            pass
         self.open_chat_panel(activate=True)
 
-    def open_chat_panel(self, activate=False):
+    def open_chat_panel(self, activate=False, from_point=None):
         first = getattr(self, "chat_panel", None) is None
         if first:
             self.chat_panel = AskDialog(self, self.pet_name())
             self.chat_panel.submitted.connect(self.chat_send)
-            self.chat_panel.mic_clicked.connect(self.toggle_voice_from_panel)
             self.chat_panel.model_pick.connect(self.pick_model)
+            self.chat_panel.model_open.connect(self.open_model)
+            self.chat_panel.engine_pick.connect(self.on_engine_pick)
+            self.chat_panel.engine_alloff.connect(self.on_engine_alloff)
+            self.chat_panel.net_set.connect(self.on_panel_net)
+            self.chat_panel.cloud_key.connect(
+                lambda: self.ask_cloud(self.cfg.get("ai_cloud_model") or ""))
+            self.chat_panel.finished.connect(lambda _=0: self._remember_chat_geom())
+            self.chat_panel.hidden.connect(self._sync_chat_orb)
             self.chat_panel.fill_models(self.model_choices(), self.model_current())
             for who, text in getattr(self, "chat_log", []):
                 self.chat_panel.append(who, text)
+        if not first:
+            try:
+                self.chat_panel._abort_shrink()
+            except Exception:
+                pass
         self.chat_panel.setWindowTitle(f"跟{self.pet_name()}聊天")
         self.chat_panel.fill_models(self.model_choices(), self.model_current())
+        # 位置：上次关掉时在哪就在哪；第一回就摆在屏幕中间
+        try:
+            g = self.cfg.get("chat_geom")
+            scr = (self.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+            if isinstance(g, (list, tuple)) and len(g) == 4:
+                r = QRect(int(g[0]), int(g[1]), max(760, int(g[2])), max(560, int(g[3])))
+            else:
+                r = QRect(0, 0, 760, 560)
+                r.moveCenter(scr.center())
+            r.moveLeft(max(scr.left(), min(r.left(), scr.right() - r.width())))
+            r.moveTop(max(scr.top(), min(r.top(), scr.bottom() - r.height())))
+            self.chat_panel.setGeometry(r)
+        except Exception:
+            pass
+        was_visible = self.chat_panel.isVisible()
         self.chat_panel.show()
+        # 面板是后来才建的：正在想的话，打开也照样转跑马灯
+        try:
+            self.chat_panel.set_thinking(bool(getattr(self, "ai_busy", False)))
+        except Exception:
+            pass
         self.chat_panel.raise_()
+        if not was_visible:
+            # 从人物头上那颗图标的位置「长」出来：点图标、按小键盘 .、点菜单都一样
+            pt = from_point if from_point is not None else self._orb_center_global()
+            self._grow_chat(pt)
+        self._sync_chat_orb()
+        try:
+            self._orb_tip_hide()            # 窗都开出来了，纸条没必要再挂着
+        except Exception:
+            pass
+        self._orb_watch_start(armed=False)  # 打开后先「上膛」：手离开图标再压回来才算
         self.refresh_lamps()               # 三个通道的灯：打开就先体检一次
         t = getattr(self, "_lamp_timer", None)
         if t is None:
@@ -9128,21 +15155,106 @@ class PetWindow(QWidget):
             self.chat_panel.ed.setFocus()
         return self.chat_panel
 
-    def toggle_voice_from_panel(self):
-        """聊天窗里点麦克风：开始录，再点一下才结束；3 秒没声会自己停"""
-        if self.ai_recording:
-            self._end_listen()
-            return
-        if self.ai_busy:
-            self.toast("我还忙着上一句，等我一下～", 1500)
-            return
-        self.start_listen(manual=True)
-
-    def _panel_mic_state(self):
+    def _sync_chat_orb(self):
+        """图标状态跟聊天窗对齐：开着=不转，收起=转跑马灯（图标画在人物图上）"""
         p = getattr(self, "chat_panel", None)
-        if p is not None:
+        vis = bool(p is not None and p.isVisible())
+        try:
+            self._orb_set_open(vis)
+        except Exception:
+            pass
+        if not vis:
+            self._orb_watch_stop()                 # 窗收了就不用再盯着图标了
+            self._orb_hover_t0 = None
             try:
-                p.set_recording(bool(self.ai_recording))
+                if p is not None:
+                    p.setWindowOpacity(1.0)        # 下次打开别是半透明的
+            except Exception:
+                pass
+
+    def _chat_thinking(self, on):
+        """AI 在想的时候，聊天窗的消息区绕跑马灯；答完就灭"""
+        p = getattr(self, "chat_panel", None)
+        if p is None:
+            return
+        try:
+            p.set_thinking(on)
+        except Exception:
+            pass
+
+    def _remember_chat_geom(self):
+        """聊天窗关掉的时候记一下位置大小，下次还摆那儿"""
+        d = getattr(self, "chat_panel", None)
+        if d is None:
+            return
+        try:
+            g = d.geometry()
+            if g.width() < 400 or g.height() < 300:
+                return          # 正在往图标里缩：别把缩小后的尺寸当成用户摆的位置记下
+            self.cfg["chat_geom"] = [int(g.x()), int(g.y()), int(g.width()), int(g.height())]
+            save_cfg(self.cfg)
+        except Exception:
+            pass
+
+    def _grow_chat(self, from_point):
+        """聊天窗从图标那一小点「长」到正常大小：尺寸 + 透明度一起动"""
+        d = getattr(self, "chat_panel", None)
+        if d is None:
+            return
+        try:
+            end = QRect(d.geometry())
+            if end.width() < 300 or end.height() < 200:
+                scr = (self.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+                w, h = min(760, scr.width() - 60), min(560, scr.height() - 80)
+                end = QRect(scr.left() + (scr.width() - w) // 2,
+                            scr.top() + (scr.height() - h) // 2, w, h)
+            scr = (self.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+            end.moveLeft(max(scr.left(), min(end.left(), scr.right() - end.width())))
+            end.moveTop(max(scr.top(), min(end.top(), scr.bottom() - end.height())))
+            start = QRect(0, 0, 150, 112)
+            start.moveCenter(QPoint(int(from_point.x()), int(from_point.y())))
+            d.setMaximumSize(16777215, 16777215)
+            d.setFixedSize(start.size())
+            d.move(start.topLeft())
+            d.setWindowOpacity(0.15)
+            self._chat_grow = QVariantAnimation(d)
+            self._chat_grow.setDuration(260)
+            self._chat_grow.setStartValue(0.0)
+            self._chat_grow.setEndValue(1.0)
+            self._chat_grow.setEasingCurve(QEasingCurve.OutCubic)
+
+            def _step(v):
+                try:
+                    v = float(v)
+                    k = v * v * (3 - 2 * v)                 # 平滑一点
+                    w = int(start.width() + (end.width() - start.width()) * k)
+                    h = int(start.height() + (end.height() - start.height()) * k)
+                    x = int(start.x() + (end.x() - start.x()) * k)
+                    y = int(start.y() + (end.y() - start.y()) * k)
+                    d.setFixedSize(max(150, w), max(112, h))
+                    d.move(x, y)
+                    d.setWindowOpacity(0.15 + 0.85 * k)
+                except Exception:
+                    pass
+
+            def _done():
+                try:
+                    d.setMinimumSize(760, 560)
+                    d.setMaximumSize(16777215, 16777215)
+                    d.setGeometry(end)
+                    d.setWindowOpacity(1.0)
+                    d.raise_()
+                    self._remember_chat_geom()
+                except Exception:
+                    pass
+
+            self._chat_grow.valueChanged.connect(_step)
+            self._chat_grow.finished.connect(_done)
+            self._chat_grow.start()
+        except Exception:
+            dbg("展开动画失败：" + traceback.format_exc()[-300:])
+            try:
+                d.setWindowOpacity(1.0)
             except Exception:
                 pass
 
@@ -9175,11 +15287,12 @@ class PetWindow(QWidget):
             self.toast("地址已保存")
 
     def ask_ai_name(self):
-        n, ok = QInputDialog.getText(self, "给它起个名字", "名字：", text=self.pet_name())
+        """老入口（右键 → AI 对话 → 连接与设置 ▸ 给它起个名字…）：还是弹框，效果一样"""
+        n, ok = QInputDialog.getText(self, "给它起个名字",
+                                     "名字（显示在菜单最上面，聊天窗标题也用它）：",
+                                     text=self.pet_name())
         if ok:
-            self.cfg["ai_name"] = n.strip()
-            save_cfg(self.cfg)
-            self.toast("名字已保存")
+            self.set_pet_name(n)
 
     def pick_mouth_box(self):
         """在图上把嘴框住 —— 换形象后嘴型不对，就用这个重新对一次（最准）"""
@@ -9262,18 +15375,6 @@ class PetWindow(QWidget):
             self.sig_toast.emit("认出：" + ("｜".join(lines[-4:])[:150] if lines else "这块里没认出字"))
         threading.Thread(target=work, daemon=True).start()
 
-    def toggle_mute_sys_rec(self, checked):
-        """录音时要不要把整个系统的声音掐掉"""
-        self.cfg["mute_sys_rec"] = bool(checked)
-        save_cfg(self.cfg)
-        self.toast("录音时系统静音：%s" % ("开" if checked else "关"))
-
-    def toggle_hold_talk(self, checked):
-        self.cfg["hold_to_talk"] = bool(checked)
-        save_cfg(self.cfg)
-        self.setup_kb()          # 让钩子知道要盯哪个键
-        self.toast("按住说话、松手就结束" if checked else "改成按一次开始、再按一次结束")
-
     def toggle_slash_ask(self, checked):
         self.cfg["slash_ask"] = bool(checked)
         save_cfg(self.cfg)
@@ -9305,7 +15406,7 @@ class PetWindow(QWidget):
         return os.path.isfile(os.path.join(p, "config.json"))
 
     def model_choices(self):
-        """聊天框下拉：能用的排前面（已装的本地 + 云端），没安装的灰色垫到最后"""
+        """底栏三栏只列「现在能用的」：已装的本地 + ollama 已拉到的 + 云端；没装的一律不出现"""
         local = [(k, label, self.model_installed(k)) for k, label, _f, _r in self.LOCAL_MODELS]
         # models 目录里另外下好的 HF 模型（14B 全量、30B 之类）自动也列出来，
         # 不用改代码：有 config.json 就算下好了
@@ -9323,22 +15424,20 @@ class PetWindow(QWidget):
         out = [x for x in local if x[2]]
         cur = self.cfg.get("ai_cloud_model") or "glm-4-flash"
         seen = set()
-        # 只有接的是智谱，才把这几个智谱模型列出来；换别家就只列你设置里填的那个
-        if "bigmodel.cn" in (self.cfg.get("ai_cloud_url") or ""):
+        # 填了云端 Key（或地址就是智谱）就把这几档都列出来，方便在底栏左右翻
+        if (self.cfg.get("ai_cloud_key") or "").strip() or "bigmodel.cn" in (self.cfg.get("ai_cloud_url") or ""):
             for m, label, _fee in self.CLOUD_MODELS:
                 out.append(("cloud:" + m, label, True))
                 seen.add(m)
         if cur not in seen:                    # 配置里是个我没列过的云模型，也让它能选中
-            out.append(("cloud:" + cur, "云端 " + cur, True))
+            out.append(("cloud:" + cur, "云端 云 " + cur, True))
         # ollama 里拉好的大模型（7B / 14B / 32B…）也直接进下拉，选中就用它
         try:
             for nm in ollama_list():
                 out.append(("ollama:" + nm, "ollama " + nm, True))
         except Exception:
             pass
-        out += [x for x in local if not x[2]]  # 未安装的统一排在最后
-        # 下拉最下面挂个入口：直接开「环境与模型检测」，装模型/查缺什么都在那儿
-        out.append(("panel:env", "⚙ 环境与模型检测（装模型 / 查缺什么）", True))
+        # 底栏只挑能用的：没装的本地模型不进栏（要装去右键菜单 → 环境）
         return out
 
     def download_model(self, key):
@@ -9403,11 +15502,11 @@ class PetWindow(QWidget):
         threading.Thread(target=work, daemon=True).start()
 
     CLOUD_MODELS = (
-        # 模型编码, 下拉里显示的名字, 是否按量收费
-        ("glm-4-flash-250414", "云端 GLM-4-Flash · 免费稳定", False),
-        ("glm-4.7-flash", "云端 GLM-4.7-Flash · 免费更强", False),
-        ("glm-4-flash", "云端 GLM-4-Flash 通用", False),
-        ("glm-4.7", "云端 GLM-4.7 · 按量付费", True),
+        # 模型编码, 下拉里显示的名字, 是否按量收费（显示时前面挂「免」或「费」）
+        ("glm-4-flash-250414", "云端 免 glm-4-flash-250414", False),
+        ("glm-4.7-flash", "云端 免 glm-4.7-flash", False),
+        ("glm-4-flash", "云端 免 glm-4-flash 通用", False),
+        ("glm-4.7", "云端 费 glm-4.7", True),
     )
 
     def model_current(self):
@@ -9418,7 +15517,72 @@ class PetWindow(QWidget):
         if om:
             return "ollama:" + om
         key = self.cfg.get("local_model") or "qwen"
-        return key if key in ("qwen", "ds", "3b", "7b") else "hf:" + key
+        if key not in ("qwen", "ds", "3b", "7b"):
+            return "hf:" + key
+        # 配的那个本地模型没装（没下载）：底下三栏里不会出现它，改成第一个装好的，别显示得跟真用的一样
+        try:
+            if not self.model_installed(key):
+                inst = [k for k, _l, _f, _r in self.LOCAL_MODELS if self.model_installed(k)]
+                if inst:
+                    self.cfg["local_model"] = inst[0]
+                    save_cfg(self.cfg)
+                    return inst[0]
+        except Exception:
+            pass
+        return key
+
+    def open_model(self, key):
+        """点底栏里的模型名 = 这一路的开关：
+        关着 → 打开（切到那一路、把另一路清出显存、加载它）；
+        开着且点的就是这个模型 → 关掉（卸模型、放掉内存显存）。"""
+        if not key:
+            return
+        if getattr(self, "ai_busy", False):
+            self.toast("等我答完这句再开关模型")
+            return
+        nm = key.split(":", 1)[1] if ":" in key else key
+
+        # ---- 云端：有 Key 才算可用 ----
+        if key.startswith("cloud:"):
+            if not (self.cfg.get("ai_cloud_key") or "").strip():
+                self.ask_cloud(nm or "glm-4-flash")     # 没 Key 才去填
+                return
+            if self.cfg.get("ai_mode") == "cloud" and \
+                    (self.cfg.get("ai_cloud_model") or "glm-4-flash") == (nm or "glm-4-flash"):
+                self.cfg["ai_mode"] = "local"            # 再点一次：把云端关掉
+                save_cfg(self.cfg)
+                self._paint_lamps_now()
+                self.refresh_model_combo()
+                self.toast("云端已关：回到本地这一路", 3000)
+                return
+            self.pick_model(key)                        # 开着/换一档：直接点亮
+            return
+
+        # ---- 本地 / OLLAMA ----
+        tgt = "ollama" if key.startswith("ollama:") else "local"
+        cur = self._engine_now()
+        now_m = (self.cfg.get("ollama_model") if tgt == "ollama" else self.cfg.get("local_model")) or ""
+        cur_m = "qwen2.5:1.5b" if (tgt == "ollama" and not now_m) else now_m
+        if cur == tgt and (cur_m == nm or (tgt == "local" and not now_m)):
+            # 开着、点的也还是它 → 关掉，把内存显存都还回去
+            self.on_engine_alloff()
+            self.toast("已关掉 %s：内存、显存都放掉" % ("本地大脑" if tgt == "local" else "OLLAMA"), 3200)
+            return
+        # 先把“用哪个”写进配置，后面无论走哪条路都会读到它
+        self.cfg["ai_mode"] = "local"
+        if tgt == "ollama":
+            self.cfg["ollama_model"] = nm
+        else:
+            self.cfg["ollama_model"] = ""
+            self.cfg["local_model"] = nm
+        save_cfg(self.cfg)
+        if cur != tgt:
+            self.toast("打开 %s：先把另一路从内存/显存里清出来…" % nm, 3600)
+            self.on_engine_pick(tgt)        # 标准切引擎流程：清旧的 → 起服务 → 加载它
+        else:
+            self.toast("打开 %s…" % nm, 2600)
+            self.pick_model(key)            # 已经在这一路：当场换，或者重新装进显存
+        self.refresh_model_combo()
 
     def pick_model(self, key):
         """聊天框里换了脑子：没装就先下，装好了本地热换，云端就改走云"""
@@ -9429,15 +15593,17 @@ class PetWindow(QWidget):
             self.toast("等我答完这句再换模型")
             self.refresh_model_combo()
             return
-        if key.startswith("panel:"):           # 下拉里的「环境与模型检测」入口
+        if key.startswith("panel:"):           # 下拉里的「环境」入口
             self.refresh_model_combo()
             self.open_env_check()
             return
-        if key.startswith("ollama:"):          # ollama 里的大模型：记下名字，请求直接指向它
+        if key.startswith("ollama:"):          # ollama 里的大模型：滑块拨到右，请求直接指向它
             nm = key.split(":", 1)[1]
             self.cfg["ai_mode"] = "local"
             self.cfg["ollama_model"] = nm
+            self._set_engine_flags("ollama")
             save_cfg(self.cfg)
+            self._paint_lamps_now()
             self.refresh_model_combo()
             self.warm_ollama_async(nm, "换到 ollama")     # 当场卸旧的、装新的
             return
@@ -9445,7 +15611,9 @@ class PetWindow(QWidget):
             nm = key.split(":", 1)[1]
             self.cfg["ai_mode"] = "local"
             self.cfg["ollama_model"] = ""
+            self._set_engine_flags("local")
             save_cfg(self.cfg)
+            self._paint_lamps_now()
             self.set_local_model(nm)
             # HF 模型也要吃显存：先把 ollama 那个从卡上请下去
             threading.Thread(target=unload_ollama, daemon=True).start()
@@ -9465,6 +15633,19 @@ class PetWindow(QWidget):
             if host and not self._net_quick(host, 1.2, 1.7):
                 # 断网时点了云端：直接说清楚，别让它挂着"云端"的名、背地里用本地答
                 self.refresh_model_combo()
+                if not net_on():
+                    nudged = False
+                    try:
+                        nudged = bool(self.chat_panel.nudge_net())
+                    except Exception:
+                        nudged = False
+                    if nudged:
+                        self.toast("云模块旁边那颗「联网」已经点着了：再点一下才真的开", 5600)
+                        return
+                    if self._ask_turn_net_on():
+                        # 刚把联网打开：再走一遍，别让这一下白点
+                        QTimer.singleShot(150, lambda k=key: self.pick_model(k))
+                        return
                 self.toast("现在没网，云端用不了；先用本地的，联网再切", 4200)
                 return
             self.cfg["ai_cloud_model"] = m
@@ -9483,36 +15664,73 @@ class PetWindow(QWidget):
             self.toast("换成云端 " + (self.cfg.get("ai_cloud_model") or "glm-4-flash") + " 了")
             return
         if not self.model_installed(key):
-            folder = self.model_folder(key)
             self.refresh_model_combo()              # 下拉回到当前能用的那个
-            from PySide6.QtWidgets import QMessageBox
-            box = QMessageBox(self)
-            box.setWindowTitle("下载模型")
-            box.setText("「%s」还没下载。\n现在从 hf-mirror 下到 models\\%s 吗？" % (folder, folder))
-            box.setInformativeText("7B 大约 15GB，1.5B 大约 3GB；后台下载，不耽误你聊天。")
-            b_ok = box.addButton("下载", QMessageBox.AcceptRole)
-            box.addButton("算了", QMessageBox.RejectRole)
-            box.setDefaultButton(b_ok)
-            box.exec()
-            if box.clickedButton() is b_ok:
-                self.download_model(key)
+            self.toast("「%s」还没装，底栏只列装好的；要下模型：右键 → 环境" % key, 4200)
             return
         self.cfg["ai_mode"] = "local"
         self.cfg["ollama_model"] = ""      # 换回自带大脑：不清掉它下拉会弹回 ollama 那个
+        self._set_engine_flags("local")
         save_cfg(self.cfg)
+        self._paint_lamps_now()
         self.set_local_model(key)
         self._standin_ollama = ""
         m = self._ollama_standin()         # 11434 上是 ollama 的话，直接预热它
         if m:
             self.warm_ollama_async(m, "自带大脑改走 ollama")
+        else:
+            # 11434 上一个人都没有：当场把自带大脑拉起来，别等下一句话才发现"用不了"
+            self.boot_local_async()
+
+    def boot_local_async(self, wait_hint=""):
+        """选了本地模型但 11434 没人：后台把自带大脑拉起来（不卡当前这句话）"""
+        if LOCAL_OFF["on"]:
+            dbg("boot_local_async: 本地模型已被关掉，不拉起")
+            self.toast("本地模型是关着的：把滑块拨到左边「本地」")
+            return False
+        if port_alive(11434):
+            return False
+        if getattr(self, "_booting", 0) and time.time() - self._booting < 90:
+            return False                     # 正在起，别连点几下起一堆
+        self._booting = time.time()
+        m = self.cfg.get("local_model", "qwen")
+        self.sig_toast.emit("正在启动本地大脑（%s），第一次要十几秒…" % m)
+
+        def work():
+            try:
+                ok, info = ensure_brain(m, wait=180)
+                if ok:
+                    self._booting = 0
+                    self.sig_toast.emit("本地大脑就绪（%s），下一句就用它答" % (info.get("device") or ""))
+                    try:
+                        self._ensure_local_hot(force=True)
+                    except Exception:
+                        pass
+                else:
+                    self.sig_toast.emit("本地大脑没起来：右键 → 环境 检测一下模型文件")
+            except Exception as e:
+                dbg("boot_local_async 出错: %r" % (e,))
+        threading.Thread(target=work, daemon=True).start()
+        return True
 
     def open_thermo(self):
-        """把温度计摆出来：绑着萌宠就跟着角走，没绑就用上次拖到的位置"""
+        """把温度计摆出来：绑着萌宠就跟着角走，没绑就用上次拖到的位置。
+        顺手清掉可能残留的第二个温度计（老进程 / 重建窗口留下的），只留一个。"""
         try:
+            for w in list(QApplication.topLevelWidgets()):
+                if isinstance(w, ThermoWidget) and w is not getattr(self, "thermo", None):
+                    try:
+                        w.hide()
+                        w.deleteLater()
+                        dbg("温度计：清掉一个多余的")
+                    except Exception:
+                        pass
             if getattr(self, "thermo", None) is None:
                 self.thermo = ThermoWidget(self.cfg, self)
+            elif not self.thermo.isVisible():
+                self.thermo.show()
             th = self.thermo
-            if self.cfg.get("thermo_dock"):
+            self._bind_thermo_hint(th)
+            if getattr(th, "square", False) or self.cfg.get("thermo_dock"):
                 self.thermo_follow()
             else:
                 pos = self.cfg.get("thermo_pos")
@@ -9530,13 +15748,650 @@ class PetWindow(QWidget):
         except Exception:
             dbg("温度计打不开：" + traceback.format_exc()[-400:])
 
-    def thermo_follow(self):
-        """温度计绑在萌宠的角上：萌宠一动，它跟着挪"""
-        th = getattr(self, "thermo", None)
-        dock = self.cfg.get("thermo_dock")
-        if th is None or not dock:
+    def _bind_thermo_hint(self, th):
+        """温度计喊“鼠标停够 0.5 秒”就把引导图贴到它旁边；“鼠标走开”就收走（只挂一次）"""
+        if getattr(th, "_hint_bound", False):
             return
-        scr = QApplication.primaryScreen().availableGeometry()
+        try:
+            th.hover_hint.connect(self._thermo_hint_show)
+            th.hover_out.connect(self._thermo_hint_hide)
+            th._hint_bound = True
+        except Exception:
+            dbg("温度计引导挂不上：" + traceback.format_exc()[-200:])
+
+    def _thermo_hint_show(self):
+        """只有鼠标在天气模快上停够半秒，才把这张引导图叫出来（平时不自己弹）"""
+        th = getattr(self, "thermo", None)
+        if th is None or not th.isVisible():
+            return
+        try:
+            h = getattr(self, "_thermo_hint", None)
+            if h is None:
+                h = ThermoHint()
+                self._thermo_hint = h
+            scr = QApplication.primaryScreen().availableGeometry()
+            gap = 10
+            # 优先贴在温度计左边（离图标最近）；左边放不下就翻到右边
+            px = th.x() - h.width() - gap
+            if px < scr.left() + 4:
+                px = th.x() + th.width() + gap
+            px = max(scr.left() + 4, min(px, scr.right() - h.width() - 4))
+            py = th.y() + th.height() // 2 - h.height() // 2
+            py = max(scr.top() + 4, min(py, scr.bottom() - h.height() - 4))
+            h.move(int(px), int(py))
+            h.start()
+            dbg("温度计：鼠标停住，贴引导卡 %d,%d" % (px, py))
+        except Exception:
+            dbg("温度计引导画不出来：" + traceback.format_exc()[-300:])
+
+    def _thermo_hint_hide(self):
+        """鼠标离开温度计：给 0.8 秒缓冲（够把鼠标挪到卡片上看），然后淡出收走"""
+        def later():
+            th = getattr(self, "thermo", None)
+            try:
+                if th is not None and th.underMouse():
+                    return                   # 又回来了，别收
+            except Exception:
+                pass
+            h = getattr(self, "_thermo_hint", None)
+            if h is None:
+                return
+            try:
+                if h.underMouse() or h.isVisible() is False:
+                    return
+                h._dismiss()
+            except Exception:
+                pass
+        QTimer.singleShot(800, later)
+
+    def open_badges(self):
+        """人物右边的「联网 / 本地」两个状态图标（纯显示，不吃鼠标）
+           + 底下那颗聊天图标（能点，点开聊天窗）"""
+        try:
+            if getattr(self, "badges", None) is None:
+                self.badges = StatusBadges(self)
+            self._badges_sync()
+            self.badges.follow()
+            self.badges.show()
+            self.badges.raise_()
+            self.open_usage()                 # wifi 上面那格：GPU / 显存 / 内存
+            self.open_chat_orb()
+        except Exception:
+            dbg("状态图标打不开：" + traceback.format_exc()[-300:])
+
+    # ---------------- 聊天图标（画在人物图上，不是独立窗口） ---------------- #
+    def _orb_rect(self):
+        """图标位置：压在头像右上方，跟头部叠大约 20px（按窗口比例算，换形象也不用改）"""
+        s = max(0.6, self.scale)
+        d = max(34.0, 40.0 * s)
+        x = self.width() * 0.60 - d * 0.26
+        y = self.height() * 0.05
+        return QRectF(x, y, d, d)
+
+    def _orb_center_global(self):
+        r = self._orb_rect()
+        return self.mapToGlobal(QPoint(int(r.center().x()), int(r.center().y())))
+
+    def open_chat_orb(self):
+        """聊天图标是画在图上的，不用建窗口；这里只把它的动画走起来"""
+        self._orb_start()
+
+    def _orb_start(self):
+        if self._orb_timer is None:
+            self._orb_timer = QTimer(self)
+            self._orb_timer.setInterval(40)
+            self._orb_timer.timeout.connect(self._orb_tick)
+        if not self._orb_timer.isActive():
+            self._orb_timer.start()
+
+    def _orb_tick(self):
+        if self._orb_open:                 # 开着的时候不用转，省点 CPU
+            return
+        self._orb_phase = (self._orb_phase + 0.02) % 1.0
+        self.update(self._orb_rect().toRect().adjusted(-10, -10, 10, 10))
+
+    def _orb_set_open(self, on):
+        on = bool(on)
+        if on == self._orb_open:
+            return
+        self._orb_open = on
+        if on:
+            if self._orb_timer is not None:
+                self._orb_timer.stop()
+        else:
+            self._orb_start()
+        self.update(self._orb_rect().toRect().adjusted(-10, -10, 10, 10))
+
+    def _paint_orb(self, p):
+        """把气泡图标画在人物图上：收起时外圈转跑马灯，开着就只留静态蓝边"""
+        r = self._orb_rect()
+        if r.width() < 8:
+            return
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing, True)
+        cx, cy = r.center().x(), r.center().y()
+        base = QColor(122, 172, 255)
+        # 呼吸光
+        glow = 0.30 + 0.30 * (0.5 + 0.5 * math.sin(self._orb_phase * math.tau))
+        g = QRadialGradient(QPointF(cx, cy), r.width() * 0.62)
+        g.setColorAt(0.0, QColor(base.red(), base.green(), base.blue(), int(80 * glow + 36)))
+        g.setColorAt(1.0, QColor(base.red(), base.green(), base.blue(), 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(g))
+        p.drawEllipse(r.adjusted(-4, -4, 4, 4))
+        # 圆底
+        bg = QColor(28, 34, 48, 242) if sys_is_dark() else QColor(255, 255, 255, 246)
+        p.setBrush(bg)
+        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(),
+                             255 if self._orb_hover else 200), 1.8 * max(1.0, self.scale * 0.8)))
+        p.drawEllipse(r)
+        # 气泡：圆角框 + 尾巴 + 三个点
+        col = QColor(126, 178, 255) if sys_is_dark() else QColor(56, 108, 216)
+        p.setPen(QPen(col, 2.0 * max(1.0, self.scale * 0.7), Qt.SolidLine,
+                      Qt.RoundCap, Qt.RoundJoin))
+        p.setBrush(Qt.NoBrush)
+        bw, bh = r.width() * 0.48, r.height() * 0.35
+        box = QRectF(cx - bw / 2, cy - bh / 2 - bh * 0.08, bw, bh)
+        p.drawRoundedRect(box, bw * 0.22, bw * 0.22)
+        p.drawLine(QPointF(cx - bw * 0.18, box.bottom()),
+                   QPointF(cx - bw * 0.30, box.bottom() + bh * 0.28))
+        p.drawLine(QPointF(cx - bw * 0.30, box.bottom() + bh * 0.28),
+                   QPointF(cx - bw * 0.02, box.bottom()))
+        p.setPen(Qt.NoPen)
+        p.setBrush(col)
+        for k in (-0.22, 0.0, 0.22):
+            p.drawEllipse(QPointF(cx + bw * k, box.center().y()), bw * 0.055, bw * 0.055)
+        # 聊天窗收起时：外圈跑马灯
+        if not self._orb_open:
+            ring = r.adjusted(-1.4, -1.4, 1.4, 1.4)
+            head = QColor(176, 216, 255, 250) if sys_is_dark() else QColor(52, 104, 214, 240)
+            mid = QColor(122, 172, 255, 190) if sys_is_dark() else QColor(66, 124, 226, 175)
+            gg = QConicalGradient(ring.center(), -(self._orb_phase * 360.0))
+            gg.setColorAt(0.00, head)
+            gg.setColorAt(0.10, mid)
+            gg.setColorAt(0.24, QColor(mid.red(), mid.green(), mid.blue(), 0))
+            gg.setColorAt(0.76, QColor(mid.red(), mid.green(), mid.blue(), 0))
+            gg.setColorAt(0.90, mid)
+            gg.setColorAt(1.00, head)
+            p.setOpacity(0.34)
+            pen = QPen(QBrush(gg), 3.0 * max(1.0, self.scale * 0.8))
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(ring)
+            p.setOpacity(1.0)
+            pen = QPen(QBrush(gg), 1.8 * max(1.0, self.scale * 0.8))
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(ring)
+        p.restore()
+
+    # ---- 鼠标在图标上停一会儿：冒一句「按小键盘 . 弹出聊天框」 ---- #
+    def _orb_tip_arm(self):
+        t = getattr(self, "_orb_tip_t", None)
+        if t is None:
+            t = QTimer(self)
+            t.setSingleShot(True)
+            t.setInterval(560)              # 停够半秒多才出，划过去不算
+            t.timeout.connect(self._orb_tip_show)
+            self._orb_tip_t = t
+        t.start()
+
+    def _orb_tip_show(self):
+        if not getattr(self, "_orb_hover", False):
+            return
+        pnl = getattr(self, "chat_panel", None)
+        if pnl is not None and pnl.isVisible():
+            return                          # 窗都开着了，别再劝「按 . 弹出」
+        self._orb_tip_to(1.0)
+
+    def _orb_tip_hide(self):
+        t = getattr(self, "_orb_tip_t", None)
+        if t is not None and t.isActive():
+            t.stop()
+        self._orb_tip_to(0.0)
+
+    def _orb_tip_to(self, target):
+        try:
+            cur = float(getattr(self, "_orb_tip_k", 0.0) or 0.0)
+            a = getattr(self, "_orb_tip_anim", None)
+            if a is not None and str(a.state()).endswith("Running"):
+                a.stop()
+            if abs(cur - float(target)) < 0.02:
+                self._orb_tip_k = float(target)
+                self.update()
+                return
+            a = QVariantAnimation(self)
+            a.setDuration(170 if target > cur else 130)
+            a.setStartValue(cur)
+            a.setEndValue(float(target))
+            a.setEasingCurve(QEasingCurve.OutCubic)
+
+            def _step(x):
+                self._orb_tip_k = float(x)
+                self.update()               # 提示框会挪位置，整窗刷最稳
+
+            a.valueChanged.connect(_step)
+            self._orb_tip_anim = a
+            a.start()
+        except Exception:
+            self._orb_tip_k = float(target)
+            self.update()
+
+    def _paint_orb_tip(self, p):
+        """图标下面挂一张小纸条：按小键盘 . 弹出聊天框"""
+        k = float(getattr(self, "_orb_tip_k", 0.0) or 0.0)
+        if k <= 0.03:
+            return
+        sc = max(0.7, min(1.3, self.scale))
+        txt = "按小键盘 . 弹出聊天框"
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing, True)
+        f = QFont(self.font())
+        f.setPixelSize(max(11, int(12.5 * sc)))
+        f.setBold(False)
+        p.setFont(f)
+        fm = QFontMetricsF(f)
+        tw = fm.horizontalAdvance(txt)
+        th = fm.height()
+        padx, pady = 10 * sc, 5 * sc
+        bw, bh = tw + padx * 2, th + pady * 2
+        r = self._orb_rect()
+        x = r.center().x() - bw / 2
+        y = r.bottom() + 7 * sc
+        x = max(4.0, min(x, self.width() - bw - 4.0))
+        if y + bh > self.height() - 4:
+            y = max(4.0, r.top() - 7 * sc - bh)
+        box = QRectF(x, y, bw, bh)
+        dark = sys_is_dark()
+        bg = QColor(18, 22, 30, int(234 * k)) if dark else QColor(252, 253, 255, int(240 * k))
+        bd = QColor(122, 172, 255, int(210 * k)) if dark else QColor(58, 104, 200, int(185 * k))
+        fg = QColor(216, 230, 255, int(255 * k)) if dark else QColor(26, 40, 68, int(255 * k))
+        p.setOpacity(min(1.0, k))
+        # 指向图标的小尖角
+        tip = QPointF(min(max(r.center().x(), box.left() + 12 * sc), box.right() - 12 * sc), box.top())
+        p.setPen(Qt.NoPen)
+        p.setBrush(bg)
+        p.drawPolygon(QPolygonF([QPointF(tip.x() - 5 * sc, tip.y() + 1),
+                                 QPointF(tip.x() + 5 * sc, tip.y() + 1),
+                                 QPointF(tip.x(), tip.y() - 5 * sc)]))
+        p.setPen(QPen(bd, 1.2 * sc))
+        p.setBrush(bg)
+        p.drawRoundedRect(box, 8 * sc, 8 * sc)
+        p.setPen(fg)
+        p.drawText(box, Qt.AlignCenter, txt)
+        p.restore()
+
+    def _orb_open_chat(self):
+        """点图标：开着就收起来，没开就从图标那儿长出来"""
+        p = getattr(self, "chat_panel", None)
+        if p is not None and p.isVisible():
+            p.hide()                                  # hideEvent 里会把图标切回跑马灯
+            self._sync_chat_orb()
+            self._orb_set_open(False)
+            return
+        self.open_chat_panel(activate=True, from_point=self._orb_center_global())
+
+    # ---- 鼠标压到聊天图标上：聊天窗先渐渐透明，压住 0.8 秒就立刻收框 ---- #
+    def _orb_watch_start(self, armed=False):
+        if self._orb_watch is None:
+            t = QTimer(self)
+            t.setInterval(50)
+            t.timeout.connect(self._orb_watch_tick)
+            self._orb_watch = t
+        self._orb_hover_t0 = None
+        self._orb_watch_armed = bool(armed)
+        if not self._orb_watch.isActive():
+            self._orb_watch.start()
+
+    def _orb_watch_stop(self):
+        self._orb_hover_t0 = None
+        if self._orb_watch is not None and self._orb_watch.isActive():
+            self._orb_watch.stop()
+
+    def _chat_opacity_to(self, target, ms=360):
+        """聊天窗自己淡进淡出（4 毫秒以下就直接跳，不做动画）"""
+        p = getattr(self, "chat_panel", None)
+        if p is None:
+            return
+        try:
+            target = float(target)
+            cur = float(p.windowOpacity())
+            if ms <= 0 or abs(cur - target) < 0.01:
+                if abs(cur - target) >= 0.01:
+                    p.setWindowOpacity(target)
+                return
+            if self._chat_fade is not None:
+                try:
+                    # 已经在往同一个目标淡了：别每 50ms 重开一次，不然永远走不完
+                    if str(self._chat_fade.state()).endswith("Running") \
+                            and abs(float(self._chat_fade.endValue()) - target) < 0.01:
+                        return
+                except Exception:
+                    pass
+                self._chat_fade.stop()
+            a = QPropertyAnimation(p, b"windowOpacity", self)
+            a.setDuration(int(ms))
+            a.setStartValue(cur)
+            a.setEndValue(target)
+            a.setEasingCurve(QEasingCurve.OutCubic)
+            a.start()
+            self._chat_fade = a
+        except Exception:
+            try:
+                p.setWindowOpacity(float(target))
+            except Exception:
+                pass
+
+    def _orb_watch_tick(self):
+        p = getattr(self, "chat_panel", None)
+        if p is None or not p.isVisible():
+            self._orb_watch_stop()
+            return
+        gp = QCursor.pos()
+        try:
+            on_panel = p.frameGeometry().contains(gp)
+        except Exception:
+            on_panel = False
+        over = (not on_panel) and self._orb_rect().contains(QPointF(self.mapFromGlobal(gp)))
+        if over:
+            if not self._orb_watch_armed:
+                return                                # 刚点开的时候手还在图标上，先不算
+            if self._orb_hover_t0 is None:
+                self._orb_hover_t0 = time.time()
+                self._chat_opacity_to(0.18, 420)      # 指上去：先慢慢淡下去
+            elif time.time() - self._orb_hover_t0 >= 0.80:
+                self._orb_watch_stop()                # 压住 0.8 秒还没走开：立刻收框
+                self._chat_opacity_to(1.0, 0)
+                try:
+                    p.hide()
+                except Exception:
+                    pass
+                self._orb_hover = False
+                try:
+                    self._sync_chat_orb()
+                except Exception:
+                    pass
+            return
+        # 手挪开了（包括挪到聊天窗上）：恢复清晰，重新计时
+        self._orb_watch_armed = True
+        if self._orb_hover_t0 is not None:
+            self._orb_hover_t0 = None
+            self._chat_opacity_to(1.0, 200)
+        elif not on_panel:
+            q = getattr(p, "windowOpacity", None)
+            try:
+                if q is not None and float(p.windowOpacity()) < 0.99:
+                    self._chat_opacity_to(1.0, 200)
+            except Exception:
+                pass
+
+    # ---------------- 有新版本：人物身上挂个 ▲（不用翻菜单也看得见） ---------------- #
+    def _upd_latest(self):
+        """真有更高的版本才返回号，否则空串"""
+        latest = str(getattr(self, "_latest_ver", "") or "").strip().lstrip("vV")
+        try:
+            return latest if (latest and ver_newer(latest, APP_VERSION)) else ""
+        except Exception:
+            return ""
+
+    def _upd_rect(self):
+        """挂在聊天图标的左上角外沿，不挡气泡；按窗口比例算，换形象不用改"""
+        r = self._orb_rect()
+        s = max(0.55, self.scale)
+        d = max(19.0, 21.0 * s)
+        return QRectF(r.left() - d * 0.62, r.top() - d * 0.46, d, d)
+
+    def _upd_badge_on(self):
+        return bool(self._upd_latest())
+
+    def _upd_sync(self):
+        """有新版本就把 ▲ 的转圈走起来，没有就停表、顺手擦掉"""
+        on = self._upd_badge_on()
+        if on:
+            if self._upd_timer is None:
+                self._upd_timer = QTimer(self)
+                self._upd_timer.setInterval(40)
+                self._upd_timer.timeout.connect(self._upd_tick)
+            if not self._upd_timer.isActive():
+                self._upd_timer.start()
+        else:
+            if self._upd_timer is not None:
+                self._upd_timer.stop()
+            self._upd_hover = False
+            self._upd_press = False
+        self.update()
+
+    def _upd_tick(self):
+        if not self._upd_badge_on():
+            if self._upd_timer is not None:
+                self._upd_timer.stop()
+            return
+        self._upd_phase = (self._upd_phase + 0.028) % 1.0
+        self.update(self._upd_rect().toRect().adjusted(-14, -14, 14, 14))
+
+    def _upd_click(self):
+        """点 ▲ = 跟点菜单里那条版本一样：有绿点才真的去下，红点就什么都不做"""
+        ver = self._upd_latest()
+        if not ver:
+            return
+        dot = self._asset_dot(ver)
+        if dot == "no":                  # 服务器上还没这个包，点了也只会是空页
+            return
+        self.update_download(ver)
+
+    # ---- 桌角上那把锁：点一下锁住／解开萌宠位置 ----
+    def _lock_rect(self):
+        """锁的位置：按图片比例落在桌面右前角（换形象也在同一个角落），大小随缩放走。
+        想挪地方就在配置里写 "lock_at": [rx, ry]（0~1 的比例）"""
+        s = max(0.6, self.scale)
+        d = max(24.0, 27.0 * s)
+        rx, ry = 0.905, 0.645
+        try:
+            at = self.cfg.get("lock_at")
+            if isinstance(at, (list, tuple)) and len(at) == 2:
+                rx, ry = float(at[0]), float(at[1])
+        except Exception:
+            pass
+        cx = self.width() * rx
+        cy = self.height() * ry
+        return QRectF(cx - d / 2.0, cy - d / 2.0, d, d)
+
+    def _lock_hit(self):
+        return self._lock_rect().adjusted(-3, -3, 3, 3)
+
+    def _paint_lock(self, p):
+        """小锁：锁着＝金黄实心、扣环闭合；解开＝灰色、扣环歪开着。
+        平时淡淡的，鼠标靠近才亮起来（不抢人物）"""
+        r = self._lock_rect()
+        if r.width() < 8:
+            return
+        on = bool(self.cfg.get("pet_locked"))
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing, True)
+        cx, cy = r.center().x(), r.center().y()
+        hot = bool(self._lock_hover)
+        # 底片：暗色半透明圆角块，木头／白衣服上都看得清
+        plate = QColor(28, 32, 40, 150 if hot else (110 if on else 70))
+        p.setPen(Qt.NoPen)
+        p.setBrush(plate)
+        p.drawRoundedRect(r.adjusted(-2, -2, 2, 2), r.width() * 0.30, r.width() * 0.30)
+        col = QColor(255, 205, 96) if on else QColor(214, 220, 232)
+        if hot:
+            p.setBrush(QColor(col.red(), col.green(), col.blue(), 60))
+            p.drawRoundedRect(r.adjusted(-4, -4, 4, 4), r.width() * 0.32, r.width() * 0.32)
+        # 锁身
+        bw, bh = r.width() * 0.52, r.height() * 0.42
+        body = QRectF(cx - bw / 2.0, cy + r.height() * 0.02, bw, bh)
+        p.setPen(QPen(QColor(20, 22, 28, 200), max(1.0, r.width() * 0.05)))
+        p.setBrush(col)
+        p.drawRoundedRect(body, bw * 0.26, bw * 0.26)
+        # 扣环：锁着是闭合的半圆压在锁身上，解开就挪到右上、开口
+        sw = max(1.3, r.width() * 0.075)
+        pen = QPen(col, sw)
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        aw = bw * 0.52                              # 扣环半径
+        path = QPainterPath()
+        if on:
+            path.moveTo(cx - aw, cy + r.height() * 0.03)
+            path.arcTo(QRectF(cx - aw, cy + r.height() * 0.03 - aw * 1.30,
+                              aw * 2, aw * 1.30 * 2), 180, -180)
+            path.lineTo(cx + aw, cy + r.height() * 0.03)
+        else:
+            path.moveTo(cx - aw * 0.55, cy + r.height() * 0.03)
+            path.arcTo(QRectF(cx - aw * 0.55, cy + r.height() * 0.03 - aw * 1.30,
+                              aw * 2, aw * 1.30 * 2), 180, -120)
+        p.drawPath(path)
+        # 锁眼
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(38, 30, 10, 190) if on else QColor(60, 64, 74, 190))
+        p.drawEllipse(QPointF(body.center().x(), body.center().y() - bh * 0.06),
+                      bw * 0.10, bw * 0.10)
+        p.restore()
+
+    def _paint_upd_badge(self, p):
+        if not self._upd_badge_on():
+            return
+        r = self._upd_rect()
+        if r.width() < 6:
+            return
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing, True)
+        s = max(1.0, self.scale * 0.8)
+        cx, cy = r.center().x(), r.center().y()
+        gold = QColor(255, 186, 74)
+        # 呼吸光
+        glow = 0.40 + 0.30 * (0.5 + 0.5 * math.sin(self._upd_phase * math.tau))
+        g = QRadialGradient(QPointF(cx, cy), r.width() * 0.80)
+        g.setColorAt(0.0, QColor(gold.red(), gold.green(), gold.blue(), int(110 * glow + 40)))
+        g.setColorAt(1.0, QColor(gold.red(), gold.green(), gold.blue(), 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(g))
+        p.drawEllipse(r.adjusted(-5, -5, 5, 5))
+        # 金底
+        bg = QLinearGradient(r.topLeft(), r.bottomRight())
+        bg.setColorAt(0.0, QColor(255, 204, 106) if sys_is_dark() else QColor(255, 196, 84))
+        bg.setColorAt(1.0, QColor(226, 140, 24) if sys_is_dark() else QColor(214, 128, 14))
+        p.setBrush(QBrush(bg))
+        p.setPen(QPen(QColor(255, 240, 205, 235), 1.4 * s))
+        p.drawEllipse(r)
+        # 三角 ▲
+        tri = QPolygonF([QPointF(cx, cy - r.height() * 0.22),
+                         QPointF(cx + r.width() * 0.20, cy + r.height() * 0.16),
+                         QPointF(cx - r.width() * 0.20, cy + r.height() * 0.16)])
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(58, 34, 0, 245))
+        p.drawPolygon(tri)
+        # 外圈跑马灯
+        ring = r.adjusted(-1.6, -1.6, 1.6, 1.6)
+        head = QColor(255, 246, 210, 255)
+        mid = QColor(255, 186, 74, 190)
+        gg = QConicalGradient(ring.center(), -(self._upd_phase * 360.0))
+        gg.setColorAt(0.00, head)
+        gg.setColorAt(0.12, mid)
+        gg.setColorAt(0.26, QColor(mid.red(), mid.green(), mid.blue(), 0))
+        gg.setColorAt(0.74, QColor(mid.red(), mid.green(), mid.blue(), 0))
+        gg.setColorAt(0.88, mid)
+        gg.setColorAt(1.00, head)
+        p.setOpacity(0.32)
+        pen = QPen(QBrush(gg), 3.2 * s)
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(ring)
+        p.setOpacity(1.0)
+        pen = QPen(QBrush(gg), 1.9 * s)
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        p.drawEllipse(ring)
+        # 右下角那颗小点：绿=服务器上真有包（点得动），红=还没传上去（点了不动），空=没嗅到
+        dot = self._asset_dot(self._upd_latest())
+        if dot:
+            core = QColor(78, 214, 116) if dot == "ok" else QColor(232, 84, 84)
+            ddx = r.left() + r.width() * 0.06      # 放左下角：右下角跟聊天气泡撞上了
+            ddy = r.bottom() - r.height() * 0.06
+            drad = max(4.4, r.width() * 0.24)
+            p.setPen(QPen(QColor(20, 18, 14, 190), 1.6 * s))
+            p.setBrush(core)
+            p.drawEllipse(QPointF(ddx, ddy), drad, drad)
+        # 悬停：旁边伸一条小提示，告诉人点它会更新（只说「更新」，不啰嗦）
+        if self._upd_hover:
+            txt = ("%s 还没传上去" % self._upd_latest()) if dot == "no" \
+                else ("%s → 点我更新" % self._upd_latest())
+            f = p.font()
+            f.setPixelSize(max(10, int(12 * s)))
+            f.setBold(True)
+            p.setFont(f)
+            tw = p.fontMetrics().horizontalAdvance(txt)
+            th_ = max(20.0, 22.0 * s)
+            bx = min(max(2.0, r.right() + 6), max(2.0, self.width() - tw - 14))
+            by = min(max(2.0, cy - th_ / 2), self.height() - th_ - 2)
+            pill = QRectF(bx, by, tw + 14, th_)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(28, 30, 38, 235))
+            p.drawRoundedRect(pill, th_ / 2, th_ / 2)
+            p.setPen(QColor(255, 226, 176))
+            p.drawText(pill, Qt.AlignHCenter | Qt.AlignVCenter, txt)
+        p.restore()
+
+    def _badges_sync(self):
+        """亮哪个：联网开关 + 本地大模型开没开（滑块在不在「关」）"""
+        b = getattr(self, "badges", None)
+        if b is not None:
+            try:
+                b.set_states(net=bool(net_on()), local=(self._engine_now() != "off"))
+                b.follow()
+            except Exception:
+                pass
+        u = getattr(self, "usage", None)      # 顶上那三根占用条跟着这一列一起挪
+        if u is not None:
+            try:
+                u.follow()
+            except Exception:
+                pass
+
+    def open_usage(self):
+        """人物右边那列图标的最上面一格：GPU / 显存 / 内存 三根小竖条（纯显示，点穿）"""
+        try:
+            if not bool(self.cfg.get("usage_on", True)):
+                return None
+            if getattr(self, "usage", None) is None:
+                self.usage = UsageBars(self, self.cfg)
+            u = self.usage
+            u.follow()
+            u.show()
+            u.raise_()
+            return u
+        except Exception:
+            dbg("占用条打不开：" + traceback.format_exc()[-300:])
+            return None
+
+    def thermo_follow(self):
+        """方形温度计：跟 wifi / 芯片 那两个灯排成一竖列（灯下面一格）；
+        老的长条形态还照旧绑角。"""
+        th = getattr(self, "thermo", None)
+        if th is None:
+            return
+        scr = (self.screen() or QGuiApplication.primaryScreen()).availableGeometry()
+        if getattr(th, "square", False):
+            b = getattr(self, "badges", None)
+            if b is not None and b.isVisible():
+                x = b.x()
+                y = b.y() + b.height() + 4
+            else:
+                x = self.x() + self.width() - 4
+                y = self.y() + int(self.height() * 0.30) + 104
+            x = max(scr.left(), min(x, scr.right() - th.width()))
+            y = max(scr.top(), min(y, scr.bottom() - th.height()))
+            th.move(int(x), int(y))
+            th.raise_()
+            return
+        dock = self.cfg.get("thermo_dock")
+        if not dock:
+            return
         gap = 8
         # 默认贴左外侧（不压到人），屏幕左边放不下就翻到右边
         left_x = self.x() - th.width() - gap
@@ -9601,6 +16456,11 @@ class PetWindow(QWidget):
         p = getattr(self, "chat_panel", None)
         if p is not None:
             p.fill_models(self.model_choices(), self.model_current())
+            try:
+                # 换完模型顺手把三栏的彩色/可点状态刷一遍（云端切过来要立刻变蓝）
+                p.set_engines(engine=self._engine_now(), net=net_on(), cfg=self.cfg)
+            except Exception:
+                pass
 
     def lamp_states(self):
         """三个通道现在能不能用：自带大脑 / ollama / 云端（绿灯才代表真能用）"""
@@ -9636,6 +16496,7 @@ class PetWindow(QWidget):
         p = getattr(self, "chat_panel", None)
         if p is None:
             return
+        self._paint_lamps_now()        # 先把开关状态画上，体检结果慢慢回来
 
         def work():
             try:
@@ -9653,9 +16514,235 @@ class PetWindow(QWidget):
         p = getattr(self, "chat_panel", None)
         if p is not None:
             try:
-                p.lamp.set_states(states)
+                h = [v for _n, v in (states or [])]
+                p.slider.set_engine(self._engine_now(), health=[h[0] if len(h) > 0 else None,
+                                                                h[1] if len(h) > 1 else None])
+                p.set_engines(engine=self._engine_now(), net=net_on(), cfg=self.cfg)
             except Exception:
                 pass
+        self._badges_sync()
+
+    def lamp_allowed(self):
+        """开关条状态：[本地模型, ollama, 联网]"""
+        return [not LOCAL_OFF["on"], not OLLAMA_OFF["on"], net_on()]
+
+    def _paint_lamps_now(self):
+        """手指一松就重画：滑块位置 + 三栏的彩色/灰色，不等后面那圈体检"""
+        p = getattr(self, "chat_panel", None)
+        if p is not None:
+            try:
+                p.set_engines(engine=self._engine_now(), net=net_on(), cfg=self.cfg)
+            except Exception:
+                pass
+        self._badges_sync()          # 人物右边那两个小图标也跟着变
+
+    def _engine_now(self):
+        """开关现在停在哪边：local / ollama / off"""
+        lo, ol = not LOCAL_OFF["on"], not OLLAMA_OFF["on"]
+        if lo:
+            return "local"
+        return "ollama" if ol else "off"
+
+    def _set_engine_flags(self, mode):
+        """立刻改全局开关 + 配置（不碰进程），让 UI 先翻转"""
+        if mode == "local":
+            set_local_off(False)
+            set_ollama_off(True)
+            self.cfg["local_off"], self.cfg["ollama_off"] = False, True
+        elif mode == "ollama":
+            set_local_off(True)
+            set_ollama_off(False)
+            self.cfg["local_off"], self.cfg["ollama_off"] = True, False
+        else:
+            set_local_off(True)
+            set_ollama_off(True)
+            self.cfg["local_off"], self.cfg["ollama_off"] = True, True
+        save_cfg(self.cfg)
+
+    def _disarm_net(self):
+        """防误触窗口过了：撤掉「确认？」，状态回到真实的开 / 关"""
+        self._net_armed = False
+        self._net_pending = None
+        self._sync_menu_switches()
+
+    def _sync_menu_switches(self):
+        """把「本地 / OLLAMA」「联网」的字跟真实状态对一遍（菜单开着时每 0.4 秒跑一次）"""
+        busy = str(getattr(self, "_eng_busy", "") or "")
+
+        def _busy_txt(side):
+            if busy == "off":
+                return "关…"
+            if side == "left":
+                if busy in ("left", "local"):
+                    return "起…"
+                if busy == "left_off":
+                    return "关…"
+            else:
+                if busy in ("right", "ollama"):
+                    return "起…"
+                if busy == "right_off":
+                    return "关…"
+            return ""
+
+        gd = getattr(self, "_sw_local", None)
+        if gd is not None:
+            lo = not LOCAL_OFF["on"]                 # 左半：自带大脑 Qwen
+            ol = not OLLAMA_OFF["on"]                # 右半：ollama
+            gd.set_states(lo, ol, _busy_txt("left"), _busy_txt("right"))
+            lm = (self.cfg.get("local_model") or "qwen")
+            om = (self.cfg.get("ollama_model") or "qwen2.5:1.5b")
+            gd.setToolTip(
+                "左半 本地（本机大脑 Qwen%s）：%s；右半 OLLAMA（%s）：%s。"
+                "两半各点各的、互不干扰；同一时刻 11434 端口只放得下一个，起一个会顶掉另一个"
+                % ((" %s" % lm) if lo else "", "开" if lo else "关",
+                   om, "开" if ol else "关"))
+        gn = getattr(self, "_sw_net", None)
+        if gn is not None:
+            n = bool(net_on())
+            gn.set_on(n)
+            if bool(getattr(self, "_net_armed", False)):
+                gn.set_state_text("确认？", warn=True)
+                pend = getattr(self, "_net_pending", None)
+                gn.setToolTip("再点一下才真的%s联网（2 秒多内有效；不点就自动收回）"
+                              % ("打开" if pend else "关掉"))
+            else:
+                gn.set_state_text("")
+                gn.setToolTip("现在：%s。开/关都要点两下（防误触）" % ("联网中" if n else "已断网"))
+
+    def _on_eng_done(self):
+        """切换跑完了（成功或失败）：清掉中间态，按真实结果重新显示"""
+        self._eng_busy = ""
+        self._sync_menu_switches()
+
+    def _engine_flip_back(self, mode):
+        """目标引擎起不来：把开关翻回去，别让界面骗人"""
+        self._set_engine_flags(mode)
+        self._paint_lamps_now()
+
+    def on_engine_pick(self, target):
+        """滑块拖到哪就切到哪：local / off / ollama。先翻转（立刻看到），再清内存显存"""
+        if target == "off":
+            self.on_engine_alloff()
+            return
+        cur = self._engine_now()
+        if target == cur and cur != "off":
+            self._paint_lamps_now()
+            return
+        self._eng_busy = target              # 菜单里那一条先写「起…」
+        self._set_engine_flags(target)
+        self._paint_lamps_now()                     # ← 手指一松就变样，不等加载
+        if target == "ollama":
+            self.toast("切到 OLLAMA：先收掉本地大脑、清显存，再起 ollama…", 3600)
+        else:
+            self.toast("切到本地大脑：先卸掉 ollama、清显存，再加载…", 3600)
+        threading.Thread(target=lambda: self._switch_engine_work(target), daemon=True).start()
+        self.refresh_lamps()
+
+    def on_engine_alloff(self):
+        """开关右键：两个本地模型都关掉，内存/显存全还"""
+        self._eng_busy = "off"               # 菜单里写「关…」，清完再落成「关」
+        self._set_engine_flags("off")
+        self._paint_lamps_now()
+        self.toast("本地模型全关：正在把内存、显存都清出来…", 3600)
+
+        def work():
+            try:
+                n = stop_local_models(kill_all=True)
+                self.sig_toast.emit("已全关（清了 %d 个进程），大模型不会再被强行拉起" % n)
+            except Exception as e:
+                self.sig_toast.emit("全关失败：%s" % e)
+            finally:
+                self.sig_eng_done.emit()
+
+        threading.Thread(target=work, daemon=True).start()
+        self.refresh_lamps()
+
+    def _switch_engine_work(self, target):
+        """真正干活的：两个本地模型同一时刻只准跑一个。
+        切 ollama → 先 kill 自带大脑 + 释放显存 → 起 ollama serve → 预热模型
+        切 local  → 先 ollama stop 卸模型 + 杀 ollama 进程 → 释放显存 → 起自带大脑"""
+        try:
+            if target == "ollama":
+                try:
+                    unload_ollama(wait_free=3)
+                except Exception:
+                    pass
+                try:
+                    ok, info = brain_health(0.8)
+                    if ok and (info or {}).get("backend") != "ollama":
+                        if port_alive(11434):
+                            kill_port(11434)          # 11434 上是自带大脑，先把它请走
+                except Exception:
+                    pass
+                kill_brain_only()
+                if port_alive(11434):
+                    kill_port(11434)
+                release_gpu()
+                time.sleep(0.8)
+                ol = ollama_exe()
+                if not ol:
+                    self.sig_toast.emit("没装 ollama：先用自带大脑顶着（开关已切回本地）")
+                    self.sig_engine_flip.emit("local")
+                    return
+                subprocess.Popen([ol, "serve"], cwd=str(Path(ol).parent), **_no_window())
+                _STARTED["ollama"] = True
+                for _ in range(30):
+                    if port_alive(11434):
+                        break
+                    time.sleep(0.5)
+                if not port_alive(11434):
+                    self.sig_toast.emit("ollama 没起来（11434 没响应），看看是不是被拦了")
+                    self.sig_engine_flip.emit("local")
+                    return
+                mdl = (self.cfg.get("ollama_model") or "qwen2.5:1.5b").strip()
+                self.cfg["ollama_model"] = mdl
+                save_cfg(self.cfg)
+                ok = self._ollama_warmup(mdl)
+                self.sig_toast.emit(("OLLAMA 就绪：%s 已在显存" % mdl) if ok
+                                    else ("OLLAMA 起了，但 %s 没加载成（先 ollama pull %s）" % (mdl, mdl)))
+            else:
+                # 切回本地大脑
+                try:
+                    unload_ollama(wait_free=4)
+                except Exception:
+                    pass
+                kill_image("ollama.exe")
+                kill_image("ollama_llama_server.exe")
+                kill_image("ollama_runner.exe")
+                if port_alive(11434):
+                    kill_port(11434)
+                kill_brain_only()
+                release_gpu()
+                time.sleep(0.8)
+                mdl = self.cfg.get("local_model", "qwen")
+                ok, info = ensure_brain(mdl, wait=180, manual=True)
+                self.sig_toast.emit(("本地大脑就绪：%s（%s）" % (mdl, (info or {}).get("device") or "cpu"))
+                                    if ok else "本地大脑没起来，看看模型是不是没下全")
+            self.sig_lamps.emit(self.lamp_states())
+        except Exception as e:
+            dbg("切引擎出错: %r" % (e,))
+            self.sig_toast.emit("切引擎出错：%s" % e)
+            self.sig_engine_flip.emit("local" if target == "ollama" else "ollama")
+        finally:
+            self.sig_eng_done.emit()          # 切完了：菜单里那条把「起…」换成真正的「开 / 关」
+
+    def _shut_ollama(self):
+        """第二个灯关掉时：先把 ollama 里的模型卸出显存，再停它的 serve"""
+        try:
+            unload_ollama(wait_free=4)
+        except Exception:
+            pass
+        try:
+            ok, info = brain_health(1.0)
+            if ok and (info or {}).get("backend") == "ollama":
+                kill_port(11434)
+        except Exception:
+            pass
+        kill_image("ollama.exe")
+        kill_image("ollama_llama_server.exe")
+        kill_image("ollama_runner.exe")
+        release_gpu()
+        self.sig_toast.emit("ollama 已关，显存已释放")
 
     def _lamp_tick(self):
         """聊天窗开着的时候，隔一会儿体检一次通道（关着就不折腾）"""
@@ -9663,7 +16750,10 @@ class PetWindow(QWidget):
         if p is None or not p.isVisible():
             return
         # 一开聊天窗，就把它要用的本地模型先装进显存，别等你打完字才开始加载
-        if not getattr(self, "_warm_boot", False) and (self.cfg.get("ai_mode") or "local") == "local":
+        # 但开关是「关」的时候绝不拉起（用户关了就是关了，不许自己加载）
+        if (not getattr(self, "_warm_boot", False)
+                and self._engine_now() != "off"
+                and (self.cfg.get("ai_mode") or "local") == "local"):
             self._warm_boot = True
             m = (self.cfg.get("ollama_model") or "").strip()
             if not m:
@@ -9736,17 +16826,6 @@ class PetWindow(QWidget):
         dbg("brain: 配置要 %s，在跑的却是 %s，换成配置的" % (want, got))
         self.set_local_model(want)
 
-    def check_local_model(self):
-        def work():
-            import urllib.request
-            try:
-                with urllib.request.urlopen("http://127.0.0.1:11434/health", timeout=6) as r:
-                    info = json.loads(r.read().decode("utf-8", "ignore"))
-                self.sig_toast.emit(f"本地大脑在跑：{info.get('model')}（{info.get('device')}）")
-            except Exception:
-                self.sig_toast.emit("本地大脑没启动（双击 启动AI大脑.bat）；云端模型不受影响")
-        threading.Thread(target=work, daemon=True).start()
-
     def toggle_copy_grab(self, checked):
         """读到拼音时，允许全选复制一次焦点输入框，把主人真正打的那行字抓过来"""
         self.cfg["ask_copy_grab"] = bool(checked)
@@ -9778,7 +16857,7 @@ class PetWindow(QWidget):
             pass
         if on:
             if not self.cfg.get("mouth_mic", True):
-                self.toast("现在是听扬声器那条：右键 → 口型灵敏度 →「嘴跟着我说话（听麦克风）」才能对口型", 4200)
+                self.toast("现在是「听扬声器」那条：要改成听麦克风，得在 config_girl.json 里把 mouth_mic 改回 true", 4600)
                 return
             self.restart_meter()
             self.toast("对口型：开（只抬嘴，不录音、不存文件；再按小键盘 0 关）", 3200)
@@ -9814,12 +16893,6 @@ class PetWindow(QWidget):
         except Exception as e:
             dbg("重置嘴型信号失败: %r" % (e,))
             self.meter = None
-
-    def set_mic_seconds(self, sec):
-        """按一下录音键默认录几秒"""
-        self.cfg["ai_mic_seconds"] = float(sec)
-        save_cfg(self.cfg)
-        self.toast(f"好了：按一下就录 {float(sec):.0f} 秒（按住说则松手就停）")
 
     def toggle_ime_letters(self, checked):
         self.cfg["ime_letters"] = bool(checked)
@@ -9950,6 +17023,218 @@ class PetWindow(QWidget):
         dbg("worker: 交给模型 %r" % (src[:40],))
         self.sig_toast.emit("它读到：" + src[:60])
         self.chat_send(src)
+
+    def on_clip_changed(self):
+        """剪贴板变了：不是界面语言就自带翻译。任何异常都不许影响主循环。"""
+        try:
+            if self.preview or not self.cfg.get("clip_trans", True):
+                return
+            if getattr(self, "_sel_guard", False):
+                return                    # 这一条是"划词"自己按 Ctrl+C 取的，交给划词那条路处理
+            now = time.time()
+            if now - getattr(self, "_clip_t", 0.0) < 0.4:
+                return
+            self._clip_t = now
+            text = (_clip_text_safe() or "").strip()
+            if len(text) < 2:
+                return
+            if len(text) > int(self.cfg.get("clip_trans_max", 1500) or 1500):
+                return
+            if text == getattr(self, "_last_clip", ""):
+                return
+            src = _lang_of_text(text)
+            tgt = lang_get()
+            if not src:
+                return                    # 认不出语种：不打扰
+            self._last_clip = text
+            if src == tgt:
+                # 跟界面同一个语言：先念一遍，再原样发给 AI 让它接着答
+                if not self.cfg.get("clip_same_ask", True):
+                    return
+                mx = int(self.cfg.get("clip_same_max", 300) or 300)
+                if len(text) > mx:
+                    dbg("剪贴板同语种但太长（%d 字 > %d），不念不问" % (len(text), mx))
+                    return
+                dbg("剪贴板同语种：先念再问（%d 字）" % len(text))
+                self._clip_read_then_ask(text)
+                return
+            dbg("剪贴板外语：%s → %s（%d 字）" % (src, tgt, len(text)))
+            self.translate_clip(text, tgt)
+        except Exception as e:
+            dbg("剪贴板翻译出错：%r" % (e,))
+
+    def _clip_read_then_ask(self, text):
+        """同语种：念一遍剪贴板里的字，念出口的同时立刻把这句发给 AI"""
+        try:
+            self.speak(text)
+            self.sig_toast.emit("念出来，同时问它：%s" % text[:40])
+            # 不等念完：张嘴就把这句丢给 AI，回答在后面接上
+            QTimer.singleShot(0, lambda: self.chat_send(text))
+        except Exception as e:
+            dbg("念了再问出错：%r" % (e,))
+
+    def toggle_clip_same_ask(self, checked):
+        self.cfg["clip_same_ask"] = bool(checked)
+        save_cfg(self.cfg)
+        self.toast("剪贴板同语种：念出来就发给 AI" if checked else "剪贴板同语种：只念不问")
+
+    def translate_clip(self, text=None, tgt=None):
+        """把剪贴板（或指定文本）翻成界面语言。默认不弹窗，翻完直接念出来"""
+        text = text if text is not None else (_clip_text_safe() or "").strip()
+        if len(text) < 2:
+            self.toast("剪贴板里没有可翻的文字")
+            return
+        tgt = tgt or lang_get()
+        if self.cfg.get("trans_speak_only", True):
+            self.sig_toast.emit("翻一下这句%s…" % TRANS_LANG_NAME.get(_lang_of_text(text), "外文"))
+            threading.Thread(target=self._trans_speak_worker, args=(text, tgt), daemon=True).start()
+            return
+        if self.trans_win is None:
+            self.trans_win = TransWin(self)
+            self.trans_win.setStyleSheet(self.styleSheet() if self.styleSheet() else "")
+        self.trans_win.show_text(text, tgt)
+        self.sig_toast.emit("翻一下剪贴板里的%s…" % TRANS_LANG_NAME.get(_lang_of_text(text), "外文"))
+
+    def _trans_speak_worker(self, text, tgt):
+        """不弹窗：翻完直接在后台念出来"""
+        try:
+            name = TRANS_LANG_NAME.get(tgt, "简体中文")
+            prompt = ("你是翻译。把用户给的这段文字翻译成自然的%s。"
+                      "只输出译文本身，不要解释、不要加引号、不要写“译文：”这类前缀。"
+                      "译文要口语、能直接念出来，别带 Markdown 符号。" % name)
+            ok, res = self.ai_ask(
+                [{"role": "system", "content": prompt},
+                 {"role": "user", "content": text[:4000]}], 1200, 0.2, 120)
+            out = (res or "").strip()
+            if not ok or not out:
+                self.sig_toast.emit("没翻出来：%s" % (out or "模型没有返回内容"))
+                return
+            out = out.replace("**", "").replace("`", "")
+            self.sig_toast.emit("译文：%s" % out[:60])
+            head = TRANS_PREFIX.get(tgt, TRANS_PREFIX["zh"])
+            self.speak(head + out)
+        except Exception as e:
+            dbg("念译文出错：%r" % (e,))
+            self.sig_toast.emit("念译文出错：%s" % (e,))
+
+    def toggle_trans_speak(self, checked):
+        self.cfg["trans_speak_only"] = bool(checked)
+        save_cfg(self.cfg)
+        self.toast("翻译结果：直接念出来" if checked else "翻译结果：弹小窗显示")
+
+    def toggle_clip_trans(self, checked):
+        self.cfg["clip_trans"] = bool(checked)
+        save_cfg(self.cfg)
+        self.toast("剪贴板外语自动翻译：%s" % ("开" if checked else "关"))
+
+    # ---------------- 划词翻译：选中文字停 1 秒，自动翻 ---------------- #
+    def setup_sel(self):
+        """装鼠标钩子：拖选完 → 等 1 秒（期间又动就重新计时）→ 自己按 Ctrl+C 取选中文字"""
+        if getattr(self, "_sel_timer", None) is not None:
+            if getattr(self, "_sel_hook", None) is None and not self.preview \
+                    and self.cfg.get("select_trans", True):
+                self._sel_try_hook()
+            return
+        self._sel_timer = QTimer(self)
+        self._sel_timer.setSingleShot(True)
+        self._sel_timer.setInterval(1000)
+        self._sel_timer.timeout.connect(self._sel_fire)
+        self._sel_guard = False
+        self._sel_hook = None
+        if self.preview or not self.cfg.get("select_trans", True):
+            return
+        self._sel_try_hook()
+
+    def _sel_try_hook(self):
+        try:
+            h = _MouseHook()
+            h.drag_done.connect(self.on_sel_drag)
+            if h.start():
+                self._sel_hook = h
+            else:
+                dbg("划词翻译：鼠标钩子没装上（不影响其它功能）")
+        except Exception as e:
+            dbg("划词翻译起不来：%r" % (e,))
+
+    def _own_window_under_cursor(self):
+        """光标是不是落在自己的窗口上（在桌宠/聊天窗/翻译窗上划，别翻）"""
+        try:
+            p = QCursor.pos()
+            for w in QApplication.topLevelWidgets():
+                if w.isVisible() and w.geometry().contains(p):
+                    return True
+        except Exception:
+            pass
+        return False
+
+    def on_sel_drag(self):
+        try:
+            if self.preview or not self.cfg.get("select_trans", True):
+                return
+            if getattr(self, "_sel_guard", False):
+                return
+            if self._own_window_under_cursor():
+                return
+            # 每次划完都重新计时：连续划就等最后一下停下来再翻
+            if getattr(self, "_sel_timer", None) is not None:
+                self._sel_timer.start()
+        except Exception as e:
+            dbg("划词计时出错：%r" % (e,))
+
+    def _sel_fire(self):
+        """停稳 1 秒：复制选中文字，不是界面语言就送去翻译"""
+        try:
+            if self.preview or not self.cfg.get("select_trans", True):
+                return
+            if self._own_window_under_cursor():
+                return
+            old = _clip_text_safe() or ""
+            self._sel_guard = True
+            try:
+                u = ctypes.windll.user32
+                VK_CTRL, VK_C = 0x11, 0x43
+                u.keybd_event(VK_CTRL, 0, 0, 0)
+                u.keybd_event(VK_C, 0, 0, 0)
+                u.keybd_event(VK_C, 0, 2, 0)
+                u.keybd_event(VK_CTRL, 0, 2, 0)
+            except Exception as e:
+                dbg("划词复制失败：%r" % (e,))
+                self._sel_guard = False
+                return
+            QTimer.singleShot(180, lambda: self._sel_check(old))
+        except Exception as e:
+            self._sel_guard = False
+            dbg("划词出错：%r" % (e,))
+
+    def _sel_check(self, old):
+        try:
+            text = (_clip_text_safe() or "").strip()
+            if len(text) < 2 or text == old:
+                return                     # 没选中东西（只是点了一下）
+            mx = int(self.cfg.get("clip_trans_max", 1500) or 1500)
+            if len(text) > mx:
+                return
+            src = _lang_of_text(text)
+            tgt = lang_get()
+            if not src or src == tgt:
+                return                     # 本来就是界面语言：不打扰
+            self._last_clip = text
+            dbg("划词外语：%s → %s（%d 字）" % (src, tgt, len(text)))
+            self.translate_clip(text, tgt)
+        except Exception as e:
+            dbg("划词判定出错：%r" % (e,))
+        finally:
+            QTimer.singleShot(600, self._sel_release)
+
+    def _sel_release(self):
+        self._sel_guard = False
+
+    def toggle_sel_trans(self, checked):
+        self.cfg["select_trans"] = bool(checked)
+        save_cfg(self.cfg)
+        if checked and getattr(self, "_sel_hook", None) is None:
+            self.setup_sel()
+        self.toast("划词翻译（停 1 秒自动翻）：%s" % ("开" if checked else "关"))
 
     def toggle_bubble(self, checked):
         self.cfg["bubble_on"] = bool(checked)
@@ -10279,6 +17564,7 @@ class PetWindow(QWidget):
             return
         if self.ai_busy and now - getattr(self, "_ai_busy_at", now) > 75:
             self.ai_busy = False        # 上一句的线程要是崩了，别把扫描一起卡死
+            self._chat_thinking(False)
             dbg("chat: 顺手清掉卡住的 ai_busy")
         if getattr(self, "_chat_busy", False) or self.ai_busy:
             return
@@ -10984,8 +18270,11 @@ class PetWindow(QWidget):
                 self.sig_toast.emit("截图失败：检查一下框选区域还在不在")
                 return
             try:
-                from rapidocr_onnxruntime import RapidOCR
-                res, _ = RapidOCR()(img)
+                eng = getattr(PetWindow, "_ocr_engine", None)
+                if eng is None:
+                    from rapidocr_onnxruntime import RapidOCR
+                    eng = PetWindow._ocr_engine = RapidOCR()
+                res, _ = eng(img)
                 texts = [str(i[1]) for i in (res or [])]
             except Exception as e:
                 self.sig_toast.emit(f"识别失败：{e}")
@@ -11063,15 +18352,21 @@ class PetWindow(QWidget):
             a.setEnabled(False)
 
         m_v.addSeparator()
-        a_rec = m_v.addAction("🎙 现场录一段（照着念 12 秒）…")
+        a_rec = m_v.addAction("🎙 现场录一段（照着念 15 秒）…")
         a_rec.setEnabled(ready)
         a_rec.triggered.connect(self.record_clone_voice)
         a_new = m_v.addAction("➕ 用一段录音复制新声音…")
         a_new.setEnabled(ready)
         a_new.triggered.connect(self.clone_voice_from_file)
+        have_local = sum(1 for v in LOCAL_VOICES if (V_REF / v / "ref.wav").exists())
+        a_lv = m_v.addAction("💾 把 5 个官方音色存到本地（断网也能念，现有 %d/5）" % have_local)
+        a_lv.triggered.connect(self.build_local_voices)
         a_ren = m_v.addAction("✏ 重命名克隆音色（改名字）…")
         a_ren.setEnabled(bool(voices))
         a_ren.triggered.connect(self.rename_clone_voice)
+        a_chk = m_v.addAction("🔍 自检这个声音（念一句听回来）…")
+        a_chk.setEnabled(bool(voices) and ready)
+        a_chk.triggered.connect(lambda: self.clone_check_async())
         a_del = m_v.addAction("🗑 删掉某个克隆音色…")
         a_del.setEnabled(bool(voices))
         a_del.triggered.connect(self.delete_clone_voice)
@@ -11109,16 +18404,18 @@ class PetWindow(QWidget):
             self.toast("先把克隆引擎装上再录")
             return
 
-        def done(name, wav, txt):
+        def done(name, wav, txt, info=None):
             try:
                 import shutil
                 d = VOICES_DIR / name
                 d.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(wav, d / "ref.wav")
                 (d / "ref.txt").write_text(txt, encoding="utf-8")
-                dbg("现场录音存成音色：%s（参考文本 %d 字）" % (name, len(txt)))
+                dbg("现场录音存成音色：%s（参考文本 %d 字，人声 %.1f 秒，音量 %.0fdB）"
+                    % (name, len(txt), (info or {}).get("sec") or 0, (info or {}).get("peak_db") or 0))
                 self.toast("录好了：%s，我换这个声音说一句" % name)
                 self.set_clone_voice(name)
+                QTimer.singleShot(9000, lambda n=name: self.clone_check_async(n))
             except Exception as e:
                 self.toast("保存失败：%s" % e)
 
@@ -11126,6 +18423,36 @@ class PetWindow(QWidget):
         self._rec_dlg.show()
         self._rec_dlg.raise_()
         self._rec_dlg.activateWindow()
+
+    def build_local_voices(self):
+        """点一下：把 5 个官方音色各合成一段参考音存到本地，之后断网也能用同音色念任意话"""
+        if not engine_ready():
+            self.toast("先把克隆引擎装上，才能断网出声")
+            return
+        if not (BASE / "gen_voice_refs.py").exists():
+            self.toast("这份包里没带生成脚本，用源码版跑一次就好")
+            return
+        need = [v for v in LOCAL_VOICES if not (V_REF / v / "ref.wav").exists()]
+        if not need:
+            self.toast("5 个官方音色都已经在本地了（voice_local 文件夹）")
+            return
+        self.toast("开始把这 %d 个音色的声音存到本地，需要联网几十秒…" % len(need))
+        py = str(BASE / ".venv" / "Scripts" / "python.exe")
+        if FROZEN or not Path(py).exists():
+            py = str(sys.executable)
+
+        def work():
+            try:
+                subprocess.run([py, str(BASE / "gen_voice_refs.py")], cwd=str(BASE),
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600,
+                               **_no_window())
+                got = sum(1 for v in LOCAL_VOICES if (V_REF / v / "ref.wav").exists())
+                self.sig_toast.emit("官方音色已存本地：%d/5，断网也能用这些嗓子" % got)
+                dbg("官方音色本地化：%d/5" % got)
+            except Exception as e:
+                self.sig_toast.emit("存本地失败：%s" % e)
+
+        threading.Thread(target=work, daemon=True).start()
 
     def rename_clone_voice(self):
         """给克隆音色改名字（打字输入），沿用就同步改当前选中项"""
@@ -11166,6 +18493,101 @@ class PetWindow(QWidget):
         self.toast("音色已切换：%s" % name)
         self.speak("你好，我现在是%s的声音" % name)
 
+    CLONE_PROBE = "今天风不大，我把这句话慢慢念完，你听听这个声音像不像。"
+
+    def clone_check_async(self, name=None):
+        """克隆完自检：用新音色念一句固定的话，再用 whisper 听回来比对。
+        对上了说明参考音干净、音色学到了；对不上就明确告诉主人重录，别让他瞎试。"""
+        name = name or str(self.cfg.get("voice") or "").split(":", 1)[-1]
+        ref = VOICES_DIR / name / "ref.wav"
+        if not ref.exists():
+            self.toast("没有这个音色的参考音")
+            return
+        t = VOICES_DIR / name / "ref.txt"
+        ref_txt = t.read_text(encoding="utf-8").strip() if t.exists() else ""
+
+        def work():
+            try:
+                self.sig_toast.emit("自检中：用这个声音念一句，再听回来核对…")
+                if not port_alive(11435):
+                    if not self._ensure_clone():
+                        self.sig_toast.emit("自检跳过：克隆服务没起来")
+                        return
+                    for _i in range(40):          # 等权重加载完（最多 80 秒）
+                        if port_alive(11435):
+                            break
+                        time.sleep(2)
+                p = clone_tts_save(self.CLONE_PROBE, ref=ref, ref_text=ref_txt, timeout=240)
+                if not p:
+                    self.sig_toast.emit("自检跳过：这次没合成出来")
+                    return
+                got = ""
+                try:
+                    m = whisper_model()
+                    segs, _i = m.transcribe(str(p), language="zh", vad_filter=True)
+                    got = "".join(s.text for s in segs).strip()
+                except Exception:
+                    pass
+                import difflib
+                try:                       # whisper 常吐繁体，先转简体再比，否则白扣分
+                    from opencc import OpenCC
+                    got = OpenCC("t2s").convert(got)
+                except Exception:
+                    pass
+                norm = lambda s: re.sub(r"[\s，。！？、,.!?;；:：\"“”'‘’]", "", s or "")
+                a, b = norm(self.CLONE_PROBE), norm(got)
+                if b:
+                    sm = difflib.SequenceMatcher(None, a, b)
+                    hit = sum(k for k in (blk.size for blk in sm.get_matching_blocks()))
+                    pct = int(round(100.0 * hit / max(1, len(a))))
+                    pct = max(0, min(100, pct))
+                else:
+                    pct = 0
+                try:
+                    import json as _json
+                    (VOICES_DIR / name / "check.json").write_text(
+                        _json.dumps({"pct": pct, "heard": got}, ensure_ascii=False), encoding="utf-8")
+                except Exception:
+                    pass
+                # 第二关：音色像不像。吐字对了但嗓音跑偏，听感一样是"不像"
+                vid, semis = 0.0, 0.0
+                try:
+                    rp = _voice_profile(ref)
+                    op = _voice_profile(p)
+                    vid, semis = _voice_similarity(rp, op)
+                    if rp and op:
+                        dbg("克隆自检音色：%s 相似 %.3f（基频 %.0f→%.0fHz，差 %.1f 半音）"
+                            % (name, vid, rp["f0"], op["f0"], semis))
+                        try:
+                            import json as _json2
+                            f = VOICES_DIR / name / "check.json"
+                            d = _json2.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+                            d.update({"vsim": round(vid, 3), "semis": round(semis, 1)})
+                            f.write_text(_json2.dumps(d, ensure_ascii=False), encoding="utf-8")
+                        except Exception:
+                            pass
+                except Exception as _e:
+                    dbg("音色比对跳过: %r" % (_e,))
+
+                dbg("克隆自检：%s 吐字 %d%% 音色 %.2f（听到：%r）" % (name, pct, vid, got[:30]))
+                if not got:
+                    self.sig_toast.emit("自检：没听回来（听写不可用），你直接听一句判断就行")
+                elif pct < 55:
+                    self.sig_toast.emit("自检没通过（吐字 %d%%）：参考音太杂/太短，建议重录一段" % pct)
+                elif vid >= 0.90:
+                    self.sig_toast.emit("自检通过：吐字 %d%%、音色 %d 分，这个声音稳" % (pct, round(vid * 100)))
+                elif vid >= 0.80:
+                    self.sig_toast.emit("自检：吐字 %d%%、音色 %d 分，能用；想更像就换一段更安静的录音"
+                                        % (pct, round(vid * 100)))
+                else:
+                    self.sig_toast.emit("自检：吐字 %d%% 但音色只有 %d 分（音高差 %.1f 个半音）——"
+                                        "参考音里可能混了别人声/杂音，建议重录" % (pct, round(vid * 100), semis))
+            except Exception as e:
+                dbg("克隆自检出错: %r" % (e,))
+                self.sig_toast.emit("自检出错：%s" % e)
+
+        threading.Thread(target=work, daemon=True).start()
+
     def clone_voice_from_file(self):
         if not engine_ready():
             self.toast("克隆引擎还没装，先点“下载引擎”")
@@ -11180,29 +18602,69 @@ class PetWindow(QWidget):
         if not ok or not name:
             return
         d = VOICES_DIR / name
-        try:
-            d.mkdir(parents=True, exist_ok=True)
-            dst = d / "ref.wav"
-            import shutil
-            if Path(path).suffix.lower() == ".wav":
-                shutil.copyfile(path, dst)
-            else:
-                import subprocess
-                subprocess.run(["ffmpeg", "-y", "-i", path, "-ar", "24000", "-ac", "1", str(dst)],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
-            if not dst.exists():
-                self.toast("转换失败，换 wav 试试")
-                return
-            txt, ok2 = QInputDialog.getMultiLineText(
-                self, "参考文字（可留空）",
-                "这段录音里念的是什么字？有的话克隆更像（留空也能用）：", "")
-            if ok2 and (txt or "").strip():
-                (d / "ref.txt").write_text(txt.strip(), encoding="utf-8")
-            self.toast("复制好了：%s，我把声音换过去试试" % name)
-            dbg("克隆音色新增：%s <- %s" % (name, path))
-            self.set_clone_voice(name)
-        except Exception as e:
-            self.toast("复制声音失败：%s" % e)
+
+        def work():
+            try:
+                d.mkdir(parents=True, exist_ok=True)
+                raw = d / "_raw.wav"
+                import shutil
+                self.sig_toast.emit("正在读这段录音…")
+                if Path(path).suffix.lower() == ".wav":
+                    shutil.copyfile(path, raw)
+                else:
+                    import subprocess
+                    subprocess.run(["ffmpeg", "-y", "-i", path, "-ar", "24000", "-ac", "1", str(raw)],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+                if not raw.exists():
+                    self.sig_toast.emit("转换失败，换 wav 试试")
+                    return
+                # 收拾成 F5 爱吃的参考音：挑最好的一段、掐静音、去轰声、归音量、24k
+                self.sig_toast.emit("正在挑最干净的一段、去噪、配文字…")
+                info = prep_ref_wav(raw, d / "ref.wav")
+                try:
+                    raw.unlink()
+                except Exception:
+                    pass
+                if not (d / "ref.wav").exists():
+                    self.sig_toast.emit("这段用不了，换一段干净点的")
+                    return
+                # 参考文本听写下的是"清理后的 ref.wav"，跟音频严格对齐（以前拿原文件听写会错位）
+                txt = ""
+                try:
+                    m = whisper_model()
+                    segs, _i = m.transcribe(str(d / "ref.wav"), language="zh", vad_filter=True)
+                    txt = "".join(s.text for s in segs).strip()
+                except Exception:
+                    pass
+                if txt:
+                    (d / "ref.txt").write_text(txt, encoding="utf-8")
+                self.sig_toast.emit("复制好了：%s（人声 %.1f 秒%s）" % (
+                    name, info.get("sec") or 0, "，已自动配好参考文字" if txt else "，参考文字待补"))
+                dbg("克隆音色新增：%s <- %s（%.1fs %.0fdB，SNR %.0fdB）"
+                    % (name, path, info.get("sec") or 0, info.get("peak_db") or 0, info.get("snr_db") or 0))
+                if not txt:
+                    QTimer.singleShot(0, lambda: self._ask_ref_text(name))
+                self.sig_clone_ready.emit(name)
+            except Exception as e:
+                self.sig_toast.emit("复制声音失败：%s" % e)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _autocheck_later(self, name):
+        """刚导入的新音色：等问候那句念完（约 9 秒）再跑自检，别两个合成挤一起"""
+        QTimer.singleShot(9000, lambda n=name: self.clone_check_async(n))
+
+    def _ask_ref_text(self, name):
+        """听写不出来时，补一句"这段录音念的是什么字"——有文字克隆才像"""
+        d = VOICES_DIR / name
+        if not (d / "ref.wav").exists():
+            return
+        txt, ok2 = QInputDialog.getMultiLineText(
+            self, "参考文字（可留空）",
+            "这段录音里念的是什么字？有的话克隆更像（留空也能用）：", "")
+        if ok2 and (txt or "").strip():
+            (d / "ref.txt").write_text(txt.strip(), encoding="utf-8")
+            self.toast("参考文字已存好，下次念就更贴了")
 
     def delete_clone_voice(self):
         voices = list_clone_voices()
@@ -11327,19 +18789,209 @@ class PetWindow(QWidget):
             return nm + "云"
         return nm
 
+    # ---------------- 细语（思考时小声嘟囔） ---------------- #
+    def say_murmur(self, text):
+        """模型还在想、还没给出正式回答：攒成一小句就小声念，正式回答一来立刻掐掉"""
+        text = str(text or "")
+        if not text.strip():
+            return
+        if not self.cfg.get("ai_speak", True) or not self.cfg.get("ai_murmur", True):
+            return
+        buf = (getattr(self, "_mur_buf", "") + text)[-400:]
+        out = []
+        while True:
+            m = re.search(r"[。！？!?，,；;…\n]", buf)
+            if not m:
+                break
+            out.append(buf[:m.end()])
+            buf = buf[m.end():]
+        if len(buf) >= 28:              # 一直不打标点也别憋着
+            out.append(buf)
+            buf = ""
+        self._mur_buf = buf
+        for piece in out:
+            piece = piece.strip()
+            if len(piece) < 2:
+                continue
+            self._mur_enqueue(piece[:40])
+
+    def _mur_enqueue(self, piece):
+        """丢给合成线程（只合成，不放）：出声一律回主线程，才掐得断"""
+        try:
+            q = getattr(self, "_mur_q", None)
+            if q is None:
+                import queue as _queue
+                q = self._mur_q = _queue.Queue()
+                threading.Thread(target=self._mur_worker, daemon=True).start()
+            if q.qsize() >= 2:          # 合成跟不上就别念了，别让"嗯嗯"追着正式回答跑
+                return
+            self._mur_stop = False
+            q.put(piece)
+        except Exception:
+            pass
+
+    def _mur_worker(self):
+        """只负责合成：本机 SAPI，快、不联网、不跟克隆引擎抢显存"""
+        while True:
+            try:
+                piece = self._mur_q.get()
+            except Exception:
+                continue
+            if getattr(self, "_mur_stop", False):
+                continue
+            try:
+                wav = VOICE_DIR / ("tts_mur_%d.wav" % (int(time.time() * 1000) % 100000000))
+                p = str(wav) if sapi_save(piece, wav) else ""
+            except Exception as e:
+                dbg("细语合成出错 %r" % (e,))
+                p = ""
+            if not p:
+                continue
+            if getattr(self, "_mur_stop", False):
+                try:
+                    Path(p).unlink(missing_ok=True)
+                except Exception:
+                    pass
+                continue
+            self.sig_murmur.emit(p)
+
+    def _mur_add(self, p):
+        """主线程：收一句合成好的细语，排进小声播的队"""
+        if getattr(self, "_mur_stop", False):
+            try:
+                Path(p).unlink(missing_ok=True)
+            except Exception:
+                pass
+            return
+        lst = getattr(self, "_mur_paths", None)
+        if lst is None:
+            lst = self._mur_paths = []
+        if len(lst) >= 3:               # 排队太长就别念了，正式回答马上来
+            try:
+                Path(p).unlink(missing_ok=True)
+            except Exception:
+                pass
+            return
+        lst.append(str(p))
+        self._mur_pump()
+
+    def _mur_pump(self):
+        """主线程里一句一句小声放；正式回答一开口，这里立刻被掐掉"""
+        if getattr(self, "_mur_playing", False):
+            try:
+                playing = self.player.mode() == "playing"
+            except Exception:
+                playing = False
+            if playing:
+                return
+            self._mur_playing = False
+            try:
+                self.player.release()
+            except Exception:
+                pass
+        if getattr(self, "_mur_stop", False):
+            self._mur_clear()
+            return
+        # 正式回答正在放：别拿细语去把它截断，等它说完
+        if not getattr(self, "_mur_playing", False):
+            try:
+                if self.player.mode() == "playing":
+                    lst0 = getattr(self, "_mur_paths", [])
+                    while lst0:
+                        try:
+                            Path(lst0.pop(0)).unlink(missing_ok=True)
+                        except Exception:
+                            pass
+                    return
+            except Exception:
+                pass
+        lst = getattr(self, "_mur_paths", [])
+        while lst and not getattr(self, "_mur_playing", False):
+            p = lst.pop(0)
+            try:
+                vol = int(self.cfg.get("murmur_vol", 240) or 240)
+                if self.player.play(p, delete_after=True, volume=vol):
+                    self._mur_playing = True
+                    self.talking = True
+                    dbg("细语在念（音量 %d）：%s" % (vol, Path(p).name))
+                else:
+                    Path(p).unlink(missing_ok=True)
+            except Exception:
+                try:
+                    Path(p).unlink(missing_ok=True)
+                except Exception:
+                    pass
+        if lst or getattr(self, "_mur_playing", False):
+            t = getattr(self, "_mur_timer", None)
+            if t is None:
+                t = self._mur_timer = QTimer(self)
+                t.setInterval(120)
+                t.timeout.connect(self._mur_pump)
+            if not t.isActive():
+                t.start()
+
+    def _mur_clear(self):
+        """把没放的那些细语文件删掉，计时器也停"""
+        lst = getattr(self, "_mur_paths", None)
+        if lst:
+            for p in list(lst):
+                try:
+                    Path(p).unlink(missing_ok=True)
+                except Exception:
+                    pass
+            lst.clear()
+        t = getattr(self, "_mur_timer", None)
+        if t is not None and t.isActive():
+            t.stop()
+
+    def stop_murmur(self):
+        """正式回答要开口了：排队的细语全丢掉，正在嘟囔的那句掐掉"""
+        self._mur_stop = True
+        self._mur_buf = ""
+        try:
+            q = getattr(self, "_mur_q", None)
+            while q is not None and not q.empty():
+                q.get_nowait()
+        except Exception:
+            pass
+        self._mur_clear()
+        try:
+            if self.player.mode() == "playing":
+                self.player.stop()
+        except Exception:
+            pass
+        try:
+            self.player.release()
+        except Exception:
+            pass
+        self._mur_playing = False
+
     def speak(self, text):
         # 后台线程（模型答完、语音听完）也会调到这里：Qt 控件只能在主线程碰，
         # 否则后台抢着 show() 气泡会和界面互相等锁，整个萌宠直接卡死没反应。
         if not self._on_main_thread():
+            self.sig_murmur_off.emit()      # 让主线程先把细语掐掉
             self.sig_say.emit(text)
             return
+        # 正式回答开口：先把细语掐掉，音量交还给正常说话
+        try:
+            self.stop_murmur()
+        except Exception:
+            pass
         dbg("speak: %r voice=%s" % (str(text)[:40], self.cfg.get("voice")))
         # 气泡留得够久：一句能看完，长句留更久（之前 6.5 秒常常没读完就没了）
         ms = max(6500, min(22000, int(len(str(text or "")) * 420)))
         self.bubble_say(text, ms)
-        if getattr(self, "ai_recording", False):
-            return               # 录音中只出气泡，不出声（一边录一边放容易把设备搞崩）
-        threading.Thread(target=self._tts_worker, args=(text,), daemon=True).start()
+        threading.Thread(target=self._say_once_play, args=(text,), daemon=True).start()
+
+    def _say_once_play(self, text):
+        """正式回答：合成好就立刻放（不放心里那层，主线程只负责出声）"""
+        try:
+            p = self._tts_once(text)
+        except Exception:
+            p = ""
+        if p:
+            self.sig_play.emit(p)
 
     def _on_main_thread(self):
         """当前是不是 GUI 主线程"""
@@ -11374,7 +19026,8 @@ class PetWindow(QWidget):
             dbg("拉克隆服务失败：" + traceback.format_exc()[-160:])
             return False
 
-    def _tts_worker(self, text):
+    def _tts_once(self, text):
+        """合成一句话，返回音频路径（空串=没合成出来）。放不放、谁来放，交给调用方"""
         stamp = int(time.time() * 1000) % 100000000
         mp3 = VOICE_DIR / f"tts_{stamp}.mp3"
         ok = False
@@ -11388,12 +19041,20 @@ class PetWindow(QWidget):
                 ref = VOICES_DIR / name / "ref.wav"
                 t = VOICES_DIR / name / "ref.txt"
                 ref_txt = t.read_text(encoding="utf-8").strip() if t.exists() else ""
+            launched = False
             if not port_alive(11435) and self._ensure_clone():
+                launched = True
                 self.sig_toast.emit("克隆引擎没开，我把它拉起来了；这句先用官方音色顶一下")
             p = clone_tts_save(text, ref=ref, ref_text=ref_txt, timeout=180)
+            if not p and launched:
+                # 刚拉起来的服务在加载权重（几十秒）：等它一下再重试一次，别急着降级到官方音色
+                for _i in range(40):
+                    if port_alive(11435):
+                        break
+                    time.sleep(2)
+                p = clone_tts_save(text, ref=ref, ref_text=ref_txt, timeout=180)
             if p:
-                self.sig_play.emit(p)
-                return
+                return p
             # 分清两种失败：没参考音（要引导录样本）vs 引擎/依赖问题
             if not (ref and Path(ref).exists()) and not REF_WAV.exists():
                 self.sig_toast.emit("还没有参考音：先说两句让我录下来，克隆才有声音")
@@ -11405,8 +19066,8 @@ class PetWindow(QWidget):
         now = time.time()
         if now - getattr(self, "_net_ts", 0) > 30:
             self._net_ts = now
-            self._net_ok = self._net_quick("speech.platform.bing.com", 1.2, 1.8)
-        net = bool(getattr(self, "_net_ok", True))
+            self._net_ok = net_on() and self._net_quick("speech.platform.bing.com", 1.2, 1.8)
+        net = bool(getattr(self, "_net_ok", True)) and net_on()
         ok = False
         if net:
             try:
@@ -11416,13 +19077,22 @@ class PetWindow(QWidget):
                 dbg("edge-tts 异常: %r" % (e,))
             if ok:
                 dbg("TTS 成功：%s" % mp3.name)
-                self.sig_play.emit(str(mp3))
-                return
+                pack_save(text, v_use, mp3)      # 这句也存进本地语音包，下次没网照样原音色
+                return str(mp3)
         hit = voice_pack_hit(text, v_use)
         if hit:
             dbg("TTS 用本地语音包：%s" % Path(hit).name)
             self.sig_play.emit(hit)
             return
+        # 这句没预录过：用本机克隆引擎按"同一个音色"现合成（断网也有声音，还是那个嗓子）
+        lref, ltxt = local_voice_ref(v_use)
+        if lref is not None and engine_ready():
+            if port_alive(11435) or self._ensure_clone():
+                lp = clone_tts_save(text, ref=lref, ref_text=ltxt, timeout=180)
+                if lp:
+                    dbg("TTS 本地音色合成：%s <- %s" % (Path(lp).name, v_use))
+                    self.sig_play.emit(lp)
+                    return
         if not ok:
             wav = VOICE_DIR / f"tts_{stamp}.wav"
             try:
@@ -11439,11 +19109,19 @@ class PetWindow(QWidget):
             return
 
     def _do_play(self, path):
-        if getattr(self, "ai_recording", False):
-            return               # 录音中不出声（边录边放会把音频设备搞崩）
-        if self.player.play(path):
+        p = str(path)
+        try:
+            tmp = (Path(p).parent == VOICE_DIR and Path(p).name.startswith("tts_"))
+        except Exception:
+            tmp = False
+        if self.player.play(p, delete_after=tmp):
             self.talking = True
         else:
+            if tmp:                       # 没放出来也别留着这个临时文件
+                try:
+                    Path(p).unlink(missing_ok=True)
+                except Exception:
+                    pass
             self.toast("音频播放失败")
 
     # ---------------- 我的声音（克隆） ---------------- #
@@ -11527,12 +19205,6 @@ class PetWindow(QWidget):
         SAMPLE_DIR.mkdir(exist_ok=True)
         os.startfile(str(SAMPLE_DIR))
 
-    def ask_audio(self):
-        f, _ = QFileDialog.getOpenFileName(self, "选择音频", str(Path.home()),
-                                          "音频文件 (*.mp3 *.wav *.m4a *.flac *.ogg *.aac)")
-        if f:
-            self._do_play(f)
-
     def stop_audio(self):
         self.player.stop()
         self.player.close()
@@ -11541,6 +19213,10 @@ class PetWindow(QWidget):
     def poll_player(self):
         if self.talking and self.player.mode() in ("stopped", ""):
             self.talking = False
+            try:
+                self.player.release()      # 播完就关设备、删掉这句的临时音频
+            except Exception:
+                pass
         try:
             self.click.cleanup()      # 回收已播完的敲键声缓冲
         except Exception:
@@ -11694,7 +19370,7 @@ class PetWindow(QWidget):
         head = ("同名形象已更新：「%s」" % name) if old else ("已存进形象列表：「%s」" % name)
         body = head + "\n" + msg
         if len(paths) < 2:
-            body += "\n嘴要是对不准：右键 → 口型灵敏度 →「框一下嘴」"
+            body += "\n嘴要是对不准：把张口那张拖进来时会自动找嘴；还偏就用框嘴工具（菜单里已不挂入口）"
         self.toast(body, 6000)
         QTimer.singleShot(1300, lambda: self.toast("右键 → 形象（%d 个）可以随时换回来" % len(self.character_dirs()), 4200))
 
@@ -11810,62 +19486,6 @@ class PetWindow(QWidget):
             self.update()
             self.toast("口型已更新：说到哪嘴就张到哪", 4200)
 
-    # ---------- 本地模型总开关（打开 / 重启 / 关闭，同时管 ollama） ----------
-    def local_model_do(self, what):
-        if FROZEN:
-            self.toast("这个安装包不带本地模型")
-            return
-        word = {"on": "打开", "off": "关闭", "restart": "重启"}.get(what, what)
-        self.toast("正%s本地模型…" % ("在" + word))
-        dbg("local_model_do: %s" % what)
-
-        def work():
-            try:
-                self._local_model_work(what)
-            except Exception as e:
-                dbg("local_model_do 出错: %r" % (e,))
-                self.sig_toast.emit("本地模型%s失败：%s" % (word, str(e)[:60]))
-
-        threading.Thread(target=work, daemon=True).start()
-
-    def _local_model_work(self, what):
-        """off：杀掉 11434 进程 + ollama，释放内存
-        on ：先起 ollama serve 再把模型加载进显存；没装 ollama 就用自带大脑
-        restart：先按 off 全清，再按 on 起"""
-        n = 0
-        if what in ("off", "restart"):
-            n += kill_port(11434)                      # 桌宠自带大脑 / 旧 ollama 服务
-            if kill_image("ollama.exe"):
-                n += 1
-            kill_image("ollama_llama_server.exe")      # 老版 ollama 的 runner
-            time.sleep(1.8)
-            if what == "off":
-                self.sig_toast.emit("本地模型关了，内存释放（清了 %d 个进程）" % n)
-                return
-        if what in ("on", "restart"):
-            ol = ollama_exe()
-            if ol:
-                if not port_alive(11434):
-                    subprocess.Popen([ol, "serve"], cwd=str(Path(ol).parent), **_no_window())
-                    for _ in range(24):                # 最多等 12 秒
-                        if port_alive(11434):
-                            break
-                        time.sleep(0.5)
-                if not port_alive(11434):
-                    self.sig_toast.emit("ollama 没起来（11434 没响应），看看是不是被拦了")
-                    return
-                mdl = (self.cfg.get("ollama_model") or "qwen2.5:1.5b").strip()
-                self.cfg["ollama_model"] = mdl
-                save_cfg(self.cfg)
-                ok = self._ollama_warmup(mdl)
-                self.sig_toast.emit(("ollama 起来了，%s 已装进显存" % mdl) if ok
-                                    else ("ollama 起来了，但 %s 没加载成（先 ollama pull %s）" % (mdl, mdl)))
-                return
-            else:
-                mdl = self.cfg.get("local_model", "qwen")
-                ok, _info = ensure_brain(mdl, wait=120)
-                self.sig_toast.emit(("本地大脑起来了（%s）" % mdl) if ok
-                                    else "本地大脑没起来：模型没下就去右键 → 环境检测里补")
 
     def _ollama_warmup(self, model):
         """让 ollama 真的把模型读进显存（keep_alive 30 分钟）"""
@@ -11901,12 +19521,89 @@ class PetWindow(QWidget):
         self.update()
 
     # ---------------- 鼠标 ---------------- #
+    def enterEvent(self, e):
+        super().enterEvent(e)
+        self._arm_wheel_hint()          # 停半秒就告诉她「滚轮能缩放」
+
+    def leaveEvent(self, e):
+        super().leaveEvent(e)
+        t = getattr(self, "_wheel_hint_t", None)
+        if t is not None and t.isActive():
+            t.stop()                    # 走开就不提示了
+        try:
+            self._orb_tip_hide()
+        except Exception:
+            pass
+
+    def _arm_wheel_hint(self):
+        """鼠标进到她身上时挂一个 0.5 秒的闹钟：停够 0.5 秒才出引导，划过去不算"""
+        try:
+            if self.cfg.get("pet_locked"):          # 锁着时滚轮本来就不生效，不弹
+                return
+            if int(self.cfg.get("wheel_hint", 0) or 0) >= 4:   # 教过几回就别再烦人
+                return
+        except Exception:
+            return
+        t = getattr(self, "_wheel_hint_t", None)
+        if t is None:
+            t = QTimer(self)
+            t.setSingleShot(True)
+            t.setInterval(500)
+            t.timeout.connect(self._show_wheel_hint)
+            self._wheel_hint_t = t
+        t.start()
+
+    def _show_wheel_hint(self):
+        try:
+            if self.cfg.get("pet_locked"):
+                return
+            h = getattr(self, "_wheel_hint", None)
+            if h is None:
+                h = WheelHint()
+                self._wheel_hint = h
+            g = self.frameGeometry()
+            scr = (QGuiApplication.screenAt(g.center()) or QGuiApplication.primaryScreen()).availableGeometry()
+            w, hh = h._W, h._H
+            x = g.right() + 10
+            if x + w > scr.right() - 6:
+                x = g.left() - w - 10
+            x = max(scr.left() + 6, min(x, scr.right() - w - 6))
+            y = g.top() + int(g.height() * 0.18)
+            y = max(scr.top() + 6, min(y, scr.bottom() - hh - 6))
+            h.move(int(x), int(y))
+            h.start()
+            try:
+                self.cfg["wheel_hint"] = int(self.cfg.get("wheel_hint", 0) or 0) + 1
+                save_cfg(self.cfg)
+            except Exception:
+                pass
+        except Exception:
+            dbg("缩放提示弹不出来：" + traceback.format_exc()[-300:])
+
+    def _dismiss_wheel_hint(self):
+        h = getattr(self, "_wheel_hint", None)
+        if h is not None and h.isVisible():
+            h._dismiss()
+
     def _in_resize_corner(self, pos):
         m = 26
         return pos.x() > self.width() - m and pos.y() > self.height() - m
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
+            # 先看是不是点在聊天图标上：点它只开/收聊天窗，不当拖拽
+            if self._upd_badge_on() and self._upd_rect().contains(e.position()):
+                self._upd_press = True
+                e.accept()
+                return
+            if self._lock_hit().contains(e.position()):
+                self._lock_press = True      # 桌角那把锁：锁着也要能点（就靠它解锁）
+                e.accept()
+                return
+            if self._orb_rect().contains(e.position()):
+                self._orb_press = True
+                e.accept()
+                return
             if self.cfg.get("pet_locked"):
                 e.accept()
                 return
@@ -11919,6 +19616,12 @@ class PetWindow(QWidget):
             e.accept()
 
     def mouseMoveEvent(self, e):
+        if self._lock_press:        # 按在锁上拖着走：不算拖窗
+            e.accept()
+            return
+        if self._orb_press or self._upd_press:   # 按在图标上拖着走：不算拖窗
+            e.accept()
+            return
         if self._resizing and self._resize_from:
             dx = e.globalPosition().toPoint().x() - self._resize_from[0]
             self.apply_scale((self._resize_from[1] + dx) / self.base_w)
@@ -11928,10 +19631,48 @@ class PetWindow(QWidget):
             self.move(e.globalPosition().toPoint() - self._drag_off)
             e.accept()
             return
-        self.setCursor(Qt.SizeFDiagCursor if self._in_resize_corner(e.position().toPoint())
-                       else Qt.ArrowCursor)
+        over = self._orb_rect().contains(e.position())
+        if over != self._orb_hover:
+            self._orb_hover = over
+            if over:
+                self._orb_tip_arm()          # 停够半秒多：冒出「按小键盘 .」
+            else:
+                self._orb_tip_hide()
+            self.update(self._orb_rect().toRect().adjusted(-10, -10, 10, 10))
+        uover = bool(self._upd_badge_on() and self._upd_rect().adjusted(-3, -3, 3, 3).contains(e.position()))
+        if uover != self._upd_hover:
+            self._upd_hover = uover
+            self.update(self._upd_rect().toRect().adjusted(-14, -14, 170, 14))
+        lover = self._lock_hit().contains(e.position())
+        if lover != self._lock_hover:
+            self._lock_hover = lover
+            self.update(self._lock_rect().toRect().adjusted(-10, -10, 10, 10))
+        self.setCursor(Qt.PointingHandCursor if (over or uover or lover) else
+                       (Qt.SizeFDiagCursor if self._in_resize_corner(e.position().toPoint())
+                        else Qt.ArrowCursor))
 
     def mouseReleaseEvent(self, e):
+        if self._lock_press:
+            was = self._lock_hit().contains(e.position())
+            self._lock_press = False
+            if was:
+                self.toggle_lock(not bool(self.cfg.get("pet_locked")))
+            e.accept()
+            return
+        if self._upd_press:
+            was = bool(self._upd_badge_on() and self._upd_rect().adjusted(-3, -3, 3, 3).contains(e.position()))
+            self._upd_press = False
+            if was:
+                self._upd_click()
+            e.accept()
+            return
+        if self._orb_press:
+            was = self._orb_rect().contains(e.position())
+            self._orb_press = False
+            if was:
+                self._orb_open_chat()
+            e.accept()
+            return
         if self._resizing:
             self._resizing = False
             self._resize_from = None
@@ -11944,9 +19685,19 @@ class PetWindow(QWidget):
 
     def mouseDoubleClickEvent(self, e):
         if e.button() == Qt.LeftButton:
-            self.ask_speak()
+            if self._lock_hit().contains(e.position()):
+                e.accept()
+                return                      # 锁上双击别顺手把聊天窗也开了
+            if self._upd_badge_on() and self._upd_rect().adjusted(-3, -3, 3, 3).contains(e.position()):
+                e.accept()
+                return                      # ▲ 上双击别顺手把聊天窗也开了
+            if self._orb_rect().contains(e.position()):
+                e.accept()
+                return                      # 图标上双击别又开一遍聊天窗
+            self.open_chat_panel()      # 双击直接开聊天窗（原来那个"朗读文字"已下架）
 
     def wheelEvent(self, e):
+        self._dismiss_wheel_hint()       # 自己会滚了就不用看着引导了
         if self.cfg.get("pet_locked"):
             return
         self.apply_scale(self.scale + (0.06 if e.angleDelta().y() > 0 else -0.06))
@@ -12038,6 +19789,10 @@ class PetWindow(QWidget):
             p.setPen(QColor(255, 255, 255))
             p.drawText(QRectF(0, ty - 12 * self.scale, w, 24 * self.scale),
                        Qt.AlignHCenter | Qt.AlignVCenter, txt)
+        self._paint_orb(p)          # 聊天气泡直接叠在人物图上（头像右上方）
+        self._paint_lock(p)         # 桌角那把锁：点一下锁住／解开位置
+        self._paint_upd_badge(p)    # 有新版本时，气泡左上角挂一颗跳动的 ▲
+        self._paint_orb_tip(p)      # 鼠标压在图标上停一会儿：告诉一句「按小键盘 . 弹出聊天框」
         p.end()
 
     def paint_image_mode(self, p, w, h):
@@ -12446,6 +20201,12 @@ def _main_inner():
     _t0 = time.time()          # 启动打点用：窗口多久能露脸，日志里能看到
     setup_instance(sys.argv[1:])
     prune_voice_cache()
+    try:
+        # 图缓存别无限涨：菜单里那些小封面、缩放件都走 QPixmapCache，给个上限（默认小，但这里明写）
+        from PySide6.QtGui import QPixmapCache
+        QPixmapCache.setCacheLimit(24 * 1024)        # 24 MB
+    except Exception:
+        pass
     _install_crash_log()
     # 卡死自诊断：60 秒还没启动完，就把所有线程的调用栈写进 %TEMP%\pet_hang.log。
     # 只是看一眼堆在哪一行，不会杀进程，用户该等还是等。

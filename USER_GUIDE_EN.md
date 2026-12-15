@@ -1,6 +1,6 @@
 # MOCO Desktop Pet — Complete Guide
 
-> Guides: [简体中文](USER_GUIDE_zh.md) · [繁體中文](USER_GUIDE_zh-Hant.md) · **English** (this file) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md).
+> Guides: [简体中文](使用说明.md) · [繁體中文](使用說明_繁體.md) · **English** (this file) · [日本語](USER_GUIDE_JA.md) · [한국어](USER_GUIDE_KO.md).
 
 A little girl who lives on your desktop: she reads text aloud, talks, taps along when you type, listens and answers, speaks in **your own voice**, and hangs a small transparent thermometer in the corner.
 
@@ -14,8 +14,8 @@ Interface languages: **中文 / 繁體中文 / English / 日本語 / 한국어**
 
 ## 1. Five-minute start
 
-1. Double-click **`install.bat`** (install.bat in the ASCII-name build) — creates `.venv`, installs core dependencies, and asks whether you want the local LLM and voice cloning (both can be skipped; add them later).
-2. Double-click **`run.bat`** (run.bat) — she peeks in from the right edge, says hello, then settles in the bottom-right corner.
+1. Double-click **`一键安装.bat`** (install.bat in the ASCII-name build) — creates `.venv`, installs core dependencies, and asks whether you want the local LLM and voice cloning (both can be skipped; add them later).
+2. Double-click **`启动桌宠.bat`** (run.bat) — she peeks in from the right edge, says hello, then settles in the bottom-right corner.
 3. **Right-click her** for everything; **drag with the left button** to move; **scroll** to resize.
 4. To make her speak in your voice: right-click → Voice & lip sync → Voice → Record a sample now (read the 12-second script).
 
@@ -37,8 +37,8 @@ MOCO-Desktop-Pet/
 ├─ asr_once.py             one-shot speech recognition
 ├─ gen_voice_pack.py       offline voice pack generator
 │
-├─ install.bat            set up the environment (run this first)
-├─ run.bat            start her
+├─ 一键安装.bat            set up the environment (run this first)
+├─ 启动桌宠.bat            start her
 ├─ 启动AI大脑.bat          run the local LLM service alone
 ├─ 下载AI模型.bat          download a local chat model
 ├─ 安装我的声音.bat        install F5-TTS voice cloning (~3 GB)
@@ -53,7 +53,7 @@ MOCO-Desktop-Pet/
 ├─ voice/                  edge-tts playback cache (safe to delete)
 ├─ models/                 local models: whisper / Qwen / DeepSeek
 ├─ .venv/                  the single virtualenv for pet, cloning and the brain
-└─ USER_GUIDE_zh.md · USER_GUIDE_zh-Hant.md · USER_GUIDE_EN.md · USER_GUIDE_JA.md · USER_GUIDE_KO.md
+└─ 使用说明.md · 使用說明_繁體.md · USER_GUIDE_EN.md · USER_GUIDE_JA.md · USER_GUIDE_KO.md
 ```
 
 **One environment only**: `.venv`. An older second venv for TTS was merged in, saving ~1.4 GB.
@@ -62,7 +62,7 @@ MOCO-Desktop-Pet/
 
 ## 3. Start and exit
 
-**Start**: double-click `run.bat`, which is equivalent to
+**Start**: double-click `启动桌宠.bat`, which is equivalent to
 
 ```
 .venv\Scripts\pythonw.exe pet.py --slot girl --pos right
@@ -249,7 +249,34 @@ The choice is stored in `config_girl.json` as `lang` (`zh` / `hant` / `en` / `ja
 >
 > Only **visible UI text** is translated. Character names, cloned-voice names, model names and `.bat` filenames are your own data and stay as-is. Conversation content is unaffected — she answers in whatever language you speak.
 
-### 4.11 Exit
+### 4.11 Translation and read-aloud (new in this build)
+
+| Item | What it does |
+|---|---|
+| Auto-translate foreign clipboard text | When you copy text that is not in the interface language (English / Japanese / Korean / Traditional Chinese), it is translated and **spoken aloud** — no popup |
+| Select-to-translate (1s) | Drag-select text in **any** app, hold still for 1 second: she presses `Ctrl+C` herself, and if the text is not in the interface language, translates and speaks it. Several selections in a row wait for the last one |
+| Speak the translation (no popup) | Checked by default: sound only. Uncheck to get the translate window (source, translation, retranslate / copy / close) |
+| Translate clipboard now | Translate whatever is on the clipboard, without language detection |
+
+Spoken translations start with a marker (zh 「译：」, Traditional 「譯：」, English Translation:, Japanese 「訳：」, Korean 「번역:」) so you can tell it is reading a translation. Edit TRANS_PREFIX to change it.
+
+Numbers only, symbols only, or text that cannot be recognised reliably are ignored on purpose. Very long text (over 1500 characters, `clip_trans_max`) is not auto-translated.
+
+### 4.12 Local model switch and memory (new in this build)
+
+Right-click → Environment & models has three entries:
+
+- **Turn on the local model** — starts ollama, then loads the chosen model into VRAM.
+- **Turn off the local model (frees memory, closes ollama too)** — unloads models, stops whatever listens on 11434 (built-in brain or ollama), and closes ollama plus the voice-clone service on 11435.
+- **Restart the local model** — clean stop, then start again.
+
+Three rules added in this build:
+
+1. **Off means off**: once you turn the local model off by hand, nothing auto-starts it again until you turn it back on; the state survives a restart (`local_off`).
+2. **Only one local model at a time**: ollama and the built-in brain never run together. If 11434 is already taken, no second process is launched; switching from the built-in brain to ollama stops the brain first.
+3. **Clean exit**: quitting unloads ollama models, stops the brain and the voice-clone service, kills leftover `ai_brain.py` / `clone_tts.py` processes and calls `torch.cuda.empty_cache()` before the app closes (waits at most 8 seconds).
+
+### 4.13 Exit
 
 Closes the pet (the tray icon disappears too).
 
@@ -464,8 +491,8 @@ If you break it, delete the file and restart to get defaults.
 
 | Script | What it does | When |
 |---|---|---|
-| `install.bat` | Create `.venv`, install core deps, offer the local model and voice cloning | First run or a new machine |
-| `run.bat` | Start her | Daily |
+| `一键安装.bat` | Create `.venv`, install core deps, offer the local model and voice cloning | First run or a new machine |
+| `启动桌宠.bat` | Start her | Daily |
 | `安装我的声音.bat` | Install F5-TTS + torch cu128 + weights (~3 GB) | When you want your own voice |
 | `启动我的声音.bat` | Start the cloning service alone (skips if already running) | Manual start when cloning is silent |
 | `停止我的声音.bat` | Stop the cloning service | To free VRAM |
@@ -601,7 +628,7 @@ The key is stored as `ai_cloud_key` in `config_girl.json` — **never share that
 
 ## 16. Installer (v1.1.1 full build)
 
-Download `MOCOAI_安装程序_v1.1.1.exe` from the repository's **Releases** page.
+Download [MOCOAI_v1.1.1.exe](https://github.com/jiajingop/moco/releases/download/1.1.1/MOCOAI_v1.1.1.exe) (111 MB). Older builds are on the repository's **Releases** page.
 
 ### 16.1 What is and is not included
 

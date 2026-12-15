@@ -1428,8 +1428,8 @@ class EnvDialog(QDialog):
 
     # ---- 装不上时，指路到一键 BAT ----
     def _bat_file(self):
-        """安装版找 一键安装依赖.bat，源码版退回原来的 install.bat。"""
-        for n in ("一键安装依赖.bat", "install.bat"):
+        """安装版找 一键安装依赖.bat，源码版退回原来的 一键安装.bat。"""
+        for n in ("一键安装依赖.bat", "一键安装.bat"):
             p = BASE / n
             if p.exists():
                 return p
@@ -1495,15 +1495,15 @@ class EnvDialog(QDialog):
 
     # ---- 安装 ----
     def one_click(self):
-        """源码版：直接拉 install.bat。
+        """源码版：直接拉 一键安装.bat。
         安装包版：没有 bat，就把该装的运行库全勾上，在这儿一条条联网装。"""
-        bat = BASE / "install.bat"
+        bat = BASE / "一键安装.bat"
         if bat.exists() and not FROZEN:
             if self._proc is not None and self._proc.poll() is None:
                 self.lb.setText("还有任务在跑，先点「停止」")
                 return
             self.lb.setText("已打开一键安装窗口")
-            self._log("\n▶ 启动 install.bat —— 弹出黑窗口，跟着里面的提示按回车就行")
+            self._log("\n▶ 启动 一键安装.bat —— 弹出黑窗口，跟着里面的提示按回车就行")
             try:
                 os.startfile(str(bat))
             except Exception as e:

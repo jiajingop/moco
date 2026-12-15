@@ -136,13 +136,16 @@ def load(ref=None, ref_text=None):
     return api
 
 
-def _trim_ref(path, max_sec=12.0):
+def _trim_ref(path, max_sec=12.0, keep_all=False):
     """把参考音修成"能用的那一小段"。
 
     真机上见到的坑：音色文件是一整段录音，前面有几十秒的空白/环境噪音，
     F5 会把这堆静音当成"音色"，结果就是又慢、又念得走音。
     做法：按 30ms 一帧算能量，找到第一声和最后一声，从第一声开始取 max_sec 秒，
-    结果缓存到 voice_out/ 下（同一个文件不重复裁）。"""
+    结果缓存到 voice_out/ 下（同一个文件不重复裁）。
+
+    keep_all=True（给了参考文本时）：只掐掉首尾静音，不再截断——
+    音频被截短而参考文本还是全文，F5 会把字和声音对错位，克隆立刻走音。"""
     import hashlib
 
     import numpy as np
@@ -153,7 +156,7 @@ def _trim_ref(path, max_sec=12.0):
         st = p.stat()
     except Exception:
         return str(p)
-    key = hashlib.md5(("%s|%d|%d" % (p, st.st_mtime, st.st_size)).encode()).hexdigest()[:12]
+    key = hashlib.md5(("%s|%d|%d|%s" % (p, st.st_mtime, st.st_size, keep_all)).encode()).hexdigest()[:12]
     cache = OUT_DIR / ("ref_%s.wav" % key)
     if cache.exists():
         return str(cache)
@@ -174,8 +177,11 @@ def _trim_ref(path, max_sec=12.0):
     voiced = np.where(rms > thr)[0]
     if voiced.size == 0:
         return str(p)
-    a = int(voiced[0] * hop)                         # 第一声的位置
-    b = int(min(mono.size, a + max_sec * sr))        # 只取开头 max_sec 秒
+    a = max(0, int(voiced[0] * hop) - int(sr * 0.12))        # 第一声（前面留 0.12 秒气口）
+    if keep_all:
+        b = min(mono.size, int((voiced[-1] + 1) * hop) + int(sr * 0.15))   # 只去首尾静音
+    else:
+        b = int(min(mono.size, a + max_sec * sr))            # 只取开头 max_sec 秒
     seg = mono[a:b]
     if seg.size < sr * 0.5:                          # 太短就整段用
         return str(p)
@@ -196,17 +202,37 @@ def synth(text, ref=None, ref_text=None, out=None):
     if not ref or not Path(ref).exists():
         raise RuntimeError("没有参考音（先在桌宠里攒够样本并生成）")
     try:
-        ref = _trim_ref(ref)
+        ref = _trim_ref(ref, keep_all=bool((ref_text or "").strip()))
     except Exception:
         pass
     out = Path(out or (OUT_DIR / f"clone_{int(time.time()*1000)}.wav"))
+    # 质量参数：步数越多越像、也越慢；cfg 越大越贴参考音色
+    try:
+        nfe = int(os.environ.get("PET_CLONE_NFE", "48"))
+    except Exception:
+        nfe = 48
+    try:
+        cfg = float(os.environ.get("PET_CLONE_CFG", "2.0"))
+    except Exception:
+        cfg = 2.0
     with _state["lock"]:
-        wav, sr, _ = api.infer(
-            ref_file=str(ref),
-            ref_text=(ref_text or "").strip(),
-            gen_text=text,
-            show_info=lambda *a, **k: None,
-        )
+        try:
+            wav, sr, _ = api.infer(
+                ref_file=str(ref),
+                ref_text=(ref_text or "").strip(),
+                gen_text=text,
+                nfe_step=nfe,
+                cfg_strength=cfg,
+                sway_sampling_coef=-1.0,
+                show_info=lambda *a, **k: None,
+            )
+        except TypeError:          # 老版本 infer 没这些参数
+            wav, sr, _ = api.infer(
+                ref_file=str(ref),
+                ref_text=(ref_text or "").strip(),
+                gen_text=text,
+                show_info=lambda *a, **k: None,
+            )
     sf.write(str(out), wav, sr)
     return str(out)
 

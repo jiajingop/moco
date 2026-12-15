@@ -1,0 +1,5 @@
+# 声音克隆（可选）：F5-TTS 零样本克隆，约 3GB
+torch
+torchaudio
+f5-tts
+soundfile
