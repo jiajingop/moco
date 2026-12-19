@@ -40,22 +40,22 @@
 
 | 文件 | 体积 | 说明 |
 |---|---|---|
-| [`MOCOAI_v1.1.6.exe`](https://github.com/jiajingop/moco/releases/download/1.1.6/MOCOAI_v1.1.6.exe) | 170.2 MB | **推荐**。安装程序，一路下一步，装完约 350 MB，自带 Python |
-| [`MOCOAI_v1.1.6_目录版.zip`](https://github.com/jiajingop/moco/releases/download/1.1.6/MOCOAI_v1.1.6_目录版.zip) | 189.2 MB | 免安装，解压出 `MOCOAI\`，双击 `MOCOAI.exe` 或 `启动MOCO.bat`，不写注册表 |
-| [`MOCOAI_v1.1.6_portable.exe`](https://github.com/jiajingop/moco/releases/download/1.1.6/MOCOAI_v1.1.6_portable.exe) | 188.9 MB | 单文件，拷 U 盘就走；首次启动解包慢 20~30 秒 |
-| [`MOCO-Desktop-Pet_v1.1.6_源码.zip`](https://github.com/jiajingop/moco/releases/download/1.1.6/MOCO-Desktop-Pet_v1.1.6_源码.zip) | 149.3 MB | 源码，含五语言手册 |
-| [`MOCOAI_v1.1.6_网页上传版.zip`](https://github.com/jiajingop/moco/releases/download/1.1.6/MOCOAI_v1.1.6_网页上传版.zip) | 170.2 MB | 安装包压成 zip，给不收 .exe 的渠道用 |
-| `MOCOAI_v1.1.6_test.exe` | 170.2 MB | 安装包改名，专门验更新链路，装完版本仍是 1.1.6 |
+| [`MOCOAI_v1.1.6.exe`](https://github.com/jiajingop/moco/releases/download/1.1.6/MOCOAI_v1.1.6.exe) | 170.7 MB | **推荐**。安装程序，一路下一步，装完约 350 MB，自带 Python |
+| [`MOCOAI_v1.1.6_目录版.zip`](https://github.com/jiajingop/moco/releases/download/1.1.6/MOCOAI_v1.1.6_目录版.zip) | 189.3 MB | 免安装，解压出 `MOCOAI\`，双击 `MOCOAI.exe` 或 `启动MOCO.bat`，不写注册表 |
+| [`MOCOAI_v1.1.6_portable.exe`](https://github.com/jiajingop/moco/releases/download/1.1.6/MOCOAI_v1.1.6_portable.exe) | 186.9 MB | 单文件，拷 U 盘就走；首次启动解包慢 20~30 秒 |
+| [`MOCO-Desktop-Pet_v1.1.6_源码.zip`](https://github.com/jiajingop/moco/releases/download/1.1.6/MOCO-Desktop-Pet_v1.1.6_源码.zip) | 142.0 MB | 源码，含五语言手册 |
+| [`MOCOAI_v1.1.6_网页上传版.zip`](https://github.com/jiajingop/moco/releases/download/1.1.6/MOCOAI_v1.1.6_网页上传版.zip) | 170.7 MB | 安装包压成 zip，给不收 .exe 的渠道用 |
+| `MOCOAI_v1.1.6_test.exe` | 170.7 MB | 安装包改名，专门验更新链路，装完版本仍是 1.1.6 |
 | [`SHA256SUMS.txt`](https://github.com/jiajingop/moco/releases/download/1.1.6/SHA256SUMS.txt) | 1 KB | 全部附件校验值 |
 
 ## 校验
 
 ```
-9b84c4484c090630c1d190b1cdc5f778420689b23b5c8f725417f570d807e42b  MOCOAI_v1.1.6.exe
-95f52bc64ee11bb21fed122929b6e69b0acdac3a2fad98baf20476c4d5bfcf8f  MOCOAI_v1.1.6_目录版.zip
-7c263535a33363dee06025c072371658129bfdd18922e26f3bd3696d05cbd545  MOCOAI_v1.1.6_portable.exe
-eade23bd3ec6987fa327d47f262ad1dbb5d7c76fba082c6f7c4c1684429f76e1  MOCO-Desktop-Pet_v1.1.6_源码.zip
-f8eb5fc551aa31cca40f0ae73ba472bd7c7166f7f54f5797835b56b3d8ad4fe8  MOCOAI_v1.1.6_网页上传版.zip
+be930a9c6c34a29b22ce1ba7189e80ae5bb0af0a14db0218c2c77b5f829eedc0  MOCOAI_v1.1.6.exe
+800ff3b79d193e3df21a8ecb2a00738119251245f3e76390f10bf1d2b2db06cc  MOCOAI_v1.1.6_目录版.zip
+2496da117f4573ed727ec915ed58e05d5a475accc2433d5ae1d612095f743720  MOCOAI_v1.1.6_portable.exe
+45802b1e86dc074ee7dfe381f4f276a6033abe693b71054c561e12da287ce77c  MOCO-Desktop-Pet_v1.1.6_源码.zip
+1a95f4ed37ed073b81805d51c87366e6d89b082082f727119a789baa23437168  MOCOAI_v1.1.6_网页上传版.zip
 ```
 
 Windows 上核对：`certutil -hashfile MOCOAI_v1.1.6.exe SHA256`。

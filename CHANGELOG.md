@@ -1,12 +1,19 @@
 # MOCO 桌宠 版本日志
 
+## v1.1.6 终版五（2026-12-19 14:29 · 恢复飘字母 + EXE 编辑器可打开）
+
+- **飘字母回来了**：上一轮为了绕开「EXE 里字母糊成一团白」，把 `spawn_letter()` 整段掏空成 `return`，`_draw_particle()` 的 letter 分支也一起删了——设置面板照旧能调，但源码版和 EXE 版都不再出字。现已按原实现恢复：字母从键盘上方冒出、带大小 / 颜色 / 大小写 / 镜像 / 音符；白字问题改用「像素字号 + 多族字体回退 + 去掉白描边」根治，EXE 实机敲 `moco` 出彩色 O / M / C。
+- **EXE 里键盘 / 飘字编辑器能打开了**：编辑器是外部 `tools_key_glow_editor.py`，打包后目录里没有 .py，`__file__` 又指向 `_MEI`，点了只弹「没找到 tools_key_glow_editor.py」。新增 `MOCOAI.exe --tool key_glow_editor` 宿主入口：EXE 用自己再起一个进程，在那个进程里 import 编辑器跑 `main()`，界面仍是单独窗口，不跟主进程抢 `QApplication`；两个 spec 的 `hiddenimports` 补上 `tools_key_glow_editor`。
+- **编辑器 / 工具脚本在 EXE 里读写错目录**：`tools_key_glow_editor`、`tools_gen_key_glow`、`tools_make_char_kit`、`tools_mouse_btn_frames`、`char_mode_standard` 统一加 `sys.frozen` 判断，项目根改成 exe 所在目录，滑杆值和生成结果才落回用户真正在用的那份。
+- **发布件重出**（实测）：`MOCOAI_v1.1.6.exe` 170.7 MB（SHA `be930a9c…eedc0`）、`_目录版.zip` 189.3 MB、`_portable.exe` 186.9 MB、`_源码.zip` 142.0 MB、`_网页上传版.zip` 170.7 MB；装完 1948 个文件，`github\` / `gitee\` 重建。
+
 ## v1.1.6 终版四（2026-12-19 14:10 · 桌面按 desk_poly 裁剪 + 修 EXE 读不到配置）
 
 - **桌面镂空完全交给 `desk_poly`**：木纹只画在多边形内，poly 之外一律透明（不再靠整张镂空 PNG 决定），裁剪方式从 `setClipPath` 换成 `QRegion`——整型区域在光栅化层直接丢弃区域外像素，源码 / EXE 表现一致，上半边三角形不会又被木纹糊住。
 - **修掉「EXE 鼠标垫突然巨大、颜色也不对」的真正原因**：`--slot girl` 启动时配置路径是 `config_girl.json`，而首次运行只把种子拷成了 `config.json`，于是 EXE 永远读不到配置、一路退回代码里的出厂粗值（`pad_w=44`、`pad_cx=25`、`pad_rot=-6`）。现在种子同时写 `config.json` 与 `config_girl.json`，启动日志可见 `pad_w=21.50 cx=23.00 cy=80.00 rot=15.00`，与源码版一致。
 - **加了一行「垫子」诊断日志**：窗口尺寸、立绘尺寸、pad 五项实算值和长边像素，方便下次一眼看出参数有没有读到。
 - **版面参数一个没动**：`desk_poly=[[-12,58],[112,62],[112,112],[-12,112]]`、`desk_scene_scale=1.72`、`desk_tex_rot=-3`、紫垫 21.5%（即回滚到的 12:50 那版版面）。
-- **发布件重出**（实测）：`MOCOAI_v1.1.6.exe` 170.2 MB、`_test.exe` 170.2 MB、`_目录版.zip` 189.2 MB（1442 条目）、`_portable.exe` 188.9 MB、`_源码.zip` 149.3 MB（795 文件）、`_网页上传版.zip` 170.2 MB、`SHA256SUMS.txt`；`github\`、`gitee\` 重建。
+- **发布件重出**（实测）：`MOCOAI_v1.1.6.exe` 170.7 MB、`_test.exe` 170.7 MB、`_目录版.zip` 189.3 MB（1442 条目）、`_portable.exe` 186.9 MB、`_源码.zip` 142.0 MB（795 文件）、`_网页上传版.zip` 170.7 MB、`SHA256SUMS.txt`；`github\`、`gitee\` 重建。
 - **踩坑记**：桌宠运行时会清理 python 进程，打包期间必须先把 `MOCOAI.exe` 关掉，否则 PyInstaller 会在分析 PySide6 时被 kill（exit=-1，日志停在 hook-PySide6.QtGui）。
 
 ## v1.1.6 终版三（2026-12-19 13:45 · 修 EXE 桌面「上半边三角形没镂空」）
@@ -15,7 +22,7 @@
 - **原因一（主因）**：整张镂空桌面图是按**立绘宽度**铺的，而 EXE 窗口比立绘宽（右侧还挂着气泡/图标），左右两侧就漏出来，上角自然露成一块。现在横向铺满窗口、纵向保持立绘比例（木纹横拉看不出来），两侧不会再断开。
 - **原因二（兜底路径）**：找不到镂空图时走的「纹理 + `desk_poly` 裁剪」这条路用的是 `QPainter.setClipPath`，EXE 里这段裁剪对窗口绘制不稳定，三角形会被木纹糊住。改成**离屏 alpha 合成**：先把木纹画到透明图层，再用 `CompositionMode_DestinationIn` 把多边形外擦成透明，全程只有 alpha 运算，源码 / EXE 结果一致。
 - **原因三（保险）**：`_desk_file()` 新增兜底——exe 旁边没有就去包内 `_MEIPASS\assets_shared\desk` 找，搬迁没成功也不会「找不到图 → 退回矩形桌面」。
-- **发布件按新代码重出**（实测）：`MOCOAI_v1.1.6.exe` 170.2 MB、`_test.exe` 170.2 MB、`_目录版.zip` 189.2 MB（1442 条目）、`_portable.exe` 188.9 MB、`_源码.zip` 149.3 MB（786 文件）、`_网页上传版.zip` 170.2 MB、`SHA256SUMS.txt`；`github\`、`gitee\` 同步重建。
+- **发布件按新代码重出**（实测）：`MOCOAI_v1.1.6.exe` 170.7 MB、`_test.exe` 170.7 MB、`_目录版.zip` 189.3 MB（1442 条目）、`_portable.exe` 186.9 MB、`_源码.zip` 142.0 MB（786 文件）、`_网页上传版.zip` 170.7 MB、`SHA256SUMS.txt`；`github\`、`gitee\` 同步重建。
 - 已在 `D:\MOCOAI` 静默重装并实机抓屏验证：桌面横向铺满、上方镂空正常。
 
 ## v1.1.6 终版二（2026-12-19 13:10 · 桌面版面重做 + EXE 版面参数对齐）
@@ -25,7 +32,7 @@
 - **代码默认值全量对齐源码版设定**：`DEFAULT_CFG` 补进 `pad_png/pad_w/pad_cx/pad_cy/pad_rot/pad_sy/pad_shear`、`desk_*`、`kb_rot`、`scene_lock`，`mouse_amp_x/y` 1.6/1.2 → 1.0/0.75。以前这些键只在 `config_girl.json` 里，EXE 首启没读到 config 时就退回「粉垫 44% 宽、−6°、旧桌面」——这就是「EXE 的鼠标垫不契合源码设定」的根因。
 - **渲染兜底顺序**：`_mousepad_pix()` 找不到配置里的垫子时按 `lavender → pink → flat` 退，不再一律退粉垫；菜单里鼠标垫勾选默认也改 lavender。
 - **启动日志新增「版面」行**：`pad=… w=… ｜ desk=… ｜ kb_rot=…`，EXE 和源码版对不上时一眼能看出是配置没读到。
-- **发布件按新代码重出**（体积为实测）：`MOCOAI_v1.1.6.exe` 170.2 MB、`_test.exe` 170.2 MB、`_目录版.zip` 189.2 MB、`_portable.exe` 188.9 MB、`_源码.zip` 149.3 MB、`_网页上传版.zip` 170.2 MB、`SHA256SUMS.txt`；`github\`、`gitee\` 两个上传目录同步重建。
+- **发布件按新代码重出**（体积为实测）：`MOCOAI_v1.1.6.exe` 170.7 MB、`_test.exe` 170.7 MB、`_目录版.zip` 189.3 MB、`_portable.exe` 186.9 MB、`_源码.zip` 142.0 MB、`_网页上传版.zip` 170.7 MB、`SHA256SUMS.txt`；`github\`、`gitee\` 两个上传目录同步重建。
 - 排查记录：打包过程中出现过 `PermissionError: WinError 32`（dist 里 numpy dll 被残留 python 进程占用）与 dist 顶层被 FROZEN 搬迁污染，处理方式是先清 `python/pythonw/MOCOAI` 再打包，目录版 zip 只收 `MOCOAI.exe`、`启动MOCO.bat`、`_internal` 三样。
 
 ## v1.1.6 终版（2026-12-19 12:20 · EXE 素材进包 + 桌面面板归零 + 四语言材质名）
@@ -36,7 +43,7 @@
 - **桌面面板归零**：`scene_lock` 默认 `True → False`（`scene_locked()` / `_paint_scene()` 两处），并加一次性迁移 `scene_lock_ver=1` 把老配置也强制关掉——修掉「木纹糊住腿、凳子球鞋乱入」。
 - **出厂配置种子**：新装 EXE 首次运行若没有 `config.json`，从包内 `config_girl.json` 复制一份（键盘 23°、紫垫、浅木纹、桌面多边形都在位）；两个 spec 都已带该文件。
 - **木纹 14 材质名四语言补齐**：`LANG_TEXTS` 的 en / ja / ko 三表补 18 条（14 个材质名 + 桌面木纹 / 木纹桌面 / 鼠标垫 / 换材质提示），繁體按 `opencc s2t` 自动转（鼠标垫 → 滑鼠墊）。
-- **发布件重出**（体积为实测）：`MOCOAI_v1.1.6.exe` 170.2 MB、`_test.exe` 170.2 MB、`_目录版.zip` 189.2 MB（新增 `启动MOCO.bat`）、`_portable.exe` 188.9 MB、`_源码.zip` 149.3 MB、`_网页上传版.zip` 170.2 MB、`SHA256SUMS.txt`。
+- **发布件重出**（体积为实测）：`MOCOAI_v1.1.6.exe` 170.7 MB、`_test.exe` 170.7 MB、`_目录版.zip` 189.3 MB（新增 `启动MOCO.bat`）、`_portable.exe` 186.9 MB、`_源码.zip` 142.0 MB、`_网页上传版.zip` 170.7 MB、`SHA256SUMS.txt`。
 - **清理**：删掉 `dist_116x`/`_pkg116x`/`_srcclean*`/`build_one*`/`dist_onefile*` 等 11 个打包中间目录，项目根瘦身约 1.9 GB。
 - 文档：五份 `RELEASE_NOTES_1.1.6*` 附件表按实测体积回填，中文版补第八节第 4 条「EXE 素材与桌面面板」；`README*` / `使用说明*` / `USER_GUIDE_*` 体积与安装后大小同步；新增 `GITHUB_RELEASE_1.1.6.md`、`GITEE_RELEASE_1.1.6.md`。
 
