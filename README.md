@@ -8,8 +8,9 @@
 
 全部在本机跑（云端大模型为可选项），除了 edge-tts 在线音色和天气需要联网，其它都能离线。
 
-> **只想用、不想配环境？** 直接下 **[MOCOAI_v1.1.6.exe（170.7 MB）](https://gitee.com/mocoai/moco/releases/download/1.1.6/MOCOAI_v1.1.6.exe)**，双击一路下一步；装完约 327 MB / 1470 个文件，自带便携 Python，系统不用装 Python。
-> **想改代码？** 往下看「快速开始」。GitHub 镜像：[jiajingop/moco](https://github.com/jiajingop/moco/releases)。
+> **只想用、不想配环境？** 去 [Releases](https://github.com/jiajingop/moco/releases) 下 `MOCOAI_v1.1.6.exe`（170.7 MB），双击一路下一步；装完约 327 MB / 1470 个文件，自带便携 Python，系统不用装 Python。
+> **Gitee 镜像**（[jiajingop/moco](https://gitee.com/mocoai/moco/releases)）：那边的附件是 14 个 90 MB 分卷，下齐同一个发布件的 `.part*` 后双击 `合并还原.bat` 拼回整包，细节见下面「下载」。
+> **想改代码？** 往下看「快速开始」。
 
 ---
 
