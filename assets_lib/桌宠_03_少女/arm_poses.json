@@ -1,0 +1,223 @@
+{
+  "version": 2,
+  "kb": {
+    "dx": 0.0,
+    "dy": 0.0,
+    "scale": 1.0,
+    "rot": 0.0
+  },
+  "rig": {
+    "arm_follow": 72.31,
+    "other_follow": 17.54
+  },
+  "rest": {
+    "arm_l": {
+      "vis": true,
+      "ox": 0.0,
+      "oy": 0.0,
+      "sx": 1.0,
+      "sy": 1.0,
+      "rot": 0.0,
+      "shear": 0.0,
+      "feather": 0.0,
+      "rad": 0.26,
+      "rect": [
+        62.6,
+        54.0,
+        16.2,
+        29.8
+      ]
+    },
+    "arm_r": {
+      "vis": true,
+      "ox": 0.0,
+      "oy": 0.0,
+      "sx": 1.0,
+      "sy": 1.0,
+      "rot": 0.0,
+      "shear": 0.0,
+      "feather": 0.0,
+      "rad": 0.26,
+      "rect": [
+        24.0,
+        56.0,
+        16.0,
+        15.2
+      ]
+    },
+    "hand_l": {
+      "vis": true,
+      "ox": 0.0,
+      "oy": 0.0,
+      "sx": 1.0,
+      "sy": 1.0,
+      "rot": 0.0,
+      "shear": 0.0,
+      "feather": 0.0,
+      "rad": 0.32,
+      "rect": [
+        58.6,
+        83.8,
+        15.8,
+        12.4
+      ]
+    },
+    "hand_r": {
+      "vis": true,
+      "ox": 0.0,
+      "oy": 0.0,
+      "sx": 1.0,
+      "sy": 1.0,
+      "rot": 0.0,
+      "shear": 0.0,
+      "feather": 0.0,
+      "rad": 0.32,
+      "rect": [
+        17.4,
+        71.2,
+        17.2,
+        11.2
+      ]
+    }
+  },
+  "keys": {
+    "esc": {
+      "arm_l": {
+        "ox": 4.29,
+        "oy": 5.57,
+        "sx": 1.36,
+        "sy": 1.01,
+        "rot": -3.0,
+        "shear": 0.0,
+        "feather": 37.0,
+        "rad": 0.26,
+        "vis": true,
+        "rect": [
+          62.6,
+          54.0,
+          16.2,
+          29.8
+        ],
+        "feather_t": 10.0,
+        "feather_b": 0.0,
+        "feather_l": 0.0,
+        "feather_r": 0.0
+      },
+      "hand_l": {
+        "ox": 3.0,
+        "oy": 1.29,
+        "sx": 1.0,
+        "sy": 1.0,
+        "rot": 0.0,
+        "shear": 0.0,
+        "feather": 0.0,
+        "rad": 0.32,
+        "vis": true,
+        "rect": [
+          58.6,
+          83.8,
+          15.8,
+          12.4
+        ],
+        "feather_t": 0.0,
+        "feather_b": 0.0,
+        "feather_l": 0.0,
+        "feather_r": 0.0
+      },
+      "which": "hand_l"
+    },
+    "f3": {
+      "arm_l": {
+        "ox": -0.87,
+        "oy": 0.0,
+        "sx": 1.0,
+        "sy": 1.0,
+        "rot": 0.0,
+        "shear": 0.0,
+        "feather": 21.0,
+        "rad": 0.26,
+        "vis": true,
+        "rect": [
+          62.6,
+          54.0,
+          16.2,
+          29.8
+        ],
+        "feather_t": 0.0,
+        "feather_b": 0.0,
+        "feather_l": 0.0,
+        "feather_r": 0.0
+      },
+      "hand_l": {
+        "ox": -3.04,
+        "oy": 0.43,
+        "sx": 1.0,
+        "sy": 1.0,
+        "rot": 0.0,
+        "shear": 0.0,
+        "feather": 0.0,
+        "rad": 0.32,
+        "vis": true,
+        "rect": [
+          58.6,
+          83.8,
+          15.8,
+          12.4
+        ],
+        "feather_t": 0.0,
+        "feather_b": 0.0,
+        "feather_l": 0.0,
+        "feather_r": 0.0
+      },
+      "which": "hand_l"
+    },
+    "q": {
+      "hand_l": {
+        "ox": 0.87,
+        "oy": -1.74,
+        "sx": 1.0,
+        "sy": 1.0,
+        "rot": 0.0,
+        "shear": 0.0,
+        "feather": 0.0,
+        "rad": 0.32,
+        "vis": true,
+        "rect": [
+          58.6,
+          83.8,
+          15.8,
+          12.4
+        ],
+        "feather_t": 0.0,
+        "feather_b": 0.0,
+        "feather_l": 0.0,
+        "feather_r": 0.0
+      },
+      "which": "hand_l"
+    },
+    "w": {
+      "hand_l": {
+        "ox": 0.0,
+        "oy": -3.04,
+        "sx": 1.0,
+        "sy": 1.0,
+        "rot": 0.0,
+        "shear": 0.0,
+        "feather": 0.0,
+        "rad": 0.32,
+        "vis": true,
+        "rect": [
+          58.6,
+          83.8,
+          15.8,
+          12.4
+        ],
+        "feather_t": 0.0,
+        "feather_b": 0.0,
+        "feather_l": 0.0,
+        "feather_r": 0.0
+      },
+      "which": "hand_l"
+    }
+  }
+}

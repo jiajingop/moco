@@ -1,0 +1,420 @@
+{
+  "character": "桌宠_03_少女",
+  "scale": 0.9,
+  "lang": "zh",
+  "latest_ver": "1.1.5",
+  "update_src_auto": "cn",
+  "update_checked_at": 1797563171,
+  "update_seen": "",
+  "code_rain": true,
+  "game_mode": false,
+  "game_hide_icons": true,
+  "game_alpha": 1.0,
+  "clear_mode": false,
+  "clear_holes": [],
+  "clear_alpha": 1.0,
+  "hover_alpha": 1.0,
+  "mouse_pad": true,
+  "mouse_fx": true,
+  "mouse_show": true,
+  "mouse_follow": true,
+  "mouse_mirror": true,
+  "mouse_mirror_y": true,
+  "mouse_amp_x": 1.0,
+  "mouse_amp_y": 0.75,
+  "mouse_tilt": 7.0,
+  "hand_follow_mouse": true,
+  "hand_mouse_gain": 100,
+  "base_cut": true,
+  "snow_wall": false,
+  "wall_theme": "",
+  "wall_alpha": 0.6175438596491227,
+  "menu_portrait": true,
+  "menu_portrait_zoom": 1.0,
+  "wall_think": true,
+  "preload_local": false,
+  "cloud_first_cold": true,
+  "menu_alpha": 0.5350877192982456,
+  "menu_skin": "neon",
+  "x": 768,
+  "y": 404,
+  "sensitivity": 0.7,
+  "voice": "zh-CN-XiaoyiNeural",
+  "voice_auto": true,
+  "voice_pick": {
+    "zh": "zh-CN-XiaoyiNeural"
+  },
+  "rate": "+0%",
+  "meter_gate": 0.006,
+  "meter_span": 0.22,
+  "mouth_mic": true,
+  "autostart": true,
+  "use_image": true,
+  "keys_live": true,
+  "key_glow": true,
+  "key_glow_hold": 0.5,
+  "key_glow_idle": true,
+  "keys_notes": false,
+  "hands_tap": true,
+  "typing_hand": "left",
+  "act_in": 0.2,
+  "act_hold": 0.0,
+  "act_out": 0.2,
+  "letter_dy": 209,
+  "letter_dx": -44,
+  "key_letter_mirror": true,
+  "named_letters": true,
+  "letter_size": 57,
+  "letter_color": "#00AA7F",
+  "letter_color_random": true,
+  "letter_case": "upper",
+  "type_word": false,
+  "type_word_mirror": true,
+  "type_word_dy": 200.0,
+  "admin_ask": false,
+  "kb_sound": "linear",
+  "kb_instant": true,
+  "piano_vol": 0.3,
+  "mic_quiet_typing": true,
+  "lip_on": false,
+  "lip_vk": 96,
+  "kb_vol": 0.02,
+  "clip_on": false,
+  "clip_trans": false,
+  "select_trans": false,
+  "trans_speak_only": true,
+  "clip_trans_max": 1500,
+  "clip_same_ask": false,
+  "clip_same_max": 300,
+  "clip_ask_delay": 0,
+  "binds": {
+    "typing": {
+      "vk": 97,
+      "label": "小键盘1"
+    },
+    "angry": {
+      "vk": 98,
+      "label": "小键盘2"
+    },
+    "read": {
+      "vk": 99,
+      "label": "小键盘3"
+    },
+    "chat": {
+      "vk": 110,
+      "label": "小键盘."
+    }
+  },
+  "menu_order": {
+    "键盘和鼠标/键盘编辑": [
+      "当前：62.0%  88.0% · 大小 0.42 · 转 0.0°",
+      "旋转  −5°",
+      "旋转  ＋5°",
+      "变小 10%",
+      "变大 10%",
+      "更扁（纵向 90%）",
+      "更高（纵向 110%）",
+      "斜切  −",
+      "斜切  ＋",
+      "← 左移 20px",
+      "→ 右移 20px",
+      "↑ 上移 20px",
+      "↓ 下移 20px",
+      "发亮键盘",
+      "松开后停留",
+      "打开滑杆编辑器…",
+      "恢复默认摆放",
+      "对齐到键盘区（旧位置）"
+    ]
+  },
+  "chat_geom": [
+    78,
+    262,
+    786,
+    640
+  ],
+  "menu_drag_hint": 2,
+  "ai_url": "http://127.0.0.1:11434",
+  "ai_max_tokens": 700,
+  "ai_turns": 6,
+  "ai_speak": true,
+  "ai_murmur": true,
+  "murmur_vol": 240,
+  "slash_ask": true,
+  "slash_ask_key": 220,
+  "ask_pause": 0.6,
+  "ime_letters": true,
+  "ask_copy_grab": true,
+  "local_model": "qwen",
+  "local_off": true,
+  "ollama_off": true,
+  "net_allowed": false,
+  "ollama_model": "qwen2.5:1.5b",
+  "ai_auto_translate": true,
+  "ai_name": "MOCO",
+  "ai_mode": "local",
+  "ai_cloud_provider": "zhipu",
+  "ai_cloud_url": "https://open.bigmodel.cn/api/paas/v4",
+  "ai_cloud_model": "glm-4-flash-250414",
+  "ai_cloud_key": "242d4e0a4afd409bb32c66f595c36fb0.W1FeWPqEaTMjpwP7",
+  "chat_watch_on": false,
+  "chat_app": "auto",
+  "city": "贺州市",
+  "thermo_on": false,
+  "thermo_pos": [
+    1545,
+    721
+  ],
+  "usage_on": true,
+  "thermo_zoom": 0.22,
+  "thermo_shape": "square",
+  "thermo_hint": 2,
+  "thermo_dock": "right_top",
+  "chat_box": [
+    282,
+    738,
+    1424,
+    652
+  ],
+  "chat_box_rel": [
+    0.0144,
+    0.1086,
+    0.9767,
+    0.5621
+  ],
+  "chat_box_show": false,
+  "chat_auto": false,
+  "chat_declare": false,
+  "chat_sign": false,
+  "chat_close_min": 0,
+  "chat_interval": 2.5,
+  "bubble_on": false,
+  "menu_pin": true,
+  "kb_show": true,
+  "kb_quad": null,
+  "hud_show": true,
+  "edit_mode": false,
+  "mute_sys_rec": true,
+  "ai_mic_seconds": 3.0,
+  "ai_lang": "zh-CN",
+  "ai_translate_only": true,
+  "hold_to_talk": true,
+  "hands_amp": 5.0,
+  "mx": 46.2,
+  "my": 33.4,
+  "mw": 4.6,
+  "mh": 3.4,
+  "city_ip": "南宁市",
+  "thermo_clear": true,
+  "pet_locked": false,
+  "thermo_locked": false,
+  "rain_ver": 1,
+  "alpha_ver": 1,
+  "name_ver": 1,
+  "mt_ver": 1,
+  "ai_mode_v1": 1,
+  "env_intro": 1,
+  "wheel_hint": 4,
+  "_poll_n": 7,
+  "thermo_last": {
+    "code": 51,
+    "temp": 6.9,
+    "tmax": 13.4,
+    "tmin": 6.3,
+    "city": "贺州"
+  },
+  "env_net": false,
+  "wall_ver": 1,
+  "city_manual": true,
+  "assets_cache": {
+    "at": 1797567368,
+    "ok": {
+      "1.1.5": {
+        "name": "MOCOAI_v1.1.5_portable.exe",
+        "url": "https://github.com/jiajingop/moco/releases/download/1.1.5/MOCOAI_v1.1.5_portable.exe",
+        "size": 122091470
+      }
+    },
+    "test": {
+      "1.1.5": {
+        "name": "MOCOAI_v1.1.5_test.exe",
+        "url": "https://github.com/jiajingop/moco/releases/download/1.1.5/MOCOAI_v1.1.5_test.exe",
+        "size": 100586449
+      }
+    }
+  },
+  "cursor_hole_rx": 52,
+  "cursor_hole_ry": 40,
+  "cursor_hole_dx": 6,
+  "cursor_hole_dy": 8,
+  "update_src_at": 1797566539,
+  "scene_lock": false,
+  "loose": {
+    "table": {
+      "vis": false
+    },
+    "keys": {
+      "vis": false,
+      "oy": 0.0
+    },
+    "arm_l": {
+      "vis": false
+    },
+    "arm_r": {
+      "vis": false
+    },
+    "hand_l": {
+      "vis": false
+    },
+    "hand_r": {
+      "vis": false
+    }
+  },
+  "kb_rot": 23.0,
+  "key_anim": true,
+  "edit_pos": [
+    704,
+    425
+  ],
+  "menu_pin_pos": [
+    1194,
+    51
+  ],
+  "kb_layer": "below",
+  "admin_autostart": false,
+  "numpad_release": true,
+  "desk_tex_on": true,
+  "desk_tex": "wood_7",
+  "desk_tex_alpha": 100.0,
+  "desk_quad": [
+    [
+      -10,
+      64
+    ],
+    [
+      110,
+      93
+    ],
+    [
+      110,
+      110
+    ],
+    [
+      -10,
+      110
+    ]
+  ],
+  "desk_poly": [
+    [
+      -10,
+      64
+    ],
+    [
+      110,
+      93
+    ],
+    [
+      110,
+      110
+    ],
+    [
+      -10,
+      110
+    ]
+  ],
+  "desk_grain_follow": true,
+  "pad_cx": 23.0,
+  "pad_rot": 15.0,
+  "pad_shear": 0.0,
+  "pad_cy": 80.0,
+  "pad_w": 21.5,
+  "pad_sy": 0.95,
+  "pad_png": "mousepad_lavender.png",
+  "key_anim_fallback": true,
+  "mouse_click_hl": true,
+  "desk_scale": 1.0,
+  "desk_off": [
+    0.0,
+    0.0
+  ],
+  "desk_tex_rot": -3.0,
+  "finger_anchor": {
+    "hand_l": [
+      62.2,
+      95.2
+    ],
+    "hand_r": [
+      22.0,
+      80.7
+    ]
+  },
+  "desk_scene_scale": 1.72,
+  "desk_scene_off": [
+    0.0,
+    0.0
+  ],
+  "kb_board_alpha": 50,
+  "arm_keep": 1.0,
+  "hand_hide_on": true,
+  "hand_hide_t": 0.06,
+  "char": "桌宠_03_少女",
+  "scene_lock_ver": 1,
+  "hover_alpha_ver": 1,
+  "side_arm_on": true,
+  "side_arm_img": "hand_rside.png",
+  "side_arm_in": 0.1,
+  "side_arm_hold": 0.15,
+  "side_arm_out": 0.1,
+  "side_arm_keys": [
+    "y",
+    "g",
+    "l",
+    ";",
+    "'",
+    "v",
+    "b",
+    "n",
+    "m",
+    ",",
+    ".",
+    "/",
+    "\\",
+    "enter",
+    "backspace"
+  ],
+  "side_arm_img_l": "hand_lside.png",
+  "side_arm_keys_l": [
+    "q",
+    "w",
+    "e",
+    "r",
+    "t",
+    "a",
+    "s",
+    "d",
+    "f",
+    "g",
+    "z",
+    "x",
+    "c",
+    "v",
+    "b",
+    "tab",
+    "caps",
+    "lshift",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "`"
+  ],
+  "side_arm_off": [
+    0,
+    0
+  ],
+  "side_arm_off_l": [
+    0,
+    0
+  ]
+}

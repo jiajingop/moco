@@ -1,0 +1,7 @@
+# 本地大模型服务（可选）：只跑推理，不训练
+# 有独立显卡建议装 CUDA 版 torch（见 README）
+torch
+transformers>=4.40
+accelerate
+safetensors
+huggingface_hub

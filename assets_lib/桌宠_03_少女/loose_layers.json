@@ -1,0 +1,136 @@
+{
+  "table": {
+    "rect": [
+      10.22,
+      53.25,
+      89.78,
+      36.1
+    ],
+    "vis": true,
+    "ox": 0,
+    "oy": 0,
+    "sx": 1.0,
+    "sy": 1.0,
+    "feather": 0.0
+  },
+  "arm_l": {
+    "rect": [
+      62.6,
+      54.0,
+      16.2,
+      29.8
+    ],
+    "vis": true,
+    "ox": 0.0,
+    "oy": 0.0,
+    "sx": 1.0,
+    "sy": 1.0,
+    "rot": 0.0,
+    "shear": 0.0,
+    "feather": 0.0,
+    "rad": 0.26,
+    "alpha": 100.0,
+    "alpha_move": 100.0,
+    "move_thr": 0.6,
+    "rng": [
+      -60.0,
+      60.0,
+      -60.0,
+      60.0
+    ],
+    "feather_t": 0.0,
+    "feather_l": 0.0,
+    "feather_b": 0.0,
+    "feather_r": 0.0
+  },
+  "arm_r": {
+    "rect": [
+      24.0,
+      56.0,
+      16.0,
+      15.2
+    ],
+    "vis": true,
+    "ox": 0.0,
+    "oy": 0.0,
+    "sx": 1.0,
+    "sy": 1.0,
+    "rot": 0.0,
+    "shear": 0.0,
+    "feather": 0.0,
+    "rad": 0.26,
+    "alpha": 100.0,
+    "alpha_move": 100.0,
+    "move_thr": 0.6,
+    "rng": [
+      -50.0,
+      50.0,
+      -50.0,
+      50.0
+    ],
+    "feather_t": 0.0,
+    "feather_l": 0.0,
+    "feather_b": 0.0,
+    "feather_r": 0.0
+  },
+  "hand_l": {
+    "rect": [
+      58.6,
+      83.8,
+      15.8,
+      12.4
+    ],
+    "vis": true,
+    "ox": 0.0,
+    "oy": 0.0,
+    "sx": 1.0,
+    "sy": 1.0,
+    "rot": 0.0,
+    "shear": 0.0,
+    "feather": 0.0,
+    "rad": 0.32,
+    "alpha": 100.0,
+    "alpha_move": 100.0,
+    "move_thr": 0.6,
+    "rng": [
+      -60.0,
+      60.0,
+      -60.0,
+      60.0
+    ],
+    "feather_t": 0.0,
+    "feather_b": 0.0,
+    "feather_l": 0.0,
+    "feather_r": 0.0
+  },
+  "hand_r": {
+    "rect": [
+      17.4,
+      71.2,
+      17.2,
+      11.2
+    ],
+    "vis": true,
+    "ox": 0.0,
+    "oy": 0.0,
+    "sx": 1.0,
+    "sy": 1.0,
+    "rot": 0.0,
+    "shear": 0.0,
+    "feather": 0.0,
+    "rad": 0.32,
+    "alpha": 100.0,
+    "alpha_move": 100.0,
+    "move_thr": 0.6,
+    "rng": [
+      -50.0,
+      50.0,
+      -50.0,
+      50.0
+    ],
+    "feather_t": 0.0,
+    "feather_b": 0.0,
+    "feather_l": 0.0,
+    "feather_r": 0.0
+  }
+}

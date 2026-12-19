@@ -1,0 +1,43 @@
+# 运行环境
+.venv/
+venv-tts/
+__pycache__/
+*.pyc
+
+# 模型权重（用 Release / HF / ModelScope 分发，不进仓库）
+models/
+*.safetensors
+*.bin
+*.gguf
+
+# 本机配置里有 API Key，千万别提交
+config_girl.json
+config_boy.json
+config*.local.json
+
+# 生成物
+voice/
+voice_out/
+voice_samples/
+*.log
+_chk.png
+_bubble.png
+_b*.png
+_*.png
+docs/*.tmp
+
+# 打包产物（每个 100MB～350MB，只放 Release）
+dist*/
+build*/
+_pkg*/
+_srcclean*/
+release/
+*.exe
+*.spec.bak
+
+# 历史一次性脚本（开发期临时工具，已归档，仓库不需要）
+tools_legacy/
+
+# 系统
+Thumbs.db
+desktop.ini

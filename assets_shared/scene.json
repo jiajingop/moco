@@ -1,0 +1,22 @@
+{
+ "table": {
+  "file": "scene_table.png",
+  "rect": [
+   0.0,
+   59.2,
+   100.0,
+   40.8
+  ],
+  "vis": true
+ },
+ "mouse": {
+  "file": "scene_mouse.png",
+  "rect": [
+   25.22,
+   52.73,
+   15.42,
+   8.61
+  ],
+  "vis": true
+ }
+}

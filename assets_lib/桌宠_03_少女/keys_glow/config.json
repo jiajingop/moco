@@ -1,0 +1,49 @@
+{
+  "cell": 314,
+  "pad": 83,
+  "radius": 0.18,
+  "font": "consolab.ttf",
+  "label_size": 0.52,
+  "label_max_w": 0.8,
+  "off_label": "#00557F",
+  "on_label": "#00FF7F",
+  "on_letter": false,
+  "frame": "#FF62B0",
+  "frame_width": 0.03,
+  "fill_alpha": 104,
+  "glow_radius": 10,
+  "glow_alpha": 150,
+  "glow_passes": 2,
+  "letter_glow": 7,
+  "letter_glow_alpha": 90,
+  "off_frame": true,
+  "off_frame_color": "#B9BAC4",
+  "off_face": true,
+  "off_face_color": "#FFFFFF",
+  "off_face_alpha": 252,
+  "off_edge": "#B9BAC4",
+  "off_edge_width": 0.018,
+  "demo_key": "q",
+  "demo_set": [
+    "q"
+  ],
+  "kb_canvas": [
+    3840,
+    4608
+  ],
+  "kb_center_pct": [
+    62.0,
+    88.0
+  ],
+  "kb_rotate": 198.0,
+  "kb_scale": 0.38,
+  "kb_layer": "below",
+  "kb_scale_x": 0.91,
+  "kb_scale_y": 0.78,
+  "kb_shear": 0.0,
+  "kb_pos": [
+    -66.2,
+    49.0
+  ],
+  "face_gap": 0.06
+}
