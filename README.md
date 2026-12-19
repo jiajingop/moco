@@ -8,8 +8,12 @@
 
 全部在本机跑（云端大模型为可选项），除了 edge-tts 在线音色和天气需要联网，其它都能离线。
 
-> **只想用、不想配环境？** 去 [Releases](https://github.com/jiajingop/moco/releases) 下 `MOCOAI_v1.1.6.exe`（170.7 MB），双击一路下一步；装完约 327 MB / 1470 个文件，自带便携 Python，系统不用装 Python。
-> **Gitee 镜像**（[jiajingop/moco](https://gitee.com/mocoai/moco/releases)）：那边的附件是 14 个 90 MB 分卷，下齐同一个发布件的 `.part*` 后双击 `合并还原.bat` 拼回整包，细节见下面「下载」。
+> **只想用、不想配环境？** 下 `MOCOAI_v1.1.6.exe`（170.7 MB），双击一路下一步；装完约 327 MB / 1470 个文件，自带便携 Python，系统不用装 Python。
+>
+> 下载页两个，内容一样，在哪边看就在哪边下：
+> - **Gitee**（[Releases](https://gitee.com/mocoai/moco/releases)）—— 附件受单文件 100 MB 限制，发布件拆成 **14 个 90 MB 分卷**；下齐同一个发布件的 `.part*` 到同一个文件夹，双击 `合并还原.bat` 拼回整包
+> - **GitHub**（[Releases](https://github.com/jiajingop/moco/releases)）—— 整包单文件，下完直接用
+>
 > **想改代码？** 往下看「快速开始」。
 
 ---
@@ -40,10 +44,10 @@
 
 ## 下载
 
-成品都在 **Releases** 页里（每个版本一个 tag，tag 名＝版本号）。
+成品都在 **Releases** 页里（每个版本一个 tag，tag 名＝版本号）。两个站都有，在哪边看就在哪边下：
 
-- **GitHub**：附件是整包单文件，下完直接用。
-- **Gitee**：附件单文件上限 100 MB，发布件按 90 MB 切成了 **14 个分卷**（`MOCOAI_v1.1.6.exe.part01`、`.part02` …）。把同一个发布件的所有 `.part*` 下到**同一个文件夹**（文件名别改），双击同目录的 `合并还原.bat` 就会拼回原始文件，再用 `SHA256SUMS.txt` 核对。
+- **Gitee** —— [releases/tag/1.1.6](https://gitee.com/mocoai/moco/releases/tag/1.1.6)：附件单文件上限 100 MB，发布件按 90 MB 切成 **14 个分卷**（`MOCOAI_v1.1.6.exe.part01`、`.part02` …）。把同一个发布件的所有 `.part*` 下到**同一个文件夹**（文件名别改），双击同目录的 `合并还原.bat` 就拼回原始文件，再用 `SHA256SUMS.txt` 核对。
+- **GitHub** —— [releases/tag/1.1.6](https://github.com/jiajingop/moco/releases/tag/1.1.6)：附件是整包单文件，下完直接用，不用合并。
 
 | 文件 | 体积 | 怎么用 |
 |---|---|---|
