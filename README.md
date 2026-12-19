@@ -39,18 +39,23 @@
 
 ## 下载
 
+成品都在 **Releases** 页里（每个版本一个 tag，tag 名＝版本号）。
+
+- **GitHub**：附件是整包单文件，下完直接用。
+- **Gitee**：附件单文件上限 100 MB，发布件按 90 MB 切成了 **14 个分卷**（`MOCOAI_v1.1.6.exe.part01`、`.part02` …）。把同一个发布件的所有 `.part*` 下到**同一个文件夹**（文件名别改），双击同目录的 `合并还原.bat` 就会拼回原始文件，再用 `SHA256SUMS.txt` 核对。
+
 | 文件 | 体积 | 怎么用 |
 |---|---|---|
-| [MOCOAI_v1.1.6.exe](https://gitee.com/mocoai/moco/releases/download/1.1.6/MOCOAI_v1.1.6.exe) | 170.7 MB | 安装程序：一路下一步，建快捷方式，装完约 306 MB / 1441 文件，卸载零残留 |
+| `MOCOAI_v1.1.6.exe` | 170.7 MB | **推荐**。安装程序：一路下一步，建快捷方式，卸载零残留 |
 | `MOCOAI_v1.1.6_目录版.zip` | 189.3 MB | 免安装目录版：解压出 `MOCOAI\`，双击 `启动MOCO.bat` 就跑，不写注册表 |
 | `MOCOAI_v1.1.6_portable.exe` | 186.9 MB | 单文件版：拷 U 盘就走；首次启动要解包，慢 20~30 秒 |
-| `MOCO_v1.1.5_离线依赖包.zip` | 3.25 GB | 189 个 wheel + 脚本：断网也能把 torch / PySide6 / faster-whisper 装齐（多路并行，torch 最后装） |
+| `MOCOAI_v1.1.6_网页上传版.zip` | 170.7 MB | 安装包压成 zip，给不收 `.exe` 的渠道 |
+| `MOCO-Desktop-Pet_v1.1.6_源码.zip` | 142.0 MB | 源码包，含五语言手册 |
+| `MOCO_v1.1.5_离线依赖包.zip` | 3.25 GB | 189 个 wheel + 脚本：断网也能把 torch / PySide6 / faster-whisper 装齐；**超过 GitHub 单文件 2 GB 限制，走网盘** |
 
-**平台单文件限 100 MB 时**（Gitee 免费版就是 100 MB）：用 7-Zip 右键 →「添加到压缩包」→ 分卷大小填 `80M` 生成 `.001/.002`；下载方合并用 `copy /b 名字.001+名字.002 原名`。
+校验：`certutil -hashfile MOCOAI_v1.1.6.exe SHA256`，对照 `SHA256SUMS.txt`。
 
-安装包不放进仓库本体，只在 Releases 附件里；**离线依赖包 3.25 GB 超过 GitHub 单文件 2 GB 限制，走网盘**。
-
-> **发布位置**：从 1.1.5 起**每个版本一个 tag，tag 名＝版本号**（例：`1.1.5`），目录里放 `MOCOAI_v<版本>.exe` 与 `MOCOAI_v<版本>_test.exe`。历史的 `1.1.1` 目录已改名成 `1.1.3`（1.1.0 / 1.1.1 / 1.1.3 三个旧包在里面），**别删、别再改名**——老版本的直链还靠它。程序先问 `releases/tags/<版本>`，问不到才回落 `UPDATE_FOLDER_LOCK = "1.1.3"`。
+> **发布位置**：从 1.1.5 起每个版本一个 tag，tag 名＝版本号，附件里放 `MOCOAI_v<版本>.exe` 与 `MOCOAI_v<版本>_test.exe`。历史目录 `1.1.3`（内含 1.1.0 / 1.1.1 / 1.1.3 三个旧包）**别删、别再改名**——老版本直链还靠它。程序先问 `releases/tags/<版本>`，问不到才回落 `UPDATE_FOLDER_LOCK = "1.1.3"`。
 
 **依赖装不上怎么办**：把离线依赖包解压到程序目录（文件夹叫 `yilai` 或 `moco_offline` 都认），双击 `一键安装依赖.bat`：它会自动找 MOCO 装在哪儿、停掉占文件的进程，对着 `wheels_manifest.txt` 查缺 → **多路并行下载 + 多路并行安装** → **torch / torchaudio 最后单独装**；装过的自动跳过，重跑不重装。
 
@@ -163,17 +168,22 @@ MOCO-Desktop-Pet/
 ├─ gen_voice_pack.py    离线语音包生成
 ├─ voice_pack/          离线语音包（5 套官方音色）
 ├─ voice_local/         本地克隆语音参考（ref.wav + ref.txt）
-├─ assets_girl/         默认形象目录
 ├─ assets_lib/          拖进来的形象，一个形象一个文件夹
+├─ assets_shared/       共用素材（木纹桌面、鼠标垫、鼠标）
+├─ 键盘鼠标动作/         手指 / 手臂 / 鼠标的逐键动作帧
+├─ tools_legacy/        历史一次性脚本（归档，可无视）
 ├─ installer/           PyInstaller spec / Inno Setup 脚本 / 打包工具
 ├─ config.example.json  配置模板
+├─ 1_一键安装.bat        建 .venv + 装依赖（可选大模型 / 声音克隆）
+├─ 2_启动桌宠.bat        启动，等价 pet.py --slot girl --pos right
+├─ 3_编辑工具.bat        数字菜单：键盘摆放 / 鼠标摆放 / 手臂手指 / 抠图…
 ├─ 使用说明.md          完整手册（简体中文）
 ├─ 使用說明_繁體.md     完整手册（繁體中文）
 ├─ USER_GUIDE_EN.md     完整手册（English）
 ├─ USER_GUIDE_JA.md     取扱説明書（日本語）
 ├─ USER_GUIDE_KO.md     사용 안내서（한국어）
 ├─ README.md / README_EN.md
-├─ RELEASE_NOTES_1.1.5.md
+├─ RELEASE_NOTES_1.1.6.md / _繁體 / _EN / _JA / _KO
 └─ CHANGELOG.md         版本日志
 ```
 
